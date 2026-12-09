@@ -1,0 +1,122 @@
+package com.aftab.gradelab.editor
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.aftab.gradelab.ui.theme.TextPrimary
+import com.aftab.gradelab.ui.theme.TextSecondary
+import com.aftab.gradelab.ui.theme.Accent
+
+@Composable
+internal fun <T : Enum<T>> GradeChoiceStrip(
+    options: List<T>,
+    selected: T?,
+    label: (T) -> Int,
+    enabled: Boolean = true,
+    icon: ((T) -> WorkspaceGlyphKind)? = null,
+    animated: (T) -> Boolean = { false },
+    choose: (T) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (icon == null) 2.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (option in options) key(option) {
+            val active = selected == option
+            val tint = when {
+                !enabled -> TextSecondary.copy(alpha = .45f)
+                active -> TextPrimary
+                else -> TextSecondary
+            }
+            Column(
+                Modifier.widthIn(min = if (icon == null) 48.dp else 54.dp).heightIn(min = 48.dp)
+                    .revealGradeChoice(active)
+                    .selectable(selected = active, enabled = enabled, role = Role.Tab, onClick = { choose(option) })
+                    .padding(horizontal = if (icon == null) 10.dp else 7.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                if (icon != null) {
+                    Box {
+                        WorkspaceGlyph(icon(option), tint, Modifier.size(19.dp))
+                        if (animated(option)) Box(Modifier.align(Alignment.TopEnd).size(5.dp).background(Accent, CircleShape))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(label(option)),
+                        color = tint,
+                        style = if (icon == null) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    if (icon == null && animated(option)) Box(Modifier.size(5.dp).background(Accent, CircleShape))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.revealGradeChoice(selected: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var revealed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(selected) {
+        if (!selected) {
+            revealed = false
+        } else if (!revealed) {
+            requester.bringIntoView()
+            revealed = true
+        }
+    }
+    return bringIntoViewRequester(requester)
+}
+
+internal val GradeTool.icon: WorkspaceGlyphKind
+    get() = when (this) {
+        GradeTool.Light -> WorkspaceGlyphKind.Light
+        GradeTool.Color -> WorkspaceGlyphKind.Temperature
+        GradeTool.Curves -> WorkspaceGlyphKind.Curves
+        GradeTool.Hsl -> WorkspaceGlyphKind.Hsl
+        GradeTool.Warper -> WorkspaceGlyphKind.Warper
+        GradeTool.Noise -> WorkspaceGlyphKind.Noise
+        GradeTool.Relight -> WorkspaceGlyphKind.Light
+        GradeTool.Wheels -> WorkspaceGlyphKind.Wheel
+        GradeTool.Match -> WorkspaceGlyphKind.Compare
+        GradeTool.Looks -> WorkspaceGlyphKind.Look
+        GradeTool.Masks, GradeTool.Local -> WorkspaceGlyphKind.Mask
+        GradeTool.Vignette -> WorkspaceGlyphKind.Vignette
+        GradeTool.Effects -> WorkspaceGlyphKind.Effects
+    }

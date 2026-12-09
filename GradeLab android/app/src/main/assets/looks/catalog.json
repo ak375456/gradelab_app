@@ -1,0 +1,158 @@
+[
+  {
+    "file": "Warm_Cinema.cube",
+    "name": "Warm Cinema",
+    "input": "Rec.709 / working SDR",
+    "summary": "Warm, contrasty cinematic look with soft highlights and flattering skin tones."
+  },
+  {
+    "file": "Teal_Orange.cube",
+    "name": "Teal Orange",
+    "input": "Rec.709 / working SDR",
+    "summary": "Restrained modern teal-shadow / warm-highlight look with controlled greens."
+  },
+  {
+    "file": "Soft_Film.cube",
+    "name": "Soft Film",
+    "input": "Rec.709 / working SDR",
+    "summary": "Soft, slightly faded look with lifted blacks, muted colour and smooth highlights."
+  },
+  {
+    "file": "Daylight.cube",
+    "name": "Daylight",
+    "input": "Rec.709 / working SDR",
+    "summary": "Bright, warm color for a sunlit feel. Lower the strength for a softer finish."
+  },
+  {
+    "file": "Vivid_Cinema.cube",
+    "name": "Vivid Cinema",
+    "input": "Rec.709 / working SDR",
+    "summary": "Rich color, deeper midtones and bold blue skies."
+  },
+  {
+    "file": "Silver_Mono.cube",
+    "name": "Silver Mono",
+    "input": "Rec.709 / working SDR",
+    "summary": "Clean black-and-white with crisp contrast and bright midtones."
+  },
+  {
+    "file": "Dramatic_Cinema.cube",
+    "name": "Dramatic Cinema",
+    "input": "Rec.709 / working SDR",
+    "summary": "Warm highlights and cool blues for a stylized cinematic finish."
+  },
+  {
+    "file": "Cool_Cinema.cube",
+    "name": "Cool Cinema",
+    "input": "Rec.709 / working SDR",
+    "summary": "Restrained color with a cooler balance and gentle blue highlights."
+  },
+  {
+    "file": "Vintage_Chrome.cube",
+    "name": "Vintage Chrome",
+    "input": "Rec.709 / working SDR",
+    "summary": "Golden midtones, muted greens and a nostalgic chrome palette."
+  },
+  {
+    "file": "Film_Print.cube",
+    "name": "Film Print",
+    "input": "Rec.709 / working SDR",
+    "summary": "A film-print palette with warm skin tones and rich, clear blues."
+  },
+  {
+    "file": "Studio_Portrait.cube",
+    "name": "Studio Portrait",
+    "input": "Rec.709 / working SDR",
+    "summary": "Subtle skin-tone shaping with restrained color for portraits."
+  },
+  {
+    "file": "Desert_Sunset.cube",
+    "name": "Desert Sunset",
+    "input": "Rec.709 / working SDR",
+    "summary": "Sunset warmth with amber highlights and turquoise blues."
+  },
+  {
+    "file": "Evergreen_Chrome.cube",
+    "name": "Evergreen Chrome",
+    "input": "Rec.709 / working SDR",
+    "summary": "Deep cyan greens, rich blues and warm film-like skin tones."
+  },
+  {
+    "file": "Amber_Grove.cube",
+    "name": "Amber Grove",
+    "input": "Rec.709 / working SDR",
+    "summary": "Golden foliage and warm earth tones with crisp, saturated blues."
+  },
+  {
+    "file": "Soft_Bloom.cube",
+    "name": "Soft Bloom",
+    "input": "Rec.709 / working SDR",
+    "summary": "Gentle contrast, soft warmth and mellow teal shadows."
+  },
+  {
+    "file": "Azure_Film.cube",
+    "name": "Azure Film",
+    "input": "Rec.709 / working SDR",
+    "summary": "Faded cool shadows, warm skin and a soft blue film palette."
+  },
+  {
+    "file": "Azure_Film_Deep.cube",
+    "name": "Azure Film Deep",
+    "input": "Rec.709 / working SDR",
+    "summary": "Deep blacks, vivid blue skies and warm, punchy midtones."
+  },
+  {
+    "file": "SLog3_LC709.cube",
+    "name": "S-Log3 to LC-709",
+    "input": "S-Log3 / S-Gamut3.Cine",
+    "summary": "Sony's neutral low-contrast conversion. The flattest starting point, with the most room left to grade."
+  },
+  {
+    "file": "SLog3_LC709TypeA.cube",
+    "name": "S-Log3 to LC-709 Type A",
+    "input": "S-Log3 / S-Gamut3.Cine",
+    "summary": "Low contrast with Sony's Type A rendering, tuned to sit closer to an ARRI Alexa."
+  },
+  {
+    "file": "SLog3_Cine709.cube",
+    "name": "S-Log3 to Cine 709",
+    "input": "S-Log3 / S-Gamut3.Cine",
+    "summary": "Sony's Cine+709 conversion: more contrast and a film-style curve, ready to watch with less grading."
+  },
+  {
+    "file": "SLog3_SLog2709.cube",
+    "name": "S-Log3 to S-Log2 709",
+    "input": "S-Log3 / S-Gamut3.Cine",
+    "summary": "Converts S-Log3 with the older S-Log2 709 rendering, for matching footage shot on both."
+  },
+  {
+    "file": "SLog2_LC709.cube",
+    "name": "S-Log2 to LC-709",
+    "input": "S-Log2 / S-Gamut",
+    "summary": "Sony's neutral low-contrast conversion for S-Log2 footage from older Sony bodies."
+  },
+  {
+    "file": "SLog2_LC709TypeA.cube",
+    "name": "S-Log2 to LC-709 Type A",
+    "input": "S-Log2 / S-Gamut",
+    "summary": "Low contrast with Sony's Type A rendering, for S-Log2 footage."
+  },
+  {
+    "file": "SLog2_Cine709.cube",
+    "name": "S-Log2 to Cine 709",
+    "input": "S-Log2 / S-Gamut",
+    "summary": "Sony's Cine+709 conversion for S-Log2: more contrast and a film-style curve."
+  },
+  {
+    "file": "SLog2_SLog2709.cube",
+    "name": "S-Log2 to S-Log2 709",
+    "input": "S-Log2 / S-Gamut",
+    "summary": "Sony's standard S-Log2 709 rendering, the closest match to the camera's own monitoring."
+  },
+  {
+    "file": "DJI Mavic 3 D-Log M to Rec.709 V1.cube",
+    "name": "DJI D-Log M to Rec.709",
+    "input": "DJI D-Log M",
+    "summary": "DJI's conversion for D-Log M footage from Mavic 3 and other DJI cameras."
+  }
+]

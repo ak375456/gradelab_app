@@ -1,0 +1,15 @@
+<resources>
+    <string name="transform_scale">Scale</string>
+    <string name="transform_width">Width scale</string>
+    <string name="transform_height">Height scale</string>
+    <string name="transform_rotation">Rotation</string>
+    <string name="transform_blend">Blend</string>
+    <string name="transform_opacity">Opacity</string>
+    <string name="transform_flip_vertical">Flip vertically</string>
+    <string name="transform_choose_clip">Select a video or image clip to transform.</string>
+    <string name="transform_reset">Reset transform</string>
+    <string name="transform_reset_message">Restores the original framing and clears transform keyframes.</string>
+    <string name="transform_controls_help">Drag to move. Pinch to resize. Turn with two fingers to rotate.</string>
+    <string name="transform_framing_options">Framing options</string>
+    <string name="transform_exact_value">Exact value</string>
+</resources>

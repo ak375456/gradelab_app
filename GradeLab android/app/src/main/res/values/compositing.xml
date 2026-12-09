@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shape_track">Shape</string>
+    <string name="shape_add">Add shape</string>
+    <string name="shape_select">Select shape</string>
+    <string name="shape_triangle">Triangle</string>
+    <string name="shape_star">Star</string>
+    <string name="shape_polygon">Polygon</string>
+    <string name="shape_arrow">Arrow</string>
+    <string name="shape_line">Line</string>
+    <string name="shape_width">Width</string>
+    <string name="shape_height">Height</string>
+    <string name="shape_points">Points</string>
+    <string name="shape_inner_radius">Inner radius</string>
+    <string name="shape_appearance">Appearance</string>
+    <string name="shape_fill">Fill</string>
+    <string name="shape_stroke">Stroke</string>
+    <string name="shape_shadow">Shadow</string>
+    <string name="shape_glow">Glow</string>
+    <string name="shape_duration">Duration</string>
+    <string name="shape_lock_aspect">Lock aspect ratio</string>
+    <string name="shape_blend">Blend</string>
+    <string name="shape_preview">Transform shape in preview</string>
+    <string name="layer_mask_title">Mask</string>
+    <string name="layer_mask_select">Select a video or image clip to add a mask.</string>
+    <string name="layer_mask_linear">Linear</string>
+    <string name="layer_mask_feather">Feather</string>
+    <string name="layer_mask_invert">Invert mask</string>
+    <string name="layer_mask_remove">Remove mask</string>
+    <string name="layer_mask_preview">Move and resize the mask in the preview</string>
+    <string name="matte_title">Track Matte</string>
+    <string name="matte_tool">Matte</string>
+    <string name="matte_source">Matte source</string>
+    <string name="matte_select">Select a visual clip to apply a track matte.</string>
+    <string name="matte_alpha">Alpha Matte</string>
+    <string name="matte_inverted">Alpha Inverted Matte</string>
+    <string name="matte_show_source">Show matte source</string>
+    <string name="matte_inspect">Inspect matte</string>
+    <string name="matte_layer_above">Use layer above</string>
+    <string name="matte_remove">Remove track matte</string>
+    <string name="matte_no_source">Add a shape, text, image or video layer to use as a matte.</string>
+    <string name="matte_source_entry">%1$s · %2$s – %3$s</string>
+    <string name="matte_source_hidden">Unhide the source track to use its alpha.</string>
+    <string name="matte_source_partial_alpha">The target is hidden wherever the source ends or has yet to start.</string>
+    <string name="matte_source_partial_inverted">The target stays visible wherever the source ends or has yet to start.</string>
+    <string name="matte_none">Choose a layer</string>
+</resources>

@@ -1,0 +1,37 @@
+<resources>
+    <string name="text_track">Text</string>
+    <string name="text_edit">Edit Text</string>
+    <string name="text_add">Add Text</string>
+    <string name="text_font_size">Font size</string>
+    <string name="text_tracking">Character spacing</string>
+    <string name="text_line_spacing">Line spacing</string>
+    <string name="text_layout_width">Layout width</string>
+    <string name="text_scale">Scale</string>
+    <string name="text_scale_x">Width scale</string>
+    <string name="text_scale_y">Height scale</string>
+    <string name="text_rotation">Rotation</string>
+    <string name="text_pivot_x">Pivot X</string>
+    <string name="text_pivot_y">Pivot Y</string>
+    <string name="text_opacity">Opacity</string>
+    <string name="text_fill_opacity">Fill opacity</string>
+    <string name="text_gradient_angle">Gradient angle</string>
+    <string name="text_stroke_width">Stroke width</string>
+    <string name="text_background_opacity">Background opacity</string>
+    <string name="text_padding">Padding</string>
+    <string name="text_roundness">Corner radius</string>
+    <string name="text_shadow_opacity">Shadow opacity</string>
+    <string name="text_shadow_radius">Shadow radius</string>
+    <string name="text_shadow_x">Shadow X</string>
+    <string name="text_shadow_y">Shadow Y</string>
+    <string name="text_glow_opacity">Glow opacity</string>
+    <string name="text_glow_radius">Glow radius</string>
+    <string name="text_fill_color">Fill color</string>
+    <string name="text_gradient_start">Start color</string>
+    <string name="text_gradient_end">End color</string>
+    <string name="text_stroke_color">Stroke color</string>
+    <string name="text_background_color">Background color</string>
+    <string name="text_shadow_color">Shadow color</string>
+    <string name="text_glow_color">Glow color</string>
+    <string name="text_curvature">Curvature</string>
+    <string name="text_font_import_failed">Couldn’t import this font. Choose a valid TTF, OTF, or TTC file.</string>
+</resources>

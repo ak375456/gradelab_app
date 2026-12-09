@@ -1,0 +1,251 @@
+package com.aftab.gradelab.editor
+
+import kotlin.math.cos
+import kotlin.math.sin
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.util.LruCache
+import androidx.media3.common.VideoFrameProcessingException
+import androidx.media3.common.util.GlProgram
+import androidx.media3.common.util.GlUtil
+import androidx.media3.common.util.Size
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BaseGlShaderProgram
+import androidx.media3.effect.GlEffect
+
+internal data class TransitionEdge(val assetId: String, val sourceMs: Long)
+
+internal fun TransitionCut.previewEdge(forIncoming: Boolean, assets: Map<String, VideoAsset>): TransitionEdge {
+    val clip = if (forIncoming) outgoing.clip else incoming.clip
+    val frame = assets.getValue(clip.assetId).frameMs
+    val end = maxOf(clip.startMs, clip.endMs - frame)
+    val sourceMs = if (forIncoming != clip.reversed) end else clip.startMs
+    return TransitionEdge(clip.assetId, sourceMs)
+}
+
+internal fun TransitionSpan.previewSource(clipId: String, timeUs: Long): Boolean? {
+    if (progress(timeUs) == null) return null
+    return when (clipId) {
+        cut.outgoingId -> false.takeIf { timeUs < cut.timeMs * 1_000L }
+        cut.incomingId -> true.takeIf { timeUs >= cut.timeMs * 1_000L }
+        else -> null
+    }
+}
+
+internal class TransitionPreviewFrames(private val context: Context, private val uri: (VideoAsset) -> Uri) {
+    private val frames = object : LruCache<TransitionEdge, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: TransitionEdge, value: Bitmap) = value.allocationByteCount
+    }
+
+    operator fun get(edge: TransitionEdge): Bitmap? = frames.get(edge)
+
+    fun load(edge: TransitionEdge, asset: VideoAsset) {
+        if (frames.get(edge) != null) return
+        val size = previewDimensions(asset.width, asset.height, 720)
+        if (asset.type == TimelineMedia.Image) {
+            val source = EditorSource(uri(asset), asset.name, MediaKind.Photo)
+            frames.put(edge, readPhotoPreview(source, 720).bitmap)
+            return
+        }
+        MediaMetadataRetriever().use { reader ->
+            reader.setDataSource(context, uri(asset))
+            val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
+            val bitmap = reader.getScaledFrameAtTime(edge.sourceMs * 1_000, MediaMetadataRetriever.OPTION_CLOSEST,
+                size.width, size.height, params)
+                ?: reader.getScaledFrameAtTime(edge.sourceMs * 1_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    size.width, size.height, params)
+            if (bitmap != null) frames.put(edge, bitmap)
+        }
+    }
+
+    fun clear() = frames.evictAll()
+}
+
+/** The live picture and its audio continue on the normal track while a captured edge supplies the other picture. */
+@UnstableApi
+internal class TransitionPreviewEffect(
+    private val clipId: String,
+    private val spans: List<TransitionSpan>,
+    private val frames: TransitionPreviewFrames,
+    private val assets: Map<String, VideoAsset>,
+    private val grade: (String) -> GradeEffect?,
+    private val opacityBaked: Boolean,
+    private val preserveAlpha: Boolean = !opacityBaked,
+) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram {
+        return TransitionPreviewShader(clipId, spans, frames, assets, grade, opacityBaked, preserveAlpha, useHdr)
+    }
+}
+
+@UnstableApi
+private class TransitionPreviewShader(
+    private val clipId: String,
+    private val spans: List<TransitionSpan>,
+    private val frames: TransitionPreviewFrames,
+    private val assets: Map<String, VideoAsset>,
+    private val grade: (String) -> GradeEffect?,
+    private val opacityBaked: Boolean,
+    private val preserveAlpha: Boolean,
+    useHdr: Boolean,
+) : BaseGlShaderProgram(useHdr, 1) {
+    private val program = GlProgram(VERTEX, FRAGMENT.replace("TRANSITION_FUNCTION",
+        TimelineTransitionShader.replace("TRANSITION_SAMPLER", EDGE_SAMPLER))).apply {
+        setBufferAttribute("aPosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+    }
+    private val target = MaskPassTargets(hdr = false)
+    private val polygons = MaskDistanceTexture()
+    private var grader: StillGradeRenderer? = null
+    private var uploaded: Bitmap? = null
+    private var bitmapTexture = 0
+    private var aspect = 1f
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size {
+        aspect = inputWidth.toFloat() / inputHeight
+        return Size(inputWidth, inputHeight)
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            val span = spans.firstOrNull { it.previewSource(clipId, presentationTimeUs) != null }
+            val incoming = span?.previewSource(clipId, presentationTimeUs) == true
+            val opposite = span?.cut?.let { if (incoming) it.outgoingId else it.incomingId }?.let(grade)
+            val bitmap = span?.cut?.previewEdge(incoming, assets)?.let { frames[it] }
+            val enabled = span != null && opposite != null && bitmap != null
+            var edgeTexture = inputTexId
+            var placement = ClipPlacement.Identity
+            var alpha = 1f
+            var camera = CameraCorrection(0f, 0f, 0f, 1f)
+            var projection = CameraProjection.Identity
+            var edgeAspect = 1f
+            val edgeReframe = opposite?.reframe(presentationTimeUs)
+            if (span != null && opposite != null && bitmap != null) {
+                if (uploaded !== bitmap) {
+                    if (bitmapTexture != 0) GlUtil.deleteTexture(bitmapTexture)
+                    bitmapTexture = GlUtil.createTexture(bitmap.width, bitmap.height, false)
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTexture)
+                    GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+                    uploaded = bitmap
+                }
+                val grading = grader ?: opposite.stillGrader().also { grader = it }
+                target.prepare(bitmap.width, bitmap.height, 1)
+                target.use(0) {
+                    opposite.drawStill(grading, bitmapTexture, bitmap.width, bitmap.height, presentationTimeUs)
+                }
+                edgeTexture = target.texture(0)
+                val framing = opposite.framing(presentationTimeUs)
+                projection = framing.camera
+                edgeAspect = bitmap.width.toFloat() / bitmap.height
+                placement = framing.placement(if (edgeReframe == null) edgeAspect else aspect, aspect)
+                camera = opposite.stabilization(presentationTimeUs) ?: camera
+                alpha = if (opposite.matteVisible()) 1f else framing.opacity
+            }
+            val zero = placement.toSource(MaskUv(0f, 0f))
+            val right = placement.toSource(MaskUv(1f, 0f)) - zero
+            val down = placement.toSource(MaskUv(0f, 1f)) - zero
+            val liveGrade = if (!opacityBaked && span != null) grade(clipId) else null
+            val liveAlpha = if (liveGrade == null || liveGrade.matteVisible()) 1f else liveGrade.framing(presentationTimeUs).opacity
+            program.use()
+            program.setSamplerTexIdUniform("uLive", inputTexId, 0)
+            program.setSamplerTexIdUniform("uEdge", edgeTexture, 1)
+            program.setFloatsUniform("uEdgePose", floatArrayOf(camera.x, camera.y, cos(camera.roll), sin(camera.roll)))
+            program.setFloatsUniform("uEdgeAperture", floatArrayOf(projection.frameWidth, projection.frameHeight))
+            program.setFloatsUniform("uEdgeCamera", floatArrayOf(edgeAspect, camera.zoom))
+            program.setLayerMask(opposite?.layerMask(presentationTimeUs), polygons, edgeTexture, 2)
+            program.setReframe(edgeReframe, edgeAspect, aspect)
+            program.setFloatsUniform("uFrame", floatArrayOf(aspect, if (incoming) 1f else 0f, liveAlpha, alpha))
+            program.setFloatsUniform("uSourceOrigin", floatArrayOf(zero.x, zero.y))
+            program.setFloatsUniform("uSourceAxes", floatArrayOf(right.x, right.y, down.x, down.y))
+            program.setFloatUniform("uTransitionWhite", 1f)
+            program.setFloatsUniform("uEffect", floatArrayOf(
+                if (enabled) span.transition.style.shaderId.toFloat() else -1f,
+                span?.progress(presentationTimeUs) ?: 0f,
+                if (preserveAlpha) 0f else 1f,
+            ))
+            program.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GlUtil.checkGlError()
+        } catch (error: Exception) {
+            throw VideoFrameProcessingException(error, presentationTimeUs)
+        }
+    }
+
+    override fun release() {
+        try {
+            super.release()
+        } finally {
+            grader?.close()
+            target.close()
+            polygons.close()
+            if (bitmapTexture != 0) GlUtil.deleteTexture(bitmapTexture)
+            uploaded = null
+            program.delete()
+        }
+    }
+
+    private companion object {
+        const val VERTEX = """
+            attribute vec4 aPosition;
+            varying vec2 vUv;
+            void main() {
+                gl_Position = aPosition;
+                vUv = aPosition.xy * 0.5 + 0.5;
+            }
+        """
+
+        const val EDGE_SAMPLER = """
+            vec4 reframeSource(vec2 scene) {
+                vec2 aspect = vec2(uEdgeCamera.x, 1.0);
+                vec2 offset = (scene - 0.5) * aspect / uEdgeCamera.y - uEdgePose.xy;
+                vec2 source = mat2(uEdgePose.z, -uEdgePose.w, uEdgePose.w, uEdgePose.z) * offset / aspect + 0.5;
+                vec4 edge = texture2D(uEdge, vec2(source.x, 1.0 - source.y));
+                return vec4(edge.rgb, edge.a * layerCoverage(source));
+            }
+            $ReframeSampling
+            vec4 transitionSample(vec4 tile, vec2 uv) {
+                if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+                if (tile.x == uFrame.y) {
+                    vec4 live = texture2D(uLive, vec2(uv.x, 1.0 - uv.y));
+                    return vec4(live.rgb * live.a, live.a) * uFrame.z;
+                }
+                if (any(greaterThan(abs(uv - 0.5) * 2.0, uEdgeAperture))) return vec4(0.0);
+                vec2 scene = uSourceOrigin + uSourceAxes.xy * uv.x + uSourceAxes.zw * uv.y;
+                if (scene.x < 0.0 || scene.x > 1.0 || scene.y < 0.0 || scene.y > 1.0) return vec4(0.0);
+                vec4 edge = reframePixel(scene);
+                return vec4(edge.rgb * edge.a, edge.a) * uFrame.w;
+            }
+        """
+
+        const val FRAGMENT = """
+            precision highp float;
+            varying vec2 vUv;
+            uniform sampler2D uLive;
+            uniform sampler2D uEdge;
+            uniform vec4 uFrame;
+            uniform vec3 uEffect;
+            uniform vec2 uSourceOrigin;
+            uniform vec4 uSourceAxes, uEdgePose;
+            uniform vec2 uEdgeCamera, uEdgeAperture;
+            $LayerMaskGlsl
+            $ReframeUniforms
+            $HdrWorkingShader
+            const vec4 uTile = vec4(0.0);
+            const vec4 uNextTile = vec4(1.0);
+            TRANSITION_FUNCTION
+
+            void main() {
+                if (uEffect.x < 0.0) {
+                    vec4 live = texture2D(uLive, vUv);
+                    gl_FragColor = vec4(live.rgb, uEffect.z > 0.0 ? 1.0 : live.a * uFrame.z);
+                    return;
+                }
+                vec4 color = renderTimelineTransition(vec2(vUv.x, 1.0 - vUv.y), uEffect.y, int(uEffect.x), uFrame.x);
+                vec3 straight = clamp(color.rgb / max(color.a, 0.0001), 0.0, 1.0);
+                gl_FragColor = uEffect.z > 0.0 ? vec4(straight * color.a, 1.0) : vec4(straight, color.a);
+            }
+        """
+    }
+}

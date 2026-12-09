@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_tool">Canvas</string>
+    <string name="canvas_summary">%1$d × %2$d · %3$s fps</string>
+    <string name="canvas_vertical">Vertical</string>
+    <string name="canvas_landscape">Landscape</string>
+    <string name="canvas_portrait">Portrait</string>
+    <string name="canvas_square">Square</string>
+    <string name="canvas_width">Width</string>
+    <string name="canvas_height">Height</string>
+    <string name="canvas_size_range">Use even dimensions from 64 to 4096 pixels.</string>
+    <string name="canvas_match_source">Match original video</string>
+    <string name="canvas_frame_rate">Frame rate</string>
+    <string name="canvas_source_rate">Match source</string>
+    <string name="canvas_fps">%1$d fps</string>
+    <string name="canvas_export_default">Export at canvas size and frame rate</string>
+    <string name="canvas_background">Background</string>
+    <string name="canvas_black">Black</string>
+    <string name="canvas_white">White</string>
+    <string name="canvas_custom">Custom</string>
+    <string name="canvas_hex_color">Hex color (RRGGBB)</string>
+    <string name="canvas_edit_failed">Couldn’t update the canvas.</string>
+</resources>
