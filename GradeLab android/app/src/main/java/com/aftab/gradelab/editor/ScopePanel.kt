@@ -40,7 +40,11 @@ private const val DefaultScopeIntensity = .8f
 
 @Composable
 internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay: (ScopeDisplay) -> Unit) {
+    val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
     var mode by rememberSaveable { mutableStateOf(ScopeMode.Histogram) }
+    androidx.compose.runtime.LaunchedEffect(pro.hasPro) {
+        if (!pro.hasPro) mode = ScopeMode.Histogram
+    }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var intensity by rememberSaveable { mutableFloatStateOf(DefaultScopeIntensity) }
@@ -48,7 +52,9 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
         if (frame?.videoColor?.isHdr == true) Text(stringResource(frame.videoColor.label),
             color = TextSecondary, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Selector(ScopeMode.entries, mode, { it.label }, true) { mode = it }
+            Selector(ScopeMode.entries, mode, { it.label }, true) {
+                if (it == ScopeMode.Histogram || pro.requirePro("Monitor your grade with Pro waveform, RGB parade and vectorscope.")) mode = it
+            }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { expanded = !expanded }) {
                     Text(stringResource(if (expanded) R.string.scope_collapse else R.string.scope_expand))

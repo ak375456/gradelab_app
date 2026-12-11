@@ -1212,6 +1212,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     fun stabilize(id: String) {
         if (!canStabilize(id)) return
+        if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
+                "Stabilize your footage and export smoother video with GradeLab Pro.")) return
         pause()
         commitGrade()
         val project = activeProject ?: return
@@ -1264,6 +1266,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     fun changeStabilization(id: String, change: Stabilization.() -> Stabilization) {
         if (!canStabilize(id)) return
+        if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
+                "Adjust stabilization and export smoother video with GradeLab Pro.")) return
         editTimeline { it.mapClip(id) { clip -> clip.copy(stabilization = clip.stabilization?.change()) } }
     }
 
@@ -3510,13 +3514,18 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun savePreset(name: String, favorite: Boolean) {
+        if (!canSaveGradePreset()) return
         val clean = name.trim().take(64)
         if (clean.isBlank() || !canEditSelectedVisual()) return
         updatePreset(GradePreset(UUID.randomUUID().toString(), clean, state.grade.asGradePreset(),
             favorite, System.currentTimeMillis()))
     }
 
+    fun canSaveGradePreset(): Boolean = com.aftab.gradelab.purchases.ProBilling.get(context)
+        .requirePro("Save your grades as reusable presets with GradeLab Pro.")
+
     fun updatePreset(preset: GradePreset) {
+        if (gradePresets.none { it.id == preset.id } && !canSaveGradePreset()) return
         val normalized = preset.copy(name = preset.name.trim().take(64))
         if (normalized.name.isBlank()) return
         store.savePreset(normalized)
@@ -4410,7 +4419,10 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             editingCopySize = source?.takeIf { it.originalLogSize != null }?.let { ExportDimensions(it.width, it.height) },
             sourceFps = source?.exportFps,
             photoMime = state.photoMime, hasAlpha = photoPreview?.hasAlpha() == true || state.grade.cutout != null,
-            photoSizes = if (kind == MediaKind.Photo) photoExportSizes(size, photoExportPixelBudget(context)) else listOf(size),
+            photoSizes = if (kind == MediaKind.Photo) {
+                val sizes = photoExportSizes(size, photoExportPixelBudget(context))
+                (sizes + size.limitedTo(minOf(1920, sizes.first().longEdge))).distinct()
+            } else listOf(size),
             canWriteHeic = kind == MediaKind.Photo && heicAvailable,
         )
     }
@@ -4461,6 +4473,9 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val exportTimeline = if (selectedExport == null) edit.timeline else {
             requireNotNull(edit.timeline).isolateVisualClip(selectedExport)
         }
+        val pro = com.aftab.gradelab.purchases.ProBilling.get(context)
+        val requirement = proExportRequirement(settings, configuration, edit.copy(timeline = exportTimeline))
+        if (requirement != null && !pro.requirePro(requirement)) return
         val output = exportFile(settings.type) ?: return
         state = state.copy(export = ExportState.Rendering(configuration = configuration, settings = settings))
         exportJob = viewModelScope.launch {

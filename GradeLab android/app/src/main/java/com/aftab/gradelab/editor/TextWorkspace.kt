@@ -386,6 +386,10 @@ private fun TextFontRow(label: String, face: TextFontFace?, selected: Boolean, f
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Aa", color = if (selected) Accent else TextPrimary, fontFamily = font, style = MaterialTheme.typography.titleLarge)
         Text(label, Modifier.weight(1f), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
+        if (!pro.hasPro && (proFontRequiresAccess(face?.id) || proFontRequiresAccess(face?.family))) {
+            Text("Pro", color = Accent, style = MaterialTheme.typography.labelSmall)
+        }
         if (selected) WorkspaceGlyph(WorkspaceGlyphKind.Check, Accent, Modifier.size(17.dp))
     }
 }

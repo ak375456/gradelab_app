@@ -68,6 +68,9 @@ internal fun AdvancedPanel(model: EditorModel, grade: AdvancedGrade, tool: Advan
                 model.setGradeSampleTarget(null)
                 channel = it
             }
+            if (channel.ordinal >= CurveChannel.HueVsHue.ordinal) {
+                ProPreviewNote("color curves")
+            }
             if (channel.shape == CurveShape.Cyclic) GradeEyedropper(model, GradeSampleTarget.Curve(channel), enabled)
             val curve = grade.curves[channel] ?: channel.neutral
             val color = when (channel) {

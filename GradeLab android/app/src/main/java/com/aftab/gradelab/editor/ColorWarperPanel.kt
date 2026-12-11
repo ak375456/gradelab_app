@@ -56,6 +56,7 @@ internal fun ColorWarperPanel(model: EditorModel, enabled: Boolean) {
         Modifier.widthIn(max = 438.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        ProPreviewNote("the color warper")
         GradeSegmentedSelector(WarpPlane.entries, plane, { it.label }, enabled) { option ->
             if (option != plane) {
                 model.setGradeSampleTarget(null)

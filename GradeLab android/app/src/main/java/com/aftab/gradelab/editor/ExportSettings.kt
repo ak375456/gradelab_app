@@ -101,6 +101,7 @@ internal sealed interface ExportSettings {
         val fps: Double,
         val manualBitrate: Int? = null,
         val fastStart: Boolean = false,
+        val customFrameRate: Boolean = false,
     ) : ExportSettings {
         val bitrate get() = manualBitrate ?: quality.bitrate(size, fps, codec)
 

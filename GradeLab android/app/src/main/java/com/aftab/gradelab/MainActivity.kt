@@ -62,10 +62,17 @@ import com.aftab.gradelab.onboarding.OnboardingPreferences
 import com.aftab.gradelab.onboarding.OnboardingScreen
 import com.aftab.gradelab.onboarding.needsOnboarding
 import com.aftab.gradelab.ui.theme.GradeLabTheme
+import com.aftab.gradelab.purchases.ProBilling
+import com.aftab.gradelab.purchases.Paywall
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private val model by viewModels<EditorModel>()
+
+    override fun onResume() {
+        super.onResume()
+        ProBilling.get(this).refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +94,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLaunch: Boolean) {
     val context = LocalContext.current
+    val pro = remember { ProBilling.get(context) }
     val state = model.state
     val snackbar = remember { SnackbarHostState() }
     val preferences = remember(context) { context.getSharedPreferences("workspace_settings", MODE_PRIVATE) }
@@ -242,6 +250,9 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
                     Toast.makeText(context, R.string.share_unavailable, Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+        if (pro.requestedFeature != null) {
+            Paywall(activity, pro) { pro.requestedFeature = null }
         }
     }
 }

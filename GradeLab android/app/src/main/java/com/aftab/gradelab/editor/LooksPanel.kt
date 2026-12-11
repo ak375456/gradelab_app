@@ -113,7 +113,8 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
                     value = null
                     if (sample != null) value = model.lookThumbnail(sample.first, sample.second, entry.look)
                 }
-                LookTile(entry.name, preview, grade.look == entry.look, enabled) { model.selectLook(entry.look) }
+                LookTile(proMarkedLabel(entry.name, proLookRequiresAccess(entry.look)), preview,
+                    grade.look == entry.look, enabled) { model.selectLook(entry.look) }
             }
             item(key = "import") {
                 LookTile(

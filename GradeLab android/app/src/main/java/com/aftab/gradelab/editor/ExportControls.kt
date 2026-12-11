@@ -184,7 +184,8 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
     val fps = if (followsCanvas) config.canvasFps else rate.fps ?: config.canvasFps
     val manual = if (manually && !softwareProRes) bitrate.toIntOrNull()?.takeIf { it in ManualBitrateMbps }?.times(1_000_000) else null
     val settings = size?.takeIf { softwareProRes || !manually || manual != null }?.let {
-        ExportSettings.Video(it, quality, color, codec, selectedType, fps, manual, fastStart)
+        ExportSettings.Video(it, quality, color, codec, selectedType, fps, manual, fastStart,
+            customFrameRate = !followsCanvas && rate != ExportFrameRate.Canvas)
     }
     val capability by produceState<Int?>(null, settings, check) {
         value = null
@@ -213,7 +214,7 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
             TextSelector(listOf(ExportFileType.Mov, ExportFileType.Mp4), selectedType, { it.title }, true) { type = it }
         }
         ExportRow(R.string.export_codec) {
-            TextSelector(codecs, codec, { it.title }, true) {
+            TextSelector(codecs, codec, { proMarkedLabel(it.title, it.isProRes) }, true) {
                 codec = it
                 if (!it.supportsHdr || (!config.canKeepHdr && !it.isProRes)) color = VideoColor.Sdr
             }
@@ -230,7 +231,10 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
         }
         if (!followsCanvas) {
             ExportRow(R.string.export_resolution) {
-                Selector(VideoResolution.entries, resolution, { it.label }, true) { resolution = it }
+                TextSelector(VideoResolution.entries, resolution, {
+                    proMarkedLabel(stringResource(it.label),
+                        (it.dimensions(config.original, custom.toIntOrNull())?.longEdge ?: 0) > 1920)
+                }, true) { resolution = it }
             }
             if (resolution == VideoResolution.Custom) {
                 ExportNumber(R.string.export_long_edge, custom, size == null) { custom = it }
@@ -238,7 +242,8 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
             ExportNote(R.string.export_size_hint)
             ExportRow(R.string.export_frame_rate) {
                 TextSelector(ExportFrameRate.entries, rate,
-                    { item -> item.fps?.let { frameRateLabel(it) } ?: stringResource(R.string.export_canvas_rate) },
+                    { item -> proMarkedLabel(item.fps?.let { frameRateLabel(it) }
+                        ?: stringResource(R.string.export_canvas_rate), item != ExportFrameRate.Canvas) },
                     true) { rate = it }
             }
             if (rate != ExportFrameRate.Canvas) ExportNote(R.string.export_fps_hint)
@@ -310,7 +315,9 @@ private fun PhotoExportForm(config: ExportState.Configuring, export: (ExportSett
                 if (it == config.original) stringResource(R.string.export_photo_original) else dimensionsLabel(it)
             }, true) { sizeIndex = sizes.indexOf(it) }
         }
-        ExportRow(R.string.export_format) { TextSelector(available, type, { it.title }, true) { type = it } }
+        ExportRow(R.string.export_format) {
+            TextSelector(available, type, { proMarkedLabel(it.title, it != ExportFileType.Jpeg) }, true) { type = it }
+        }
         ExportNote(when (type) {
             ExportFileType.Jpeg -> R.string.export_photo_jpeg_detail
             ExportFileType.Heic -> R.string.export_photo_heic_detail

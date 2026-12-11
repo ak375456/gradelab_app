@@ -224,6 +224,8 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
 
     fun startRecording(withMic: Boolean) {
         if (preparing || activeTake != null || camera.phase != CameraPhase.Ready || takeReady != null) return
+        if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
+                "Record with live LUT previews and manual focus, white balance and exposure.")) return
         preparing = true
         adjustment = null
         startFailed = false

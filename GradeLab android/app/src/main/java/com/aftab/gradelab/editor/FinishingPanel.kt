@@ -31,6 +31,10 @@ internal fun FinishingPanel(model: EditorModel, tool: GradeTool, enabled: Boolea
     val temporal = listOf(FinishControl.TemporalLuma, FinishControl.TemporalChroma, FinishControl.TemporalMotion, FinishControl.TemporalDetail)
     val controls = allControls - (temporal + FinishControl.TemporalFrames + FinishControl.TemporalCompensation).toSet()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (tool == GradeTool.Noise) ProPreviewNote("noise reduction")
+        if (controls.any { it in listOf(FinishControl.Bloom, FinishControl.Glow, FinishControl.Halation, FinishControl.Grain) }) {
+            ProPreviewNote("bloom, glow, halation and grain")
+        }
         if (tool == GradeTool.Noise) {
             LaunchedEffect(model.state.selectedClip, model.state.source) { model.clearNoiseMeasurement() }
             Row(verticalAlignment = Alignment.CenterVertically) {

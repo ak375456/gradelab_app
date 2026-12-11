@@ -490,6 +490,14 @@ internal fun EditorSettingsDialog(
         title = { Text(stringResource(R.string.settings)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
+                TextButton(onClick = {
+                    dismiss()
+                    pro.requestedFeature = "Make every frame your own with GradeLab Pro."
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (pro.hasPro) "GradeLab Pro · Manage membership" else "Explore GradeLab Pro")
+                }
+                HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
