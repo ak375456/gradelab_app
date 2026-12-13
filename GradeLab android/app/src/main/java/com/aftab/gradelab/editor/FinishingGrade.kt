@@ -42,7 +42,8 @@ internal val SpatialFilmControls = listOf(
     FinishControl.Sharpen, FinishControl.Clarity, FinishControl.Bloom, FinishControl.Glow, FinishControl.Halation,
 )
 
-internal fun GradeSettings.usesSpatialFilm() = SpatialFilmControls.any { it.value(this) > 0f }
+internal fun GradeSettings.usesSpatialFilm() = SpatialFilmControls.any { it.value(this) > 0f } ||
+    filmPrint?.let { it.mix > 0f && (it.halation > 0f || it.bloom > 0f) } == true
 
 internal fun GradeSettings.usesSpatialNoise() =
     FinishControl.NoiseLuma.value(this) > 0f || FinishControl.NoiseChroma.value(this) > 0f

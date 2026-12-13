@@ -160,7 +160,10 @@ extension GradeSlot {
     /// animation" indicator and for Remove Animation on a panel reset.
     var panel: GradePanel {
         switch self {
-        case .light(let parameter): GradeParameter.light.contains(parameter) ? .light : .color
+        case .light(let parameter):
+            if GradeParameter.light.contains(parameter) { .light }
+            else if GradeParameter.color.contains(parameter) { .color }
+            else { .balance }
         case .hslHue, .hslSaturation, .hslLuminance: .hsl
         case .wheelHue, .wheelStrength, .wheelBrightness: .wheels
         case .vignetteAmount, .vignetteMidpoint, .vignetteFeather: .vignette
@@ -208,6 +211,15 @@ extension AnimatableProperty {
         case .gradeTemperature: .light(.temperature)
         case .gradeTint: .light(.tint)
         case .gradeSaturation: .light(.saturation)
+        case .gradeShadowCyanRed: .light(.shadowCyanRed)
+        case .gradeShadowMagentaGreen: .light(.shadowMagentaGreen)
+        case .gradeShadowYellowBlue: .light(.shadowYellowBlue)
+        case .gradeMidtoneCyanRed: .light(.midtoneCyanRed)
+        case .gradeMidtoneMagentaGreen: .light(.midtoneMagentaGreen)
+        case .gradeMidtoneYellowBlue: .light(.midtoneYellowBlue)
+        case .gradeHighlightCyanRed: .light(.highlightCyanRed)
+        case .gradeHighlightMagentaGreen: .light(.highlightMagentaGreen)
+        case .gradeHighlightYellowBlue: .light(.highlightYellowBlue)
         case .gradeVibrance: .light(.vibrance)
 
         case .hslRedHue: .hslHue(0)

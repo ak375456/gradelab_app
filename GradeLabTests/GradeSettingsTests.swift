@@ -2,6 +2,24 @@ import XCTest
 @testable import GradeLab
 
 final class GradeSettingsTests: XCTestCase {
+    func testBalancePersistsAndResetsIndependently() throws {
+        var grade = GradeSettings(temperature: 14)
+        grade[keyPath: GradeParameter.shadowCyanRed.keyPath] = -100
+        grade[keyPath: GradeParameter.shadowMagentaGreen.keyPath] = 32
+        grade[keyPath: GradeParameter.shadowYellowBlue.keyPath] = -1
+        let uniforms = GradeUniforms(settings: grade, bypass: false)
+        XCTAssertEqual(uniforms.shadowWheel.w, Float(0xFF209C))
+        XCTAssertEqual(uniforms.midtoneWheel.w, 0)
+        XCTAssertEqual(uniforms.highlightWheel.w, 0)
+        grade = try JSONDecoder().decode(GradeSettings.self, from: JSONEncoder().encode(grade))
+        XCTAssertEqual(grade[balance: .shadowCyanRed], -100)
+        for axis in GradeParameter.balance.joined() {
+            XCTAssertEqual(AnimatableProperty.light(axis)?.gradeSlot?.panel, .balance)
+            grade.reset(axis)
+        }
+        XCTAssertEqual(grade, GradeSettings(temperature: 14))
+    }
+
     func testDisplayedTintSignMatchesTheRenderedColor() {
         let gray = SIMD3<Float>(repeating: 0.18)
         let sign = GradeParameter.tint.displaySign
@@ -34,7 +52,7 @@ final class GradeSettingsTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(GradeSettings.self, from: JSONEncoder().encode(settings)), settings)
         settings.resetAll()
         XCTAssertEqual(settings, .neutral)
-        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 368, "Uniform layout must not drift from the shader")
+        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 816, "Uniform layout must not drift from the shader")
     }
 
     func testLegacyAdvancedGradeDecodesWithoutMask() throws {
@@ -54,7 +72,7 @@ final class GradeSettingsTests: XCTestCase {
         settings.advanced = advanced
         let uniforms = GradeUniforms(settings: settings, bypass: false)
 
-        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 368)
+        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 816)
         XCTAssertEqual(uniforms.gradeMaskA.x, 0.25, accuracy: 0.0001)
         XCTAssertEqual(uniforms.gradeMaskA.y, 0.75, accuracy: 0.0001)
         XCTAssertEqual(uniforms.gradeMaskA.z, 0.50, accuracy: 0.0001)

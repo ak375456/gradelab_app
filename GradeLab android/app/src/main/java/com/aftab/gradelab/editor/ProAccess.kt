@@ -65,7 +65,12 @@ internal fun ProPreviewNote(feature: String) {
     )
 }
 
+internal const val CinemaDNAProMessage =
+    "Upgrade to GradeLab Pro to export with Cinema DNA, or remove the look to export without it."
+
 internal fun proGradeRequirement(grade: GradeSettings): String? {
+    if (grade.cinemaDNA != null) return CinemaDNAProMessage
+    if (grade.filmPrint != null) return proGradeRequirement(grade.resolvingFilm())
     if (grade.intensity > 0) {
         when (val look = grade.look) {
             is ImportedLook -> return "Export with your own LUTs using GradeLab Pro."

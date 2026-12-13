@@ -148,7 +148,7 @@ internal fun MaskPanel(model: EditorModel, mask: LocalMask?, enabled: Boolean) {
     val effective = mask.resolvedAt(sourceMs)
     when (mode) {
         MaskInspector.Color -> {
-            Selector(Adjustment.entries, parameter, { it.label }, enabled) {
+            Selector(Adjustment.entries.filter { it.tool != GradeTool.Balance }, parameter, { it.label }, enabled) {
                 model.commitGrade()
                 parameter = it
             }

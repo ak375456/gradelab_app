@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -29,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +50,7 @@ internal fun <T : Enum<T>> GradeChoiceStrip(
     animated: (T) -> Boolean = { false },
     choose: (T) -> Unit,
 ) {
+    val measurer = rememberTextMeasurer(cacheSize = options.size)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(if (icon == null) 2.dp else 4.dp),
@@ -74,14 +78,14 @@ internal fun <T : Enum<T>> GradeChoiceStrip(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(label(option)),
-                        color = tint,
-                        style = if (icon == null) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    val title = stringResource(label(option))
+                    val typography = if (icon == null) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
+                    val style = typography.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+                    // Fractional letter spacing can round the last glyph beyond the
+                    // intrinsic width at large font scales. Reserve a pixel on each side.
+                    val measured = measurer.measure(title, style, maxLines = 1, softWrap = false)
+                    val width = with(LocalDensity.current) { (measured.size.width + 2).toDp() }
+                    Text(title, Modifier.width(width), color = tint, style = style, maxLines = 1)
                     if (icon == null && animated(option)) Box(Modifier.size(5.dp).background(Accent, CircleShape))
                 }
             }
@@ -107,7 +111,14 @@ internal fun Modifier.revealGradeChoice(selected: Boolean): Modifier {
 internal val GradeTool.icon: WorkspaceGlyphKind
     get() = when (this) {
         GradeTool.Light -> WorkspaceGlyphKind.Light
+        GradeTool.Balance -> WorkspaceGlyphKind.Color
         GradeTool.Color -> WorkspaceGlyphKind.Temperature
+        GradeTool.Layers -> WorkspaceGlyphKind.Copy
+        GradeTool.Scene -> WorkspaceGlyphKind.Compare
+        GradeTool.FilmLab -> WorkspaceGlyphKind.Effects
+        GradeTool.Skin -> WorkspaceGlyphKind.Eye
+        GradeTool.Palette -> WorkspaceGlyphKind.Eyedropper
+        GradeTool.CinemaDNA -> WorkspaceGlyphKind.Photo
         GradeTool.Curves -> WorkspaceGlyphKind.Curves
         GradeTool.Hsl -> WorkspaceGlyphKind.Hsl
         GradeTool.Warper -> WorkspaceGlyphKind.Warper

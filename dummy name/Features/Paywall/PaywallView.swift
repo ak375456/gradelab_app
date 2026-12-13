@@ -40,7 +40,7 @@ struct PaywallView: View {
                     }
                     VStack(alignment: .leading, spacing: 16) {
                         benefit(String(localized: "Pro camera recording"), String(localized: "Record on iPhone and iPad with live LUT previews and manual focus, white balance and exposure. Camera previews and controls stay free."), "camera.fill")
-                        benefit(String(localized: "Color with character"), String(localized: "Premium cinematic looks and your own LUTs"), "camera.filters")
+                        benefit(String(localized: "Color with character"), String(localized: "Cinema DNA reference matching, premium looks and your own LUTs"), "camera.filters")
                         benefit(String(localized: "A professional finish"), String(localized: "4K and original-resolution export, your own frame rate and bitrate, and ProRes where supported"), "film.stack")
                         benefit(String(localized: "Make it personal"), String(localized: "Import custom fonts for your titles"), "textformat")
                     }
@@ -320,7 +320,7 @@ struct ProFeatureNotice: View {
 // ---------------------------------------------------------------------------
 // Shared gating components
 //
-// A free account can open every Pro control and watch it work on its own
+// A free account can open most Pro controls and watch it work on its own
 // footage; what it cannot do is write the file. So the marks below say "this is
 // Pro" without ever taking the control away — the paywall arrives at the export
 // button, where the value has already been seen.

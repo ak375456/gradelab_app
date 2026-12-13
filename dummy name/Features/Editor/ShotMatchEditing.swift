@@ -426,7 +426,7 @@ extension EditorViewModel {
 
     // MARK: - Requests
 
-    private func shotMatchRequest(for clip: VideoClip, wholeClip: Bool) -> ShotMatchRequest? {
+    func shotMatchRequest(for clip: VideoClip, wholeClip: Bool, analysisGrade: GradeSettings? = nil) -> ShotMatchRequest? {
         guard let asset = project.assets.first(where: { $0.id == clip.assetID }) else { return nil }
         // The shot is measured wearing exactly the grade the solved values will
         // be added to — which is the same grade `runShotMatch` picked as the
@@ -446,7 +446,7 @@ extension EditorViewModel {
             source = .clipFrame(url: asset.url, seconds: seconds)
         }
         return ShotMatchRequest(
-            source: source, grade: grade,
+            source: source, grade: analysisGrade ?? grade,
             masks: clip.resolvedMaskedGrades,
             colorMode: project.colorMode,
             fallbackMatrix: asset.videoMetadata?.yCbCrMatrix)
@@ -504,7 +504,7 @@ extension EditorViewModel {
         shotMatchState.referenceThumbnail = referenceImage
     }
 
-    private func shotMatchThumbnail(
+    func shotMatchThumbnail(
         forClip clip: VideoClip?, atSourceSeconds seconds: Double? = nil
     ) async -> UIImage? {
         guard let clip, let asset = project.assets.first(where: { $0.id == clip.assetID }) else {

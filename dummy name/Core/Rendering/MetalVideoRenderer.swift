@@ -909,7 +909,7 @@ final class MetalVideoRenderer: NSObject, MTKViewDelegate, @unchecked Sendable {
         self.settings = settings
         maskedGrades = masks
         bypassGrade = bypass
-        let active = settings.advanced?.resolvedEffects.needsStage ?? false
+        let active = settings.resolvingFilm.advanced?.resolvedEffects.needsStage ?? false
         // Any clip, not just the selected one. These are the largest surfaces
         // in the app, and freeing them every time the selection moved to a clip
         // without noise reduction would mean reallocating hundreds of megabytes

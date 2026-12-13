@@ -19,17 +19,28 @@ struct ResettableSlider: View {
     @State private var resetFeedback = 0
 
     var body: some View {
-        Slider(value: Binding(get: { value }, set: {
+        let binding = Binding<Double>(get: { value }, set: {
             value = SliderSnap.value($0, in: range, points: snapPoints)
-        }), in: range, onEditingChanged: onEditingChanged)
+        })
+        let slider = Slider(value: binding, in: range, onEditingChanged: onEditingChanged)
             .accessibilityLabel(label)
             .accessibilityHint("Double tap to reset")
             .accessibilityAction(named: Text("Reset \(label)"), reset)
-            // A single tap does nothing on a plain slider, so requiring two taps here cannot
-            // swallow anything; dragging the thumb is unaffected.
-            .highPriorityGesture(TapGesture(count: 2).onEnded(reset))
             .sensoryFeedback(.impact(weight: .light, intensity: 0.65), trigger: resetFeedback)
             .sensoryFeedback(.selection, trigger: snapPoints.first { abs(value - $0) < 0.0005 })
+
+        if AppPlatform.isMac {
+            slider.highPriorityGesture(TapGesture(count: 2).onEnded(reset))
+        } else {
+            slider.overlay {
+                SliderGestureSurface(onEditingChanged: onEditingChanged, onMove: { x, width in
+                    // Use the center of the thumb at either end of the native track.
+                    let inset = min(15, width / 2)
+                    let fraction = min(1, max(0, (x - inset) / max(1, width - 2 * inset)))
+                    binding.wrappedValue = range.lowerBound + Double(fraction) * (range.upperBound - range.lowerBound)
+                }, onReset: reset)
+            }
+        }
     }
 
     private func reset() {

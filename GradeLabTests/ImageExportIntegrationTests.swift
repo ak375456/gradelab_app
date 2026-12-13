@@ -3,6 +3,7 @@ import CoreVideo
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
+import UIKit
 @testable import GradeLab
 
 /// End-to-end: a real file on disk, through the real decode, the real tiled
@@ -109,6 +110,65 @@ final class ImageExportIntegrationTests: XCTestCase {
         if colour.g > 128 { return "green" }
         if colour.b > 128 { return "blue" }
         return "unknown(\(colour))"
+    }
+
+    @MainActor
+    func testCinemaDNAPreviewMatchesExportedPNG() throws {
+        let url = try writeSource(width: 160, height: 120, orientation: 1, type: .png)
+        let look = try XCTUnwrap(CinemaDNA.match(source: Array(repeating: 0xff808080, count: 10),
+                                                reference: Array(repeating: 0xff5678ab, count: 10)))
+        let grade = GradeSettings(cinemaDNA: look)
+        let project = try makeProject(url: url, grade: grade)
+        let renderer = try LookPreviewRenderer(context: MetalContext(), colorSpace: ImageDecoder.workingColorSpace)
+        let source = try XCTUnwrap(UIImage(contentsOfFile: url.path))
+        let texture = try XCTUnwrap(renderer.makeSourceTexture(from: source))
+        let preview = try XCTUnwrap(renderer.render(settings: grade, source: texture)?.cgImage)
+        let output = try ImageExporter().export(project: project, configuration: .init(format: .png),
+                                                destinationDirectory: directory)
+        let exported = try XCTUnwrap(UIImage(contentsOfFile: output.url.path)?.cgImage)
+        for x in [0.25, 0.75] {
+            for y in [0.25, 0.75] {
+                let a = sample(preview, atX: x, y: y)
+                let b = sample(exported, atX: x, y: y)
+                XCTAssertEqual(a.r, b.r, accuracy: 1)
+                XCTAssertEqual(a.g, b.g, accuracy: 1)
+                XCTAssertEqual(a.b, b.b, accuracy: 1)
+            }
+        }
+    }
+
+    @MainActor
+    func testSceneAnalysisWithLayerAndFilmInExport() async throws {
+        let url = try writeSource(width: 320, height: 240, orientation: 1, type: .png)
+        let context = try MetalContext()
+        let engine = try XCTUnwrap(ShotMatchEngine(context: context, appleLogRenderingLUT: nil))
+        let reference = ShotMatchRequest(source: .image(url: url), grade: .neutral, masks: [],
+                                         colorMode: .sdr, fallbackMatrix: nil)
+        var shot = reference
+        shot.grade.exposure = -0.8
+        let profile = try await engine.measure(reference).profile
+        let match = try await engine.match(shot: shot, reference: nil, referenceProfile: profile,
+                                           components: [.exposure, .whiteBalance, .contrast, .saturation], mode: .shot)
+        let layer = AdjustmentLayer.correction(match.solution.adjustment, strength: 75)
+        XCTAssertGreaterThan(layer.exposure, 0)
+        var grade = shot.grade
+        grade.layers = [layer, AdjustmentLayer(name: "Color", saturation: -35)]
+        grade.filmPrint = FilmPrint(stock: .daylight, grain: 0, fade: 15, bloom: 0, halation: 0)
+        let project = try makeProject(url: url, grade: grade)
+        let renderer = try LookPreviewRenderer(context: context, colorSpace: ImageDecoder.workingColorSpace)
+        let source = try XCTUnwrap(UIImage(contentsOfFile: url.path))
+        let texture = try XCTUnwrap(renderer.makeSourceTexture(from: source, maximumEdge: 320))
+        let preview = try XCTUnwrap(renderer.render(settings: grade, source: texture)?.cgImage)
+        let output = try ImageExporter().export(project: project, configuration: .init(format: .png),
+                                                destinationDirectory: directory)
+        let exported = try XCTUnwrap(UIImage(contentsOfFile: output.url.path)?.cgImage)
+        for x in [0.25, 0.75] {
+            let a = sample(preview, atX: x, y: 0.25)
+            let b = sample(exported, atX: x, y: 0.25)
+            XCTAssertEqual(a.r, b.r, accuracy: 1)
+            XCTAssertEqual(a.g, b.g, accuracy: 1)
+            XCTAssertEqual(a.b, b.b, accuracy: 1)
+        }
     }
 
     // MARK: - Resolution

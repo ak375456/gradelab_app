@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 extension AdjustmentSlider where Accessory == EmptyView {
     /// The plain slider. Every control that has nothing to put beside its
@@ -19,12 +20,14 @@ extension AdjustmentSlider where Accessory == EmptyView {
         neutralValue: Float = 0,
         tint: Color = AppColors.accent,
         spectrum: SliderSpectrum? = nil,
+        onEditingChanged: ((Bool) -> Void)? = nil,
         valueFormatter: @escaping (Float) -> String
     ) {
         self.init(value: value, title: title, range: range, step: step,
                   neutralValue: neutralValue, tint: tint,
                   spectrum: spectrum,
                   valueFormatter: valueFormatter) { EmptyView() }
+        self.onEditingChanged = onEditingChanged
     }
 }
 
@@ -44,9 +47,9 @@ struct AdjustmentSlider<Accessory: View>: View {
     /// slider with one more thing in it rather than a second kind of slider.
     let accessory: Accessory
 
+    private var onEditingChanged: ((Bool) -> Void)?
     @State private var isDragging = false
     @State private var neutralDetentArmed = true
-    @State private var horizontalDragDecision: Bool?
     @State private var neutralFeedbackTrigger = 0
     @State private var resetFeedbackTrigger = 0
 
@@ -166,29 +169,15 @@ struct AdjustmentSlider<Accessory: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
-            .highPriorityGesture(
-                TapGesture(count: 2)
-                    .onEnded(resetToNeutral)
-            )
-            .simultaneousGesture(
-                // A short threshold leaves double-tap reset and vertical scrolling undisturbed.
-                DragGesture(minimumDistance: 6, coordinateSpace: .local)
-                    .onChanged { gesture in
-                        if horizontalDragDecision == nil {
-                            horizontalDragDecision = abs(gesture.translation.width)
-                                >= abs(gesture.translation.height)
-                        }
-
-                        guard horizontalDragDecision == true else { return }
-                        isDragging = true
-                        updateValue(for: gesture.location.x - sideInset, railWidth: railWidth)
-                    }
-                    .onEnded { _ in
-                        isDragging = false
-                        neutralDetentArmed = true
-                        horizontalDragDecision = nil
-                    }
-            )
+            .overlay {
+                SliderGestureSurface(onEditingChanged: { editing in
+                    isDragging = editing
+                    if !editing { neutralDetentArmed = true }
+                    onEditingChanged?(editing)
+                }, onMove: { x, _ in
+                    updateValue(for: x - sideInset, railWidth: railWidth)
+                }, onReset: resetToNeutral)
+            }
         }
         .frame(height: 44)
     }
@@ -206,7 +195,10 @@ struct AdjustmentSlider<Accessory: View>: View {
                     endpointText(for: range.upperBound)
                 }
 
-                if neutralValue > range.lowerBound, neutralValue < range.upperBound {
+                // A stock's reset value may sit beside a rail endpoint (e.g. 6% fade).
+                // Keep the tick and detent, but omit a colliding third label.
+                let clearance = endpointLabelHeight * 3.4
+                if neutralX >= clearance, geometry.size.width - neutralX >= clearance {
                     endpointText(for: neutralValue)
                         .position(
                             x: min(max(neutralX, 24), max(geometry.size.width - 24, 24)),
@@ -315,6 +307,72 @@ struct AdjustmentSlider<Accessory: View>: View {
         if isNeutral(value), !isNeutral(previousValue) {
             neutralFeedback()
         }
+    }
+}
+
+/// Reject vertical motion before the pan begins. Filtering SwiftUI drag updates
+/// after recognition still prevents the enclosing inspector from scrolling.
+struct SliderGestureSurface: UIViewRepresentable {
+    let onEditingChanged: (Bool) -> Void
+    let onMove: (CGFloat, CGFloat) -> Void
+    let onReset: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.accessibilityElementsHidden = true
+        let pan = UIPanGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.gradeLabSliderPan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+        let reset = UITapGestureRecognizer(target: context.coordinator,
+                                           action: #selector(Coordinator.gradeLabSliderReset))
+        reset.numberOfTapsRequired = 2
+        view.addGestureRecognizer(reset)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.surface = self
+        view.isUserInteractionEnabled = context.environment.isEnabled
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var surface: SliderGestureSurface
+        private var editing = false
+
+        init(_ surface: SliderGestureSurface) { self.surface = surface }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let motion = pan.translation(in: pan.view)
+            let direction = motion == .zero ? pan.velocity(in: pan.view) : motion
+            return abs(direction.x) > abs(direction.y)
+        }
+
+        @objc func gradeLabSliderPan(_ pan: UIPanGestureRecognizer) {
+            switch pan.state {
+            case .began, .changed:
+                guard let view = pan.view else { return }
+                if !editing {
+                    editing = true
+                    surface.onEditingChanged(true)
+                }
+                let x = pan.location(in: view).x
+                surface.onMove(view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                               ? view.bounds.width - x : x, view.bounds.width)
+            case .ended, .cancelled, .failed:
+                guard editing else { return }
+                editing = false
+                surface.onEditingChanged(false)
+            default: break
+            }
+        }
+
+        @objc func gradeLabSliderReset() { surface.onReset() }
     }
 }
 

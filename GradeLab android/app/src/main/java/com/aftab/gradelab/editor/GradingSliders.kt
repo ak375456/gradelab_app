@@ -52,6 +52,9 @@ internal object GradeSpectra {
     private val redSaturation = saturation(0f)
 
     fun forAdjustment(adjustment: Adjustment): List<Color>? = when (adjustment) {
+        Adjustment.ShadowCyanRed, Adjustment.MidtoneCyanRed, Adjustment.HighlightCyanRed -> listOf(Color.Cyan, Color(0xFFC2C4C7), Color.Red)
+        Adjustment.ShadowMagentaGreen, Adjustment.MidtoneMagentaGreen, Adjustment.HighlightMagentaGreen -> tint.reversed()
+        Adjustment.ShadowYellowBlue, Adjustment.MidtoneYellowBlue, Adjustment.HighlightYellowBlue -> temperature.reversed()
         Adjustment.Temperature -> temperature
         Adjustment.Tint -> tint
         Adjustment.Saturation, Adjustment.Vibrance -> redSaturation

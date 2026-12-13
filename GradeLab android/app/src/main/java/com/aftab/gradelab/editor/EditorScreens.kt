@@ -121,6 +121,7 @@ internal fun EditorScreen(
 ) {
     val state = model.state
     val hasVideo = source.kind == MediaKind.Video
+    state.cubeExport?.let { CubeExportDialog(it, model.looks, hasVideo, model::closeCubeExport) }
     var mode by rememberSaveable(source.uri) { mutableStateOf(WorkspaceMode.Timeline) }
     var clipSelection by remember(source.uri, mode) { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(state.timeline) {
@@ -514,6 +515,9 @@ private fun EditorHeader(source: EditorSource, model: EditorModel, onSettings: (
                 }
                 GradeLabMenuItem(text = { Text(stringResource(R.string.workspace_source_info)) },
                     onClick = { options = false; showInfo = true })
+                GradeLabMenuItem(text = { Text(stringResource(R.string.cube_export)) },
+                    enabled = ready && model.canEditSelectedVisual(),
+                    onClick = { options = false; model.openCubeExport() })
                 GradeLabMenuItem(text = { Text(stringResource(R.string.grade_copy)) },
                     enabled = ready && model.canEditSelectedVisual(),
                     onClick = { options = false; model.copyGrade() })
@@ -1147,7 +1151,8 @@ private fun GradePanel(
             GradeChoiceStrip(tools, tool, { it.label }, icon = { it.icon },
                 animated = { group -> tracks.keys.any { it.gradeTool == group } }, choose = chooseTool)
         }
-        KeyframeSection(model, enabled, compact)
+        if (tool != GradeTool.CinemaDNA && tool != GradeTool.Skin && tool != GradeTool.Palette &&
+            tool != GradeTool.Layers && tool != GradeTool.Scene && tool != GradeTool.FilmLab) KeyframeSection(model, enabled, compact)
         if (!compact && usesParameter) {
             key(tool) {
                 GradeChoiceStrip(parameters, adjustment, { it.label }, enabled,
@@ -1155,7 +1160,25 @@ private fun GradePanel(
             }
         }
 
-        if (tool == GradeTool.Relight) {
+        if (tool == GradeTool.Layers || tool == GradeTool.Scene || tool == GradeTool.FilmLab) {
+            key(state.source?.uri, state.selectedClip, tool) {
+                when (tool) {
+                    GradeTool.Layers -> AdjustmentLayersPanel(model, enabled)
+                    GradeTool.Scene -> SceneConsistencyPanel(model, enabled)
+                    else -> FilmLabPanel(model, enabled)
+                }
+            }
+        } else if (tool == GradeTool.Skin) {
+            SkinProtectionPanel(grade.skinProtection, enabled, model::setSkinProtection, model::commitGrade)
+        } else if (tool == GradeTool.Palette) {
+            key(state.source?.uri, state.selectedClip) {
+                PalettePanel(grade.palette, enabled, model::samplePalette, model::setPalette, model::commitGrade)
+            }
+        } else if (tool == GradeTool.CinemaDNA) {
+            key(state.source?.uri, state.selectedClip) { CinemaDNAPanel(model, enabled) }
+        } else if (tool == GradeTool.Balance) {
+            BalancePanel(model, grade.adjustments, enabled) { it }
+        } else if (tool == GradeTool.Relight) {
             RelightPanel(model, enabled, relight)
         } else if (tool == GradeTool.Match) {
             ShotMatchPanel(model, enabled)
@@ -1226,3 +1249,25 @@ internal fun <T> TextSelector(
     }
 }
 
+
+@UnstableApi
+@Composable
+internal fun BalancePanel(
+    model: EditorModel,
+    values: Map<Adjustment, Float>,
+    enabled: Boolean,
+    property: (Adjustment) -> GradeProperty,
+) {
+    var tone by rememberSaveable { mutableStateOf(WheelRange.Midtones) }
+    GradeChoiceStrip(balanceRanges.keys.toList(), tone, { it.label }, enabled) {
+        model.commitGrade()
+        tone = it
+    }
+    for (axis in balanceRanges.getValue(tone)) {
+        key(axis) {
+            val control = property(axis)
+            AnimatedGradeSlider(model, control, values[axis] ?: 0f, -axis.limit..axis.limit,
+                axis.valueFormat, enabled, { model.adjust(control, it) }, GradeSpectra.forAdjustment(axis))
+        }
+    }
+}

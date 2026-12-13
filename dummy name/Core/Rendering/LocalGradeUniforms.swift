@@ -138,7 +138,7 @@ struct LocalGradeUniforms: Sendable {
         }
         func wheel(_ index: Int) -> SIMD4<Float> {
             let value = advanced.wheel(index)
-            return SIMD4(value.hue / 360, value.strength / 100, value.brightness / 100, 0)
+            return SIMD4(value.hue / 360, value.strength / 100, value.brightness / 100, settings.packedBalance(index))
         }
         hsl0 = band(0); hsl1 = band(1); hsl2 = band(2); hsl3 = band(3)
         hsl4 = band(4); hsl5 = band(5); hsl6 = band(6); hsl7 = band(7)

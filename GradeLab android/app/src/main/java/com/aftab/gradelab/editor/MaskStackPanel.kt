@@ -213,7 +213,7 @@ private fun MaskScopeBar(name: String, onGlobal: () -> Unit) {
 
 @Composable
 private fun MaskToolTabs(tool: GradeTool, onTool: (GradeTool) -> Unit) {
-    val tools = listOf(GradeTool.Light, GradeTool.Color, GradeTool.Curves, GradeTool.Hsl, GradeTool.Wheels, GradeTool.Masks)
+    val tools = listOf(GradeTool.Light, GradeTool.Color, GradeTool.Balance, GradeTool.Curves, GradeTool.Hsl, GradeTool.Wheels, GradeTool.Masks)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         if (maxWidth < 296.dp || LocalDensity.current.fontScale > 1.25f) {
             GradeChoiceStrip(tools, tool, { it.label }, icon = { it.icon }, choose = onTool)
@@ -491,6 +491,7 @@ private fun MaskGradeAdjustments(model: EditorModel, selection: MaskedGrade, too
     val id = selection.id
     val mask = selection.mask
     when (tool) {
+        GradeTool.Balance -> BalancePanel(model, mask.adjustments, enabled) { MaskLayerControl(id, it) }
         GradeTool.Light, GradeTool.Color -> {
             val parameters = Adjustment.entries.filter { it.tool == if (tool == GradeTool.Light) GradeTool.Light else GradeTool.Color }
             var parameter by rememberSaveable(tool) { mutableStateOf(parameters.first()) }

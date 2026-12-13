@@ -174,6 +174,7 @@ enum ProFeature: String, Identifiable, Sendable {
     case colorWarper
     case noiseReduction
     case filmEffects
+    case cinemaDNA
     case gradePresets
     case scopes
     case cameraRecording
@@ -196,6 +197,7 @@ enum ProFeature: String, Identifiable, Sendable {
         case .colorWarper: String(localized: "Move color where you want it.")
         case .noiseReduction: String(localized: "Rescue the shot you thought you lost.")
         case .filmEffects: String(localized: "Give it the texture of film.")
+        case .cinemaDNA: String(localized: "Export with Cinema DNA")
         case .gradePresets: String(localized: "Keep the look you built.")
         case .scopes: String(localized: "Read the picture, don't guess.")
         case .cameraRecording: String(localized: "Unlock camera recording.")
@@ -230,6 +232,8 @@ enum ProFeature: String, Identifiable, Sendable {
             String(localized: "Motion-compensated temporal noise reduction, plus edge-aware spatial cleanup. Built for low light, high ISO and lifted Log \u{2014} it finds the same detail across several frames and keeps it while the noise averages away.")
         case .filmEffects:
             String(localized: "Bloom, glow, halation and grain. Fade and sharpening stay free.")
+        case .cinemaDNA:
+            String(localized: "Match and adjust a reference look for free. Upgrade to export with Cinema DNA, or remove the look to export without it.")
         case .gradePresets:
             String(localized: "Save a grade you like and bring it to any other project.")
         case .scopes:
@@ -248,7 +252,7 @@ enum ProFeature: String, Identifiable, Sendable {
 ///
 /// Nearly every rule here answers the same question — *would writing this file
 /// use something Pro?* — because that is where the paywall sits. Free users can
-/// open every Pro control and watch it work on their own footage; export is
+/// open most Pro controls and watch it work on their own footage; export is
 /// what asks them to pay. That is deliberate: someone who has seen the grade
 /// they want on their own clip has a far better reason to buy than someone who
 /// met a locked button.
@@ -256,7 +260,7 @@ enum ProFeature: String, Identifiable, Sendable {
 /// Camera setup stays free; starting a take is its paid file-writing boundary.
 /// Editor scopes are gated while viewing because they never reach an export.
 /// Camera scopes stay free as part of the pre-recording preview.
-/// Editor stabilization requires Pro for analysis, authoring and export.
+/// Stabilization requires Pro for analysis, authoring and export.
 enum ProAccessPolicy {
     /// Camera setup and monitoring are free. Writing a take requires Pro,
     /// independently of its format, resolution or chosen preview look.
@@ -390,9 +394,11 @@ enum ProAccessPolicy {
     // MARK: - One grade
 
     /// Everything this grade needs, in the order it is worth explaining.
-    static func gradeRequirements(_ grade: GradeSettings) -> [ProFeature] {
-        guard let advanced = grade.advanced else { return [] }
+    static func gradeRequirements(_ input: GradeSettings) -> [ProFeature] {
+        let grade = input.resolvingFilm
         var found: [ProFeature] = []
+        if grade.cinemaDNA != nil { found.append(.cinemaDNA) }
+        guard let advanced = grade.advanced else { return found }
         if let look = lookRequirement(advanced) { found.append(look) }
         // Reading the resolved curves rather than the stored ones means a
         // project saved against the old three-slider tone curves is judged on

@@ -252,6 +252,7 @@ private class SourceGradeRenderer(
 @UnstableApi
 internal class GradeProgram(
     private val looks: LookLibrary, private val hdr: Boolean = false, private val cutouts: CutoutStore? = null,
+    private val cubeEdge: Int = 0,
 ) : AutoCloseable {
     private var cutoutTexture = 0
     private var cutoutFrameKey: Pair<String, Int>? = null
@@ -292,7 +293,7 @@ internal class GradeProgram(
 
     fun draw(
         inputTexId: Int,
-        grade: GradeSettings,
+        inputGrade: GradeSettings,
         width: Int,
         height: Int,
         photo: Boolean = false,
@@ -305,6 +306,7 @@ internal class GradeProgram(
         sourceMs: Long = 0,
         sourceTopLeft: Boolean = photo,
     ) {
+        val grade = inputGrade.resolvingFilm()
         val matte = if (maskMatte) grade.maskAt(maskMatteId) else null
         val selectedLayer = if (matte == null || maskMatteId == null) -1 else grade.masks.indexOfFirst { it.id == maskMatteId }
         val selectedQualifier = grade.masks.getOrNull(selectedLayer)?.qualifier
@@ -377,6 +379,7 @@ internal class GradeProgram(
             configuredMaskFrame = maskFrame
         }
         program.setFloatUniform("uShowMask", if (maskMatte && grade.localMask != null) 1f else 0f)
+        program.setFloatUniform("uCubeEdge", cubeEdge.toFloat())
         program.setFloatUniform("uHdr", if (hdr) 1f else 0f)
         program.setFloatUniform("uSourceTopLeft", if (sourceTopLeft) 1f else 0f)
         program.setFloatUniform("uPhoto", if (photo) 1f else 0f)
@@ -466,16 +469,46 @@ internal class GradeProgram(
             }
             configuredLook = grade.look
         }
+        if (cubeEdge > 0 && wantsLook && lookTexture == 0) throw CubeExporter.MissingLook()
         program.setFloatUniform("uIntensity", if (wantsLook && lookTexture != 0) grade.intensity / 100f else 0f)
         val advanced = grade.advanced
         val hasCurves = advanced.curves.values.any { !it.isIdentity }
         val hasAdjustments = grade.adjustments.isNotEmpty() ||
             hasCurves || advanced.wheels.isNotEmpty() || advanced.hsl.isNotEmpty()
         program.setFloatUniform("uAdjust", if (hasAdjustments) 1f else 0f)
+        val stack = grade.adjustmentLayers.filter { it.active }.take(MaxAdjustmentLayers)
+        program.setFloatUniform("uLayerCount", stack.size.toFloat())
+        stack.forEachIndexed { i, layer ->
+            program.setFloatsUniform("uLayerLight$i", floatArrayOf(layer.exposure, layer.contrast / 100f,
+                layer.saturation / 100f, layer.opacity))
+            program.setFloatsUniform("uLayerColor$i", floatArrayOf(layer.temperature / 100f, layer.tint / 100f))
+        }
+        val skin = grade.skinProtection ?: SkinProtection()
+        val colors = grade.palette.take(5)
+        val active = colors.any { swatch -> swatch.delta().any { it != 0f } }
+        program.setFloatsUniform("uSelective", floatArrayOf(skin.amount, skin.hue, skin.width,
+            if (active) colors.size.toFloat() else 0f))
+        if (active) colors.forEachIndexed { i, color ->
+            program.setFloatsUniform("uSource$i", color.source.toFloatArray() + (.08f + color.range * .6f))
+            program.setFloatsUniform("uDelta$i", color.delta())
+        }
+        val dna = grade.cinemaDNA
+        program.setFloatsUniform("uDnaAnchors", if (dna == null) FloatArray(4)
+            else floatArrayOf(dna.anchors[0], dna.anchors[1], dna.anchors[2], 1f))
+        if (dna != null) {
+            program.setFloatsUniform("uDnaShadows", dna.tint(0))
+            program.setFloatsUniform("uDnaMidtones", dna.tint(1))
+            program.setFloatsUniform("uDnaHighlights", dna.tint(2))
+            program.setFloatsUniform("uDnaTone", floatArrayOf(dna.lift[0] * dna.contrast,
+                dna.lift[1] * dna.contrast, dna.lift[2] * dna.contrast, dna.protectSkin))
+        }
         configureAdvanced(advanced, hasCurves)
         configureFinish(grade)
         configureRelight(grade.relight)
         configurePrimary(grade.adjustments, "u")
+        for ((tone, axes) in balanceRanges) {
+            program.setFloatsUniform("uBalance${tone.name}", FloatArray(3) { grade[axes[it]] / 100f })
+        }
         configureMask(grade.localMask)
     }
 
@@ -679,6 +712,13 @@ internal class GradeProgram(
             uniform vec4 uLight;
             uniform vec2 uLevels;
             uniform vec4 uColor;
+            uniform float uLayerCount;
+            uniform vec4 uLayerLight0, uLayerLight1, uLayerLight2, uLayerLight3, uLayerLight4, uLayerLight5;
+            uniform vec2 uLayerColor0, uLayerColor1, uLayerColor2, uLayerColor3, uLayerColor4, uLayerColor5;
+            uniform vec4 uSelective, uSource0, uSource1, uSource2, uSource3, uSource4;
+            uniform vec3 uDelta0, uDelta1, uDelta2, uDelta3, uDelta4;
+            uniform vec4 uDnaShadows, uDnaMidtones, uDnaHighlights, uDnaTone, uDnaAnchors;
+            uniform vec3 uBalanceShadows, uBalanceMidtones, uBalanceHighlights;
             uniform vec4 uMaskA, uMaskB, uMaskFrame;
             uniform vec3 uMaskFlags;
             uniform float uShowMask;
@@ -686,9 +726,62 @@ internal class GradeProgram(
             uniform vec2 uLocalLevels;
             varying vec2 vCoordinate;
             $HdrWorkingShader
-            uniform float uHdr;
+            uniform float uHdr, uCubeEdge;
 
             vec3 gradeLuma() { return uHdr > 0.0 ? LUMA_2020 : LUMA_709; }
+
+            void paletteWeight(vec3 source, vec4 point, vec3 delta, inout vec3 change,
+                               inout float total, inout float influence) {
+                float d = distance(source, point.xyz) / max(0.01, point.w);
+                float falloff = 1.0 - smoothstep(0.0, 1.0, d);
+                float weight = falloff / (0.0001 + d * d);
+                change += delta * weight;
+                total += weight;
+                influence = max(influence, falloff);
+            }
+
+            vec3 selectiveColor(vec3 source, vec3 color) {
+                if (uSelective.w > 0.0) {
+                    vec3 change = vec3(0.0);
+                    float total = 0.0, influence = 0.0;
+                    paletteWeight(source, uSource0, uDelta0, change, total, influence);
+                    if (uSelective.w > 1.0) paletteWeight(source, uSource1, uDelta1, change, total, influence);
+                    if (uSelective.w > 2.0) paletteWeight(source, uSource2, uDelta2, change, total, influence);
+                    if (uSelective.w > 3.0) paletteWeight(source, uSource3, uDelta3, change, total, influence);
+                    if (uSelective.w > 4.0) paletteWeight(source, uSource4, uDelta4, change, total, influence);
+                    color = clamp(color + change * (influence / max(total, 0.0001)), 0.0, 1.0);
+                }
+                if (uSelective.x > 0.0) {
+                    float warmth = source.r - source.b;
+                    float hue = 60.0 * (source.g - source.b) / max(0.001, warmth);
+                    float deviation = abs(hue - uSelective.y) / max(1.0, uSelective.z);
+                    float mask = (1.0 - smoothstep(0.48, 1.0, deviation)) * smoothstep(0.015, 0.075, warmth)
+                               * (1.0 - smoothstep(0.68, 0.94, warmth / max(source.r, 0.001)));
+                    float y = dot(color, gradeLuma());
+                    vec3 chroma = source - dot(source, gradeLuma());
+                    float headroom = (1.0 - y) / max(0.0001, max(chroma.r, max(chroma.g, chroma.b)));
+                    float footroom = y / max(0.0001, -min(chroma.r, min(chroma.g, chroma.b)));
+                    color = mix(color, y + chroma * min(1.0, min(headroom, footroom)), mask * uSelective.x);
+                }
+                return color;
+            }
+
+            vec3 cinemaDNA(vec3 rgb) {
+                vec3 luma = gradeLuma();
+                float y = dot(rgb, luma);
+                vec3 pivot = uDnaAnchors.xyz;
+                float s = clamp((pivot.y - y) / max(0.001, pivot.y - pivot.x), 0.0, 1.0);
+                float h = clamp((y - pivot.y) / max(0.001, pivot.z - pivot.y), 0.0, 1.0);
+                vec3 weights = vec3(s, 1.0 - s - h, h);
+                vec4 zone = uDnaShadows * s + uDnaMidtones * weights.y + uDnaHighlights * h;
+                vec3 tint = zone.xyz - dot(zone.xyz, luma);
+                vec3 delta = dot(uDnaTone.xyz, weights) + (rgb - y) * zone.w + tint;
+                float warmth = rgb.r - rgb.b;
+                float hue = (rgb.g - rgb.b) / max(warmth, 0.001);
+                float skin = smoothstep(0.025, 0.11, warmth) * smoothstep(-0.12, 0.20, hue)
+                    * (1.0 - smoothstep(0.58, 0.90, hue)) * (1.0 - smoothstep(0.55, 0.85, warmth));
+                return clamp(rgb + delta * (1.0 - skin * uDnaTone.w), 0.0, 1.0);
+            }
 
             vec3 decode709(vec3 signal) {
                 return mix(signal / 4.5,
@@ -734,6 +827,9 @@ internal class GradeProgram(
                 vec3 tilt = (wheelTint(uShadows.x) * uShadows.y * 0.8 + uShadows.z) * shadows
                     + (wheelTint(uMidtones.x) * uMidtones.y * 0.8 + uMidtones.z) * midtones
                     + (wheelTint(uHighlights.x) * uHighlights.y * 0.8 + uHighlights.z) * highlights;
+                vec3 balance = uBalanceShadows * shadows + uBalanceMidtones * midtones
+                    + uBalanceHighlights * highlights;
+                tilt += balance - dot(balance, vec3(0.2126, 0.7152, 0.0722));
                 return color * exp2(tilt);
             }
 
@@ -866,6 +962,15 @@ internal class GradeProgram(
                 float chroma = clamp((hi - lo) / max(hi, 0.0001), 0.0, 1.0);
                 float scale = (1.0 + gradingColor.z) * (1.0 + gradingColor.w * (1.0 - chroma) * 0.75);
                 return mix(vec3(luma), color, scale);
+            }
+
+            vec3 adjustmentLayer(vec3 rgb, vec4 l, vec2 wb) {
+                vec3 c = whiteBalance(rgb, wb);
+                c = (c * exp2(l.x) - 0.18) * exp2(l.y * 0.85) + 0.18;
+                float y = dot(c, gradeLuma());
+                c = y + (c - y) * (1.0 + l.z);
+                vec3 blended = mix(rgb, c, l.w);
+                return uHdr > 0.0 ? blended : clamp(blended, 0.0, 1.0);
             }
 
             vec3 applyAdjustments(vec3 signal) {
@@ -1064,6 +1169,15 @@ internal class GradeProgram(
 
             void main() {
                 vec4 source = texture2D(uTexture, vCoordinate);
+                if (uCubeEdge > 0.0) {
+                    // Two adjacent fragments share one sample, in red-fastest order.
+                    float stride = floor(0.5 / uTexel.x + 0.5);
+                    float index = floor(gl_FragCoord.y) * stride + floor(gl_FragCoord.x * 0.5);
+                    float row = floor((index + 0.25) / uCubeEdge);
+                    float slice = floor((row + 0.25) / uCubeEdge);
+                    vec3 lattice = vec3(index - row * uCubeEdge, row - slice * uCubeEdge, slice);
+                    source = vec4(min(lattice / (uCubeEdge - 1.0), 1.0), 1.0);
+                }
                 vec3 working = uHdr > 0.0 ? packHdr(source.rgb) : source.rgb;
                 float matte = foreground(working);
                 if (uPaintedCutout > 0.0) {
@@ -1084,13 +1198,14 @@ internal class GradeProgram(
                 bool warp = uWarpFlags.x + uWarpFlags.y > 0.0 && uWarpFlags.z > 0.0;
                 bool noise = uNoise.x + uNoise.y > 0.0;
                 bool finish = abs(uVignette.x) + uPrint.x + uPrint.y > 0.0;
-                if (uAdjust == 0.0 && uIntensity == 0.0 && localWeight == 0.0 && !warp && !noise && !finish && uHasDepth == 0.0) {
+                if (uCubeEdge == 0.0 && uLayerCount == 0.0 && uSelective.w == 0.0 && uDnaAnchors.w == 0.0 && uAdjust == 0.0 && uIntensity == 0.0 && localWeight == 0.0 && !warp && !noise && !finish && uHasDepth == 0.0) {
                     gl_FragColor = vec4(source.rgb, alpha);
                     return;
                 }
                 vec3 inputColor = noise ? spatialNoise(working) : working;
                 vec3 signal = uPhoto > 0.0 ? encode709(decodeSrgbLight(inputColor)) : inputColor;
                 if (uHasDepth > 0.0) signal = relight(signal);
+                vec3 original = signal;
                 signal = applyLook(signal);
                 if (uAdjust > 0.0) signal = applyAdjustments(signal);
                 if (uHasCurves > 0.0) signal = applyColorCurves(signal);
@@ -1100,11 +1215,39 @@ internal class GradeProgram(
                     vec3 local = primary(signal, uLocalLight, uLocalLevels, uLocalColor);
                     signal = mix(signal, gradeEncode(local), localWeight);
                 }
+                if (uLayerCount > 0.0) {
+                    vec3 rgb = gradeDecode(signal);
+                    rgb = adjustmentLayer(rgb, uLayerLight0, uLayerColor0);
+                    if (uLayerCount > 1.0) rgb = adjustmentLayer(rgb, uLayerLight1, uLayerColor1);
+                    if (uLayerCount > 2.0) rgb = adjustmentLayer(rgb, uLayerLight2, uLayerColor2);
+                    if (uLayerCount > 3.0) rgb = adjustmentLayer(rgb, uLayerLight3, uLayerColor3);
+                    if (uLayerCount > 4.0) rgb = adjustmentLayer(rgb, uLayerLight4, uLayerColor4);
+                    if (uLayerCount > 5.0) rgb = adjustmentLayer(rgb, uLayerLight5, uLayerColor5);
+                    signal = gradeEncode(rgb);
+                }
+                if (uDnaAnchors.w > 0.0) {
+                    vec3 matched = cinemaDNA(signal);
+                    if (uHdr > 0.0) matched = mix(matched, signal, smoothstep(vec3(0.55), vec3(0.92), signal));
+                    signal = matched;
+                }
+                if (uSelective.w > 0.0 || uSelective.x > 0.0) {
+                    vec3 edited = selectiveColor(original, signal);
+                    if (uHdr > 0.0) edited = mix(edited, signal, smoothstep(vec3(0.55), vec3(0.92), signal));
+                    signal = edited;
+                }
                 if (finish) signal = finishPrint(signal);
                 if (uHdr > 0.0) signal = unpackHdr(signal);
                 else if (uPhoto > 0.0) signal = encodeSrgb(decode709(signal));
                 if (uMaskedGrade > 0.0) signal = mix(source.rgb, signal, localWeight);
-                gl_FragColor = vec4(signal, alpha);
+                if (uCubeEdge > 0.0) {
+                    // Split each 16-bit channel across two RGBA8 pixels for ES 2 readback.
+                    vec3 value = floor(clamp(signal, 0.0, 1.0) * 65535.0 + 0.5);
+                    vec3 hi = floor(value / 256.0);
+                    vec3 bytes = mod(floor(gl_FragCoord.x), 2.0) < 1.0 ? hi : value - hi * 256.0;
+                    gl_FragColor = vec4(bytes / 255.0, 1.0);
+                } else {
+                    gl_FragColor = vec4(signal, alpha);
+                }
             }
         """
     }

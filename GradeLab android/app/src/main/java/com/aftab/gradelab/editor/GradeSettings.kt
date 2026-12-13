@@ -7,6 +7,13 @@ import kotlin.math.roundToInt
 internal enum class GradeTool(val label: Int, val advanced: AdvancedTool? = null) {
     Light(R.string.light),
     Color(R.string.color),
+    Balance(R.string.grade_balance),
+    Skin(R.string.skin_tool),
+    Palette(R.string.palette_tool),
+    Layers(R.string.grade_layers),
+    Scene(R.string.grade_scene),
+    FilmLab(R.string.film_lab),
+    CinemaDNA(R.string.cinema_dna),
     Curves(R.string.curves, AdvancedTool.Curves),
     Hsl(R.string.hsl, AdvancedTool.HSL),
     Warper(R.string.color_warper),
@@ -20,7 +27,7 @@ internal enum class GradeTool(val label: Int, val advanced: AdvancedTool? = null
     Effects(R.string.grade_effects),
     Looks(R.string.looks);
 
-    val timelineOnly get() = this == Match || this == Relight
+    val timelineOnly get() = this == Match || this == Scene || this == Relight
 }
 
 internal enum class Adjustment(val tool: GradeTool, override val label: Int) : GradeProperty {
@@ -33,7 +40,16 @@ internal enum class Adjustment(val tool: GradeTool, override val label: Int) : G
     Temperature(GradeTool.Color, R.string.temperature),
     Tint(GradeTool.Color, R.string.tint),
     Saturation(GradeTool.Color, R.string.saturation),
-    Vibrance(GradeTool.Color, R.string.vibrance);
+    Vibrance(GradeTool.Color, R.string.vibrance),
+    ShadowCyanRed(GradeTool.Balance, R.string.cyan_red),
+    ShadowMagentaGreen(GradeTool.Balance, R.string.magenta_green),
+    ShadowYellowBlue(GradeTool.Balance, R.string.yellow_blue),
+    MidtoneCyanRed(GradeTool.Balance, R.string.cyan_red),
+    MidtoneMagentaGreen(GradeTool.Balance, R.string.magenta_green),
+    MidtoneYellowBlue(GradeTool.Balance, R.string.yellow_blue),
+    HighlightCyanRed(GradeTool.Balance, R.string.cyan_red),
+    HighlightMagentaGreen(GradeTool.Balance, R.string.magenta_green),
+    HighlightYellowBlue(GradeTool.Balance, R.string.yellow_blue);
 
     override val key get() = name
     val limit get() = if (this == Exposure) 2f else 100f
@@ -48,6 +64,12 @@ internal enum class Adjustment(val tool: GradeTool, override val label: Int) : G
     override fun write(grade: GradeSettings, value: Float): GradeSettings =
         grade.copy(adjustments = if (value == 0f) grade.adjustments - this else grade.adjustments + (this to value))
 }
+
+internal val balanceRanges = mapOf(
+    WheelRange.Shadows to listOf(Adjustment.ShadowCyanRed, Adjustment.ShadowMagentaGreen, Adjustment.ShadowYellowBlue),
+    WheelRange.Midtones to listOf(Adjustment.MidtoneCyanRed, Adjustment.MidtoneMagentaGreen, Adjustment.MidtoneYellowBlue),
+    WheelRange.Highlights to listOf(Adjustment.HighlightCyanRed, Adjustment.HighlightMagentaGreen, Adjustment.HighlightYellowBlue),
+)
 
 internal sealed interface LookSelection
 
@@ -82,6 +104,11 @@ internal data class GradeSettings(
     val relight: RelightSettings = RelightSettings(),
     val masks: List<MaskedGrade> = emptyList(),
     val cutout: BackgroundRemoval? = null,
+    val cinemaDNA: CinemaDNA? = null,
+    val skinProtection: SkinProtection? = null,
+    val palette: List<PaletteColor> = emptyList(),
+    val adjustmentLayers: List<AdjustmentLayer> = emptyList(),
+    val filmPrint: FilmPrint? = null,
 ) {
     operator fun get(adjustment: Adjustment) = adjustments[adjustment] ?: 0f
 

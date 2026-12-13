@@ -259,6 +259,7 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
     private var gestureClipIDs: Set<UUID> = []
     private var snappedBoundary: Double?
     private var hold: UILongPressGestureRecognizer!
+    private var pinch: UIPinchGestureRecognizer!
     private var holdTouchDown: CGPoint?
     private var dragTimer: Timer?
     private var dragPoint = CGPoint.zero
@@ -345,7 +346,6 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
     private var trackHeaders: [UUID: TimelineTrackHeaderView] = [:]
     private let waveformCache = TimelineWaveformCache()
     private var zoom = 48.0
-    private var pinchZoom = 48.0
     private var currentTime = 0.0
     private var interacting = false
     private var updating = false
@@ -383,6 +383,9 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         editPan.delegate = self
         scroll.addGestureRecognizer(editPan)
         scroll.panGestureRecognizer.require(toFail: editPan)
+        #if !targetEnvironment(macCatalyst)
+        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+        #endif
         hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.minimumPressDuration = 0.25
         hold.allowableMovement = 10
@@ -403,9 +406,9 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         secondaryClick.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         scroll.addGestureRecognizer(secondaryClick)
         addInteraction(UIDropInteraction(delegate: self))
-        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        pinch = UIPinchGestureRecognizer(target: self, action: #selector(gradeLabTimelinePinched(_:)))
         pinch.delegate = self
-        scroll.addGestureRecognizer(pinch)
+        addGestureRecognizer(pinch)
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Video and audio timeline")
         accessibilityTraits = .adjustable
@@ -510,11 +513,13 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         playheadSnap = nil
         interacting = true; onBeginSeek?()
     }
-    private func endInteraction() {
+    private func endInteraction(snap: Bool = true) {
         guard interacting else { return }
-        let snapped = TimelineEditing.snapPlayhead(currentTime, clips: clips, markers: markers, keyframes: keyframeTimes, tolerance: snapTolerance(10))
-        if snapped != currentTime { UISelectionFeedbackGenerator().selectionChanged() }
-        currentTime = snapped
+        if snap {
+            let snapped = TimelineEditing.snapPlayhead(currentTime, clips: clips, markers: markers, keyframes: keyframeTimes, tolerance: snapTolerance(10))
+            if snapped != currentTime { UISelectionFeedbackGenerator().selectionChanged() }
+            currentTime = snapped
+        }
         updating = true; scroll.contentOffset.x = currentTime * zoom; updating = false
         interacting = false; onEndSeek?(currentTime)
         playheadSnap = nil
@@ -522,6 +527,7 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
     func cancelInteraction() {
         // Leaving the editor must never resume playback through a delayed seek.
         interacting = false
+        pinching = false
         dragTimer?.invalidate(); dragTimer = nil; ghost = nil; layerDropTarget = nil
         gestureClipIDs = []
         pendingTrimTarget = nil
@@ -585,31 +591,37 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         setNeedsDisplay()
     }
 
-    @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
+    @objc private func gradeLabTimelinePinched(_ recognizer: UIPinchGestureRecognizer) {
         switch recognizer.state {
         case .began:
-            pinching = true; beginInteraction(); pinchZoom = zoom
+            pinching = true
+            // The second finger takes over without committing a trim or a clip drag.
+            editPan.isEnabled = false
+            hold.isEnabled = false
             scroll.panGestureRecognizer.isEnabled = false
             scroll.setContentOffset(scroll.contentOffset, animated: false)
-        // Not reported while the fingers are down: the zoom lives in SwiftUI
-        // state, and publishing it sixty times a second would re-evaluate the
-        // whole editor on every frame of the gesture.
-        case .changed: setZoom(pinchZoom * recognizer.scale, notifying: false)
+            endInteraction(snap: false)
+            fallthrough
+        case .changed:
+            // Keep the canvas responsive and update the SwiftUI slider on release.
+            setZoom(zoom * recognizer.scale, notifying: false)
+            recognizer.scale = 1
         case .ended, .cancelled, .failed:
+            guard pinching else { return }
+            pinching = false
+            editPan.isEnabled = true
+            hold.isEnabled = true
             scroll.panGestureRecognizer.isEnabled = true
-            pinching = false; endInteraction()
             onZoomChange?(zoom)
         default: break
         }
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        if transitionResize != nil && (gestureRecognizer === editPan || otherGestureRecognizer === editPan) {
-            return false
-        }
-        return gestureRecognizer is UIPinchGestureRecognizer || otherGestureRecognizer is UIPinchGestureRecognizer
+        gestureRecognizer === pinch || otherGestureRecognizer === pinch
     }
     private func setZoom(_ value: Double, notifying: Bool = true) {
+        guard value.isFinite else { return }
         let clamped = min(TimelineViewport.zoomRange.upperBound, max(TimelineViewport.zoomRange.lowerBound, value))
         guard clamped != zoom else { return }
         zoom = clamped
@@ -888,7 +900,7 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         heldOptionsClipID = nil
         // Finish the seek the edge scroll started, the same way letting go of a
         // scroll by hand does: settle the playhead and report it once.
-        if marqueeSeeking { marqueeSeeking = false; endInteraction() }
+        if marqueeSeeking { marqueeSeeking = false; endInteraction(snap: !pinching) }
         let selection = marqueeSelection
         marqueeOrigin = nil; marqueePoint = nil; marqueeSelection = []
         scroll.panGestureRecognizer.isEnabled = true
@@ -1040,11 +1052,13 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         return (rect.maxX - inner...rect.maxX + slop).contains(point.x) ? .trimEnd : nil
     }
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard !pinching else { return false }
         if gestureRecognizer === hold {
             // Holding a clip moves it; holding open timeline space starts a
             // desktop-style marquee across as many rows as the drag crosses.
             let location = holdTouchDown ?? gestureRecognizer.location(in: self)
-            return location.y >= TimelineMetrics.rulerHeight && location.x >= contentLeft
+            return gestureRecognizer.numberOfTouches <= 1
+                && location.y >= TimelineMetrics.rulerHeight && location.x >= contentLeft
                 && trimTarget(at: location) == nil && hitTransition(at: location) == nil
                 && transitionResizeTarget(at: location) == nil
         }
@@ -1053,6 +1067,7 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === pinch { return touch.location(in: self).x >= contentLeft }
         if gestureRecognizer === editPan {
             // Capture the actual touch-down before UIKit applies its pan
             // recognition threshold. The finger may be outside the handle's

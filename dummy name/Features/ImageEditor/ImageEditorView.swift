@@ -16,11 +16,13 @@ struct ImageEditorView: View {
     @ObservedObject private var gradeClipboard = GradeClipboard.shared
     let onBack: (ImageProject) -> Void
     let onSettingsChanged: (ImageProject, Bool) -> Void
+    var cinemaDNARequest: Binding<Bool> = .constant(false)
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.workspaceHeaderClearance) private var headerClearance
+    @State private var gradeScrollPosition = ScrollPosition(y: 0)
     @State private var help = false
     @State private var comparePinned = false
     @State private var savingPreset = false
@@ -52,6 +54,15 @@ struct ImageEditorView: View {
                     && !confirmsResetAll && model.editError == nil,
                 settingsMenuTitle: String(localized: "Editor settings"),
                 onOpenSettings: { settingsSheet = true })
+            .onChange(of: cinemaDNARequest.wrappedValue && !model.showsExport && !savingPreset
+                      && !settingsSheet && !help && !infoSheet && !confirmsResetAll, initial: true) { _, requested in
+                guard requested else { return }
+                cinemaDNARequest.wrappedValue = false
+                model.flushGradeHistory()
+                model.imageTool = .color
+                model.selectedPanel = .cinemaDNA
+                gradeScrollPosition.scrollTo(edge: .top)
+            }
             .onChange(of: holdingOriginal) { _, value in model.setOriginalVisible(value || comparePinned) }
             .onChange(of: comparePinned) { _, value in model.setOriginalVisible(value || holdingOriginal) }
             .onChange(of: model.project) { _, project in onSettingsChanged(project, false) }
@@ -350,6 +361,7 @@ struct ImageEditorView: View {
             if model.imageTool == .background { ImageBackgroundRemovalPanel(model: model) }
             else {
                 GradingControls(model: model, onSaveGrade: { savingPreset = true },
+                                scrollPosition: $gradeScrollPosition,
                                 usesCompactLayout: usesCompactColorWorkspace,
                                 isExpanded: colorControlsExpanded,
                                 onToggleExpanded: usesCompactColorWorkspace && verticalSizeClass != .compact

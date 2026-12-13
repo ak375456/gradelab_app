@@ -9,6 +9,21 @@ import org.junit.Test
 
 class ColorWorkspaceTest {
     @Test
+    fun balanceAxesAreIndependentAndResetToNeutral() {
+        val axes = balanceRanges.values.flatten()
+        assertEquals(9, axes.distinct().size)
+        val base = GradeSettings().withAdjustment(Adjustment.Temperature, 14f)
+        for (axis in axes) {
+            assertEquals(GradeTool.Balance, axis.gradeTool)
+            assertTrue(axis in AnimationProperties)
+            val grade = base.withAdjustment(axis, -150f)
+            assertEquals(-100f, grade[axis], 0f)
+            assertEquals(2, grade.adjustments.size)
+            assertEquals(base, grade.withAdjustment(axis, 0f))
+        }
+    }
+
+    @Test
     fun hueCurveEyedropperAddsNeutralAnchorsAcrossTheHueSeam() {
         val curve = CurveChannel.HueVsHue.neutral.anchorHue(.99f)
         assertEquals(3, curve.points.size)

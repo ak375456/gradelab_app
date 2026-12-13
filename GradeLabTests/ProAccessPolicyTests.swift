@@ -554,6 +554,21 @@ final class ProAccessPolicyTests: XCTestCase {
                      "keyframes must never add a Pro export requirement")
     }
 
+    func testCinemaDNAExportRequiresProEvenWithoutAdvancedControls() throws {
+        var grade = GradeSettings.neutral
+        grade.cinemaDNA = try XCTUnwrap(CinemaDNA.match(
+            source: Array(repeating: 0xff666666, count: 5),
+            reference: [0xff273344, 0xff34506c, 0xff78675a, 0xffd88650, 0xfff2d99f]))
+        XCTAssertEqual(ProAccessPolicy.gradeRequirements(grade), [.cinemaDNA])
+        XCTAssertEqual(ProAccessPolicy.gradeRequirement(grade.cubeGrade(includeLook: false)), .cinemaDNA)
+        XCTAssertEqual(ProAccessPolicy.exportRequirement(withGrade(project(), grade), configuration: free), .cinemaDNA)
+        var jpeg = ImageExportConfiguration()
+        jpeg.format = .jpeg
+        XCTAssertEqual(ProAccessPolicy.imageExportRequirement(imageProject(grade: grade), configuration: jpeg), .cinemaDNA)
+        grade.cinemaDNA = nil
+        XCTAssertNil(ProAccessPolicy.gradeRequirement(grade))
+    }
+
     func testAGradedClipIsGatedThroughTheTimeline() {
         let graded = withGrade(project(), grade { advanced in
                 var curves = AdvancedCurves()

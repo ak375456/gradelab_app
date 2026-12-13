@@ -70,6 +70,11 @@ enum MatchSolver {
             return ShotMatchSolution(adjustment: .neutral, confidence: .low, divergence: 1)
         }
 
+        // A subsample can drift slightly from its own full-frame statistics.
+        // Identical profiles already meet every goal before sampling.
+        if target == reference {
+            return ShotMatchSolution(adjustment: .neutral, confidence: .high, divergence: 0)
+        }
         var working = stratified(targetSamples.linear, count: solveSampleCount)
         let divergence = self.divergence(target: target, reference: reference)
         var transform = ShotMatchTransform.neutral

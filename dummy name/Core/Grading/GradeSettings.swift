@@ -13,6 +13,38 @@ struct GradeSettings: Codable, Equatable, Sendable {
     var vibrance: Float = 0
     // Optional for backwards-compatible decoding of existing saved projects.
     var advanced: AdvancedGrade?
+    var balance: [String: Float]?
+    var cinemaDNA: CinemaDNA?
+    var skinProtection: SkinProtection?
+    var palette: [PaletteColor]?
+    var adjustmentLayers: [AdjustmentLayer]?
+    var filmPrint: FilmPrint?
+
+    subscript(balance parameter: GradeParameter) -> Float {
+        get { balance?[parameter.rawValue] ?? 0 }
+        set {
+            if newValue == 0 {
+                balance?[parameter.rawValue] = nil
+                if balance?.isEmpty == true { balance = nil }
+            } else {
+                if balance == nil { balance = [:] }
+                balance?[parameter.rawValue] = newValue
+            }
+        }
+    }
+
+    // Each wheel has one spare float. Three signed bytes fit exactly in
+    // its 24 significant bits, including in the fixed-size mask buffer.
+    func packedBalance(_ tone: Int) -> Float {
+        guard balance != nil, GradeParameter.balance.indices.contains(tone) else { return 0 }
+        var packed = 0
+        for (index, axis) in GradeParameter.balance[tone].enumerated() {
+            let value = self[balance: axis]
+            guard value.isFinite else { continue }
+            packed |= (Int(min(100, max(-100, value)).rounded()) & 255) << (8 * index)
+        }
+        return Float(packed)
+    }
 
     static let neutral = GradeSettings()
 
@@ -62,6 +94,15 @@ enum GradeParameter: String, CaseIterable, Codable, Identifiable, Sendable {
     case tint
     case saturation
     case vibrance
+    case shadowCyanRed, shadowMagentaGreen, shadowYellowBlue
+    case midtoneCyanRed, midtoneMagentaGreen, midtoneYellowBlue
+    case highlightCyanRed, highlightMagentaGreen, highlightYellowBlue
+
+    static let balance: [[GradeParameter]] = [
+        [.shadowCyanRed, .shadowMagentaGreen, .shadowYellowBlue],
+        [.midtoneCyanRed, .midtoneMagentaGreen, .midtoneYellowBlue],
+        [.highlightCyanRed, .highlightMagentaGreen, .highlightYellowBlue],
+    ]
 
     var id: String { rawValue }
 
@@ -84,6 +125,9 @@ enum GradeParameter: String, CaseIterable, Codable, Identifiable, Sendable {
         case .temperature: String(localized: "Temperature")
         case .tint: String(localized: "Tint")
         case .saturation: String(localized: "Saturation")
+        case .shadowCyanRed, .midtoneCyanRed, .highlightCyanRed: String(localized: "Cyan / Red")
+        case .shadowMagentaGreen, .midtoneMagentaGreen, .highlightMagentaGreen: String(localized: "Magenta / Green")
+        case .shadowYellowBlue, .midtoneYellowBlue, .highlightYellowBlue: String(localized: "Yellow / Blue")
         case .vibrance: String(localized: "Vibrance")
         }
     }
@@ -119,6 +163,7 @@ enum GradeParameter: String, CaseIterable, Codable, Identifiable, Sendable {
         case .tint: \GradeSettings.tint
         case .saturation: \GradeSettings.saturation
         case .vibrance: \GradeSettings.vibrance
+        default: \GradeSettings[balance: self]
         }
     }
 

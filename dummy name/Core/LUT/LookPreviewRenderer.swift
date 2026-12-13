@@ -14,9 +14,11 @@ import UIKit
 /// re-rendering the whole strip on every slider tick.
 final class LookPreviewRenderer: @unchecked Sendable {
     private let context: MetalContext
+    private let colorSpace: CGColorSpace
     private let pipeline: MTLComputePipelineState
 
-    init(context: MetalContext) throws {
+    init(context: MetalContext, colorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!) throws {
+        self.colorSpace = colorSpace
         self.context = context
         guard let function = context.library.makeFunction(name: "gradeStillBGRA") else {
             throw GradeLabError.rendererInitializationFailed
@@ -119,8 +121,7 @@ final class LookPreviewRenderer: @unchecked Sendable {
         let height = max(1, Int((CGFloat(cgImage.height) * scale).rounded()))
 
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let bitmap = CGContext(
+        guard let bitmap = CGContext(
                 data: &bytes,
                 width: width,
                 height: height,
@@ -163,8 +164,7 @@ final class LookPreviewRenderer: @unchecked Sendable {
                 mipmapLevel: 0
             )
         }
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let provider = CGDataProvider(data: Data(bytes) as CFData),
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
               let cgImage = CGImage(
                 width: width,
                 height: height,

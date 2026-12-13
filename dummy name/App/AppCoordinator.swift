@@ -36,6 +36,18 @@ final class AppCoordinator: ObservableObject {
     /// Set alongside `analyzingFileName` by whichever import began.
     @Published private(set) var analyzingMedia: AnalyzingView.Media = .video
     @Published var alert: AlertState?
+    // A one-shot destination for this window. Never persist it in a project.
+    @Published var cinemaDNARequested = false
+
+    func handleEventURL(_ url: URL) {
+        // Accept only the published route. A link cannot supply media, an
+        // arbitrary project identifier, or parameters that change a grade.
+        let route = url.absoluteString.lowercased()
+        guard route == "gradelab://cinema-dna" || route == "gradelab://cinema-dna/" else { return }
+        cinemaDNARequested = true
+        if screen == .source { openEditor() }
+    }
+
     @Published private(set) var pendingCameraRecordings: [CameraRecording] = []
     @Published private(set) var deletingCameraRecordings: Set<UUID> = []
     /// Why the video library is empty, when it is empty because reading it
@@ -133,6 +145,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func closeImageEditor(project: ImageProject) {
+        cinemaDNARequested = false
         imageEditorModel = nil
         imageAutosaveTask?.cancel()
         withAnimation(.easeInOut(duration: 0.16)) { screen = .home }
@@ -343,7 +356,7 @@ final class AppCoordinator: ObservableObject {
                 try await self.projectStore.save(project)
                 self.activeProject = project
                 await self.loadProjects()
-                withAnimation(.easeInOut(duration: 0.18)) { self.screen = .source }
+                self.showVideoSource()
             } catch is CancellationError {
                 for url in importedURLs { try? FileManager.default.removeItem(at: url) }
                 self.screen = .home
@@ -359,6 +372,8 @@ final class AppCoordinator: ObservableObject {
     }
 
     func showHome() {
+        // A cancelled source selection should not redirect a later import.
+        if screen == .source || screen == .editor { cinemaDNARequested = false }
         autosaveTask?.cancel()
         imageAutosaveTask?.cancel()
         editorModel?.playback.pause()
@@ -376,7 +391,17 @@ final class AppCoordinator: ObservableObject {
             return
         }
         activeProject = project
-        withAnimation(.easeInOut(duration: 0.16)) { screen = .source }
+        showVideoSource()
+    }
+
+    private func showVideoSource() {
+        // Keep the source screen as a fallback for unavailable media.
+        if cinemaDNARequested {
+            screen = .source
+            openEditor()
+        } else {
+            withAnimation(.easeInOut(duration: 0.16)) { screen = .source }
+        }
     }
 
     /// Chooses how an Apple Log source is handled: decoded and rendered, or
@@ -424,6 +449,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func closeEditor(project: VideoProject) {
+        cinemaDNARequested = false
         editorModel?.playback.pause()
         editorModel = nil
         autosaveTask?.cancel()

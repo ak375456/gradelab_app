@@ -3552,6 +3552,16 @@ final class EditorViewModel: ObservableObject, GradingModel {
         var advanced = settings.advanced ?? .neutral
         switch selectedPanel {
         case .light: GradeParameter.light.forEach { settings.reset($0) }
+        case .layers, .scene, .filmLab:
+            var grade = settings
+            if selectedPanel == .layers { grade.layers = [] }
+            if selectedPanel == .scene { grade = grade.withoutSceneMatch }
+            if selectedPanel == .filmLab { grade.filmPrint = nil }
+            setToolGrade(grade, panel: selectedPanel, dragging: false)
+            return
+        case .skin, .palette: resetSelectiveColor(selectedPanel); return
+        case .cinemaDNA: setCinemaDNA(nil, dragging: false); return
+        case .balance: GradeParameter.balance.joined().forEach { settings.reset($0) }
         case .color: GradeParameter.color.forEach { settings.reset($0) }
         case .curves:
             advanced.curves = AdvancedGrade.neutral.curves
@@ -3666,6 +3676,37 @@ final class EditorViewModel: ObservableObject, GradingModel {
     /// Wide enough to judge a look by, small enough that a hundred of them cost
     /// nothing. Never a full frame.
     static let presetThumbnailEdge = 400
+
+    func cinemaFrame() async -> UIImage? {
+        await shotMatchThumbnail(forClip: selectedClip)
+    }
+
+    /// One history entry for every affected clip, even across a long slider drag.
+    func editLayers(_ updates: [UUID: [AdjustmentLayer]], label: String, dragging: Bool = false) {
+        guard canGrade, !isEditingMaskGrade else { return }
+        if !dragging { flushGradeHistory() }
+        let targets = editableColorClips
+        applyCoalescedGradeEdit(label: label) { project in
+            var changed = false
+            for clip in targets {
+                guard let layers = updates[clip.id], layers.count <= AdjustmentLayer.limit else { continue }
+                var grade = clip.gradeSettings
+                grade.layers = layers
+                if project.timeline.setGrade(grade, for: clip.id) { changed = true }
+            }
+            return changed
+        }
+        if dragging { gradeTask?.cancel() } else { flushGradeHistory() }
+    }
+
+    func setToolGrade(_ grade: GradeSettings, panel: GradePanel, dragging: Bool) {
+        guard canGrade, !isEditingMaskGrade, settings != grade else { return }
+        if !dragging { flushGradeHistory() }
+        historyLabel = panel.title
+        settings = grade
+        // A pause with a finger still down must not split one gesture.
+        if dragging { gradeTask?.cancel() } else { flushGradeHistory() }
+    }
 
     /// A small, fully graded still of the current frame.
     ///
@@ -3818,8 +3859,12 @@ final class EditorViewModel: ObservableObject, GradingModel {
             replaceGrade(with: grade, label: "Paste Grade", subject: "The copied grade")
             showStatus(String(localized: "Grade pasted"))
         case .addOnTop:
+            guard grade.layers.count + globalSettings.layers.count <= AdjustmentLayer.limit else {
+                editError = String(localized: "This paste would exceed six adjustment layers. Remove a layer or choose Replace.")
+                return
+            }
             replaceGrade(with: grade.stacked(onto: globalSettings),
-                         label: "Add Grade", subject: "The copied grade")
+                         label: "Add Grade", subject: "The copied grade", preserveLayerLinks: true)
             showStatus(String(localized: "Grade added"))
         }
         CurveHaptics.add()
@@ -3872,11 +3917,14 @@ final class EditorViewModel: ObservableObject, GradingModel {
     @discardableResult
     private func replaceGrade(
         with grade: GradeSettings, label: String, subject: String,
-        clearsGradeAnimation: Bool = false
+        clearsGradeAnimation: Bool = false, preserveLayerLinks: Bool = false
     ) -> Bool {
         guard canGrade else { return false }
         flushGradeHistory()
         var applied = grade
+        if !preserveLayerLinks {
+            applied.layers = grade.layers.map { $0.linked ? $0.detached() : $0 }
+        }
         if let identifier = applied.advanced?.lut {
             if availableLooks.contains(where: { $0.id == identifier }) {
                 // Load the texture first so the first repainted frame already

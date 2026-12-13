@@ -52,6 +52,9 @@ struct SliderSpectrum {
 
     static func grading(_ property: AnimatableProperty, wheelHue: Double = 0) -> Self? {
         switch property.gradeSlot {
+        case .light(.shadowCyanRed), .light(.midtoneCyanRed), .light(.highlightCyanRed): Self(colors: [.cyan, Color(white: 0.76), .red])
+        case .light(.shadowMagentaGreen), .light(.midtoneMagentaGreen), .light(.highlightMagentaGreen): Self(colors: tint.colors.reversed())
+        case .light(.shadowYellowBlue), .light(.midtoneYellowBlue), .light(.highlightYellowBlue): Self(colors: temperature.colors.reversed())
         case .light(.temperature): .temperature
         case .light(.tint): .tint
         case .light(.saturation), .light(.vibrance): .saturation()

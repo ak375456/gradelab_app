@@ -202,13 +202,13 @@ final class LookSettingsTests: XCTestCase {
     }
 
     func testUniformsCarryStrengthWithoutChangingLayout() {
-        // 368 since the Color Warper appended a SIMD4; 352 before it. The
+        // 816 including the six light and color layer pairs. The
         // number is the point: Swift and Metal declare this struct separately,
         // and a field added to one and not the other reads uniforms off by that
         // many bytes, which shows up as a grade that is subtly wrong rather than
         // as a crash. `Scripts/ValidateGrade.swift` asserts the two sides agree
         // by asking the GPU; this is the cheap version that runs in the suite.
-        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 368, "Uniform layout must not drift from the shader")
+        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 816, "Uniform layout must not drift from the shader")
         var settings = GradeSettings.neutral
         var advanced = AdvancedGrade.neutral
         advanced.lut = LUTAsset.bundledCreativeLooks[1].id

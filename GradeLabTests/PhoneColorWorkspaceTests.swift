@@ -106,6 +106,99 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         }
     }
 
+    func testLayerFilmAndScenePanels() throws {
+        let model = try makeModel()
+        model.settings = GradeSettings(adjustmentLayers: [AdjustmentLayer(name: "Linked correction", linked: true)],
+                                       filmPrint: FilmStock.tungsten.recipe)
+        for width in [320, 660] {
+            for tool in [GradePanel.layers, .scene, .filmLab] {
+                model.selectedPanel = tool
+                let content = ScrollView {
+                    VStack {
+                        switch tool {
+                        case .layers: AdjustmentLayersPanel(model: model)
+                        case .scene: SceneConsistencyPanel(model: model)
+                        default: FilmLabPanel(model: model)
+                        }
+                    }.padding(.horizontal, 20)
+                }
+                try host(content.preferredColorScheme(.dark), size: CGSize(width: width, height: 710),
+                         name: "lab-\(tool.rawValue)-\(width)") { view in
+                    try self.assertNoHorizontalOverflow(view)
+                }
+            }
+        }
+    }
+
+    func testSelectiveColorLayoutsAndUndo() throws {
+        let model = try makeModel()
+        let samples = PaletteColor.extract([0xff152337, 0xff3f7874, 0xff87adb0, 0xffd88650, 0xfff2d99f])
+        for tool in [GradePanel.skin, .palette] {
+            model.selectedPanel = tool
+            for n in 1...10 {
+                var grade = model.settings
+                if tool == .skin { grade.skinProtection = SkinProtection(amount: Float(n * 8)) }
+                else { grade.palette = samples; grade.palette?[0].hue = Float(n * 10) }
+                model.setToolGrade(grade, panel: tool, dragging: true)
+            }
+            model.flushGradeHistory()
+            for width in [320, 660] {
+                let panel = ScrollView { SelectiveColorPanel(model: model).padding(.horizontal, 20) }
+                try host(panel.preferredColorScheme(.dark), size: CGSize(width: width, height: 650),
+                         name: "selective-\(tool.rawValue)-\(width)") { view in
+                    try self.assertNoHorizontalOverflow(view)
+                }
+            }
+        }
+        model.undo()
+        XCTAssertNil(model.settings.palette)
+        XCTAssertEqual(model.settings.skinProtection?.amount, 80)
+        model.undo()
+        XCTAssertEqual(model.settings, .neutral)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testCinemaDNAWorkspaceAndUndo() throws {
+        try render(size: CGSize(width: 320, height: 603), panel: .cinemaDNA, name: "dna-small")
+        let model = try makeModel()
+        model.selectedPanel = .cinemaDNA
+        let samples = [0xff273344, 0xff34506c, 0xff78675a, 0xffd88650, 0xfff2d99f]
+        var look = try XCTUnwrap(CinemaDNA.match(source: Array(repeating: 0xff666666, count: 5), reference: samples))
+        model.setCinemaDNA(look, dragging: false)
+        for width in [320.0, 660.0] {
+            // Inspect the panel independently of the horizontally scrolling tool strip.
+            let panel = ScrollView { CinemaDNAPanel(model: model, onSaveGrade: {}).padding(.horizontal, 20) }
+            try host(panel.preferredColorScheme(.dark), size: CGSize(width: width, height: 740),
+                     name: width == 320 ? "dna-compact" : "dna-wide") { view in
+                try self.assertNoHorizontalOverflow(view)
+            }
+        }
+        XCTAssertEqual(ProAccessPolicy.gradeRequirement(model.settings), .cinemaDNA)
+        model.setCinemaDNA(nil, dragging: false)
+        XCTAssertNil(ProAccessPolicy.gradeRequirement(model.settings))
+        model.applyPreset(GradePreset(name: "Saved match", gradeSettings: GradeSettings(cinemaDNA: look)))
+        XCTAssertEqual(model.settings.cinemaDNA, look)
+        model.undo()
+        XCTAssertNil(model.settings.cinemaDNA)
+        model.undo()
+        XCTAssertEqual(model.settings.cinemaDNA, look)
+        for i in 0...10 {
+            look.color = Float(i) / 10
+            model.setCinemaDNA(look, dragging: true)
+        }
+        model.flushGradeHistory()
+        model.undo()
+        XCTAssertEqual(model.settings.cinemaDNA?.color, 0.8)
+        model.undo()
+        XCTAssertNil(model.settings.cinemaDNA)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testBalanceFitsCompactAndWideWorkspaces() throws {
+        try render(size: CGSize(width: 320, height: 603), panel: .balance, name: "balance-small")
+        try render(size: CGSize(width: 768, height: 960), panel: .balance, expanded: true, name: "balance-wide")
+    }
+
     func testIPhone15ScopesAndExposureFitWithoutDisplacingTheFooter() throws {
         try render(size: CGSize(width: 393, height: 715), panel: .light, name: "iphone15-color-scopes")
     }
@@ -217,6 +310,107 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         try host(panel.preferredColorScheme(.dark), size: CGSize(width: 393, height: 404),
                  name: "phone-expanded-scope") { _ in }
         XCTAssertFalse(model.canUndo)
+    }
+
+    func testCubeExportSheetFitsPhoneAndTablet() throws {
+        let model = try makeModel()
+        for width in [320, 600] {
+            try host(CubeExportSheet(snapshot: CubeExportSnapshot(model)),
+                     size: CGSize(width: width, height: 520), name: "lut-\(width)") { view in
+                try self.assertNoHorizontalOverflow(view)
+            }
+        }
+    }
+
+    private func eventCoordinator(root: URL) -> AppCoordinator {
+        AppCoordinator(projectStore: ProjectStore(rootURL: root),
+                       cameraRecordingStore: CameraRecordingStore(root: root),
+                       imageProjectStore: ImageProjectStore(rootURL: root))
+    }
+
+    func testCinemaDNAEventLandingAndURLValidation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coordinator = eventCoordinator(root: root)
+        for route in ["https://cinema-dna", "gradelab://other", "gradelab://cinema-dna/file",
+                      "gradelab://cinema-dna?project=123", "gradelab://cinema-dna#other"] {
+            coordinator.handleEventURL(try XCTUnwrap(URL(string: route)))
+            XCTAssertFalse(coordinator.cinemaDNARequested)
+        }
+        coordinator.handleEventURL(try XCTUnwrap(URL(string: "GradeLab://Cinema-DNA/")))
+        XCTAssertTrue(coordinator.cinemaDNARequested)
+        XCTAssertEqual(coordinator.screen, .home)
+        for size in [CGSize(width: 320, height: 603), CGSize(width: 844, height: 390)] {
+            try host(HomeView(coordinator: coordinator), size: size, name: "dna-link-\(Int(size.width))") { view in
+                try self.assertNoHorizontalOverflow(view)
+            }
+        }
+        #if !targetEnvironment(macCatalyst)
+        let types = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]])
+        XCTAssertTrue(types.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains("gradelab") == true })
+        #endif
+    }
+
+    func testCinemaDNAEventOpensVideoOnceWithoutChangingEdits() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coordinator = eventCoordinator(root: root)
+        let link = try XCTUnwrap(URL(string: "gradelab://cinema-dna"))
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "onboarding-1-before", withExtension: "mp4"))
+        let project = VideoProject(sourceURL: sample, displayName: "Cinema DNA",
+                                   metadata: makeVideoMetadata(durationSeconds: 3))
+        coordinator.openProject(project)
+        XCTAssertEqual(coordinator.screen, .source)
+        coordinator.handleEventURL(link)
+        XCTAssertEqual(coordinator.screen, .editor)
+        let model = try XCTUnwrap(coordinator.editorModel)
+        let original = model.project
+        let request = Binding(get: { coordinator.cinemaDNARequested }, set: { coordinator.cinemaDNARequested = $0 })
+        let editor = EditorView(model: model, onBack: { _ in }, onShowSource: {}, onSettingsChanged: { _, _ in },
+                                cinemaDNARequest: request)
+        try host(editor, size: CGSize(width: 393, height: 800), name: "dna-link-video") { _ in
+            XCTAssertEqual(model.selectedPanel, .cinemaDNA)
+            XCTAssertFalse(coordinator.cinemaDNARequested)
+            XCTAssertEqual(model.project, original)
+            XCTAssertFalse(model.canUndo)
+        }
+        coordinator.showHome()
+        coordinator.handleEventURL(link)
+        coordinator.openProject(project)
+        XCTAssertEqual(coordinator.screen, .editor)
+        coordinator.showHome()
+        XCTAssertFalse(coordinator.cinemaDNARequested)
+        coordinator.openProject(project)
+        XCTAssertEqual(coordinator.screen, .source)
+    }
+
+    func testCinemaDNAEventPreservesActivePhoto() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("photo.png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48)).image { context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        }
+        try XCTUnwrap(image.pngData()).write(to: url)
+        let project = ImageProject(displayName: "Photo", asset: .init(id: UUID(), url: url,
+                                                                     metadata: try ImageMetadataReader.read(url: url)))
+        let coordinator = eventCoordinator(root: root)
+        coordinator.openImageProject(project)
+        let model = try XCTUnwrap(coordinator.imageEditorModel)
+        let original = model.project
+        coordinator.handleEventURL(try XCTUnwrap(URL(string: "gradelab://cinema-dna")))
+        let request = Binding(get: { coordinator.cinemaDNARequested }, set: { coordinator.cinemaDNARequested = $0 })
+        let editor = ImageEditorView(model: model, onBack: { _ in }, onSettingsChanged: { _, _ in },
+                                     cinemaDNARequest: request)
+        try host(editor, size: CGSize(width: 393, height: 800), name: "dna-link-photo") { _ in
+            XCTAssertTrue(coordinator.imageEditorModel === model)
+            XCTAssertEqual(model.selectedPanel, .cinemaDNA)
+            XCTAssertFalse(coordinator.cinemaDNARequested)
+            XCTAssertEqual(model.project, original)
+            XCTAssertFalse(model.canUndo)
+        }
     }
 
     private func makeModel() throws -> EditorViewModel {

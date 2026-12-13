@@ -64,6 +64,9 @@ enum AnimatableProperty: String, Codable, CaseIterable, Sendable {
     // Colour → Light.
     case gradeExposure, gradeContrast, gradeHighlights, gradeShadows, gradeWhites, gradeBlacks
     // Colour → Color.
+    case gradeShadowCyanRed, gradeShadowMagentaGreen, gradeShadowYellowBlue
+    case gradeMidtoneCyanRed, gradeMidtoneMagentaGreen, gradeMidtoneYellowBlue
+    case gradeHighlightCyanRed, gradeHighlightMagentaGreen, gradeHighlightYellowBlue
     case gradeTemperature, gradeTint, gradeSaturation, gradeVibrance
     // Colour → HSL: eight bands, three values each.
     case hslRedHue, hslRedSaturation, hslRedLuminance

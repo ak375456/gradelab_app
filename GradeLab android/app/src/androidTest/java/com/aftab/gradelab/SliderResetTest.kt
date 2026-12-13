@@ -1,5 +1,10 @@
 package com.aftab.gradelab
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.mutableFloatStateOf
@@ -25,6 +30,32 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SliderResetTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun verticalSwipeOnGradeRailScrollsWithoutEditing() {
+        val scroll = ScrollState(0)
+        var edits = 0
+        var commits = 0
+        compose.setContent {
+            GradeLabTheme {
+                Column(Modifier.height(240.dp).verticalScroll(scroll)) {
+                    Spacer(Modifier.height(140.dp))
+                    EditorSlider(.5f, { edits++ }, 0f..1f,
+                        Modifier.fillMaxWidth().testTag("rail"), onValueChangeFinished = { commits++ },
+                        gradeRail = GradeRail(null, 0f))
+                    Spacer(Modifier.height(400.dp))
+                }
+            }
+        }
+        compose.onNodeWithTag("rail").performTouchInput {
+            swipe(center, center + Offset(width * .03f, -height * 2f))
+        }
+        compose.runOnIdle {
+            assertTrue(scroll.value > 0)
+            assertEquals(0, edits)
+            assertEquals(0, commits)
+        }
+    }
 
     @Test
     fun doubleTapResetsWithoutApplyingEitherTapAsAnEdit() {

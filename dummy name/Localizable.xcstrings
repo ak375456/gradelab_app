@@ -5835,6 +5835,9 @@
     "%lld×" : {
       "shouldTranslate" : false
     },
+    "%lld³" : {
+
+    },
     "•" : {
       "shouldTranslate" : false
     },
@@ -6153,6 +6156,9 @@
           }
         }
       }
+    },
+    "3D LUT · Rec.709 SDR" : {
+
     },
     "4:3 sensor modes appear only when this camera exposes them. Frame guides do not change the recorded size." : {
       "localizations" : {
@@ -10287,6 +10293,9 @@
         }
       }
     },
+    "Add a layer to adjust the picture without changing the base grade. Layers apply in list order." : {
+
+    },
     "Add a light, or start from a preset. Directional is a distant source like the sun or a window; Point is a lamp in the scene; Spot is an aimed cone." : {
       "localizations" : {
         "de" : {
@@ -10602,6 +10611,9 @@
           }
         }
       }
+    },
+    "Add another editable clip to compare shots." : {
+
     },
     "Add as Overlay" : {
       "localizations" : {
@@ -12713,6 +12725,9 @@
           }
         }
       }
+    },
+    "Adjustment Layers" : {
+
     },
     "Advanced" : {
       "localizations" : {
@@ -14999,6 +15014,9 @@
         }
       }
     },
+    "Analyze shots (%lld)" : {
+
+    },
     "Analyze whole clip" : {
       "localizations" : {
         "de" : {
@@ -15533,6 +15551,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在分析場景以重新打光"
+          }
+        }
+      }
+    },
+    "Analyzing shots… %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Analyzing shots… %1$lld/%2$lld"
           }
         }
       }
@@ -17963,6 +17991,12 @@
         }
       }
     },
+    "Apply Look" : {
+
+    },
+    "Apply to shots (%lld)" : {
+
+    },
     "Apply updates the video layer in both preview and export. X/Y 0.5 centers the video. The canvas pinch zoom is separate." : {
       "localizations" : {
         "de" : {
@@ -18316,6 +18350,9 @@
           }
         }
       }
+    },
+    "Atmosphere" : {
+
     },
     "Attack" : {
       "localizations" : {
@@ -20571,6 +20608,9 @@
           }
         }
       }
+    },
+    "Balance" : {
+
     },
     "Balanced" : {
       "localizations" : {
@@ -23001,6 +23041,9 @@
           }
         }
       }
+    },
+    "Build up to six adjustment layers on top of your base grade. Layers run in list order. Link one across clips to adjust them together, or unlink a clip for an independent edit." : {
+
     },
     "Builds from slow motion into speed." : {
       "comment" : "Description of a time remap preset that builds from slow motion into speed.",
@@ -25745,6 +25788,9 @@
         }
       }
     },
+    "Choose a film still or photo to match its colors, contrast and atmosphere." : {
+
+    },
     "Choose a layer that draws a picture as the matte." : {
       "localizations" : {
         "de" : {
@@ -25861,6 +25907,9 @@
         }
       }
     },
+    "Choose a reference still to sample its palette. Color Match controls the overall cast and saturation. Contrast shapes brightness. Atmosphere tints shadows and highlights separately. Protect Skin softens the effect on skin-like colors." : {
+
+    },
     "Choose a replacement" : {
       "localizations" : {
         "ja" : {
@@ -25962,6 +26011,9 @@
           }
         }
       }
+    },
+    "Choose a stock, then tune the color and texture. Your original grade stays editable." : {
+
     },
     "Choose a supported still image." : {
       "localizations" : {
@@ -26107,6 +26159,9 @@
       }
     },
     "Choose a video, image, text, or shape layer." : {
+
+    },
+    "Choose a visible frame to sample its colors." : {
 
     },
     "Choose adjustment" : {
@@ -26549,6 +26604,9 @@
         }
       }
     },
+    "Choose clips…" : {
+
+    },
     "Choose font" : {
       "localizations" : {
         "de" : {
@@ -26724,6 +26782,9 @@
         }
       }
     },
+    "Choose Photo" : {
+
+    },
     "Choose Reference" : {
       "localizations" : {
         "de" : {
@@ -26781,6 +26842,9 @@
           }
         }
       }
+    },
+    "Choose shadows, midtones or highlights. Drag toward either color to correct a cast. Double-tap a slider to reset it." : {
+
     },
     "Choose the frame rate and bitrate yourself instead of taking the defaults." : {
       "localizations" : {
@@ -27217,6 +27281,12 @@
           }
         }
       }
+    },
+    "Cinema DNA" : {
+
+    },
+    "Cinema DNA reference matching, premium looks and your own LUTs" : {
+
     },
     "Cinematic" : {
       "comment" : "The name of a sound effect category.",
@@ -29516,6 +29586,16 @@
         }
       }
     },
+    "Color %lld, %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Color %1$lld, %2$@ to %3$@"
+          }
+        }
+      }
+    },
     "Color Filter" : {
       "localizations" : {
         "de" : {
@@ -29573,6 +29653,9 @@
           }
         }
       }
+    },
+    "Color Match" : {
+
     },
     "Color model" : {
       "localizations" : {
@@ -30629,6 +30712,9 @@
           }
         }
       }
+    },
+    "Compact · 130 KB" : {
+
     },
     "Compact keeps scopes small and gives the active adjustment more room. Classic uses the original layout. Applies to video and photo Color tools on iPhone." : {
       "localizations" : {
@@ -32150,6 +32236,9 @@
         }
       }
     },
+    "Corrections at full strength" : {
+
+    },
     "Could not allocate temporary tracking storage." : {
       "localizations" : {
         "de" : {
@@ -33085,6 +33174,12 @@
       }
     },
     "Couldn’t prepare this image. Try choosing a different screenshot." : {
+
+    },
+    "Couldn’t read both pictures. Choose a visible frame and try another image." : {
+
+    },
+    "Couldn’t render the LUT. Try again with a smaller grid." : {
 
     },
     "Couldn’t send your feedback. Your message is still here. Please try again." : {
@@ -34246,6 +34341,9 @@
           }
         }
       }
+    },
+    "Cyan / Red" : {
+
     },
     "Damping" : {
       "localizations" : {
@@ -35444,6 +35542,15 @@
           }
         }
       }
+    },
+    "Delete from all linked editable clips" : {
+
+    },
+    "Delete layer" : {
+
+    },
+    "Delete layer?" : {
+
     },
     "Delete Light" : {
       "localizations" : {
@@ -37660,6 +37767,9 @@
           }
         }
       }
+    },
+    "Discard analysis" : {
+
     },
     "Dismiss feedback banner" : {
 
@@ -40712,6 +40822,9 @@
         }
       }
     },
+    "Each shot gets an editable Scene Match layer. Applying again replaces that correction." : {
+
+    },
     "Each source frame is held." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -42025,6 +42138,9 @@
           }
         }
       }
+    },
+    "Edits affect all editable copies of this layer. Layer order is local to this clip." : {
+
     },
     "Effects" : {
       "localizations" : {
@@ -44440,6 +44556,9 @@
         }
       }
     },
+    "Export LUT" : {
+
+    },
     "Export needs attention" : {
       "localizations" : {
         "ja" : {
@@ -44753,6 +44872,9 @@
       }
     },
     "Export with Camera" : {
+
+    },
+    "Export with Cinema DNA" : {
 
     },
     "Exporting" : {
@@ -46383,6 +46505,9 @@
         }
       }
     },
+    "Film Lab" : {
+
+    },
     "Film Print" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46457,6 +46582,9 @@
           }
         }
       }
+    },
+    "Fine detail · 7.4 MB" : {
+
     },
     "Finish drawing at least three points to track this window." : {
       "localizations" : {
@@ -53145,6 +53273,9 @@
         }
       }
     },
+    "Grid size" : {
+
+    },
     "GROWTH — %lld%% OFF" : {
       "localizations" : {
         "de" : {
@@ -54386,6 +54517,9 @@
           }
         }
       }
+    },
+    "Hide layer" : {
+
     },
     "Hide layer and linked audio" : {
       "localizations" : {
@@ -58528,6 +58662,12 @@
     "Include app and device details" : {
 
     },
+    "Include applied look" : {
+
+    },
+    "Includes global color adjustments, Cinema DNA and fade. Excludes masks, vignette, grain, other spatial effects, noise reduction, relighting and automatic Log or HDR conversion." : {
+
+    },
     "Inside" : {
       "localizations" : {
         "de" : {
@@ -61985,6 +62125,9 @@
         }
       }
     },
+    "Layer %lld" : {
+
+    },
     "Layer color" : {
       "comment" : "Menu and picker title for changing the color of a layer on the timeline.",
       "localizations" : {
@@ -62162,6 +62305,9 @@
           }
         }
       }
+    },
+    "Layer options" : {
+
     },
     "Layers" : {
       "localizations" : {
@@ -64468,6 +64614,15 @@
           }
         }
       }
+    },
+    "Link (%lld)" : {
+
+    },
+    "Link all editable clips (%lld)" : {
+
+    },
+    "Link clips" : {
+
     },
     "Linked audio" : {
       "localizations" : {
@@ -66975,6 +67130,9 @@
         }
       }
     },
+    "Magenta / Green" : {
+
+    },
     "Main" : {
       "localizations" : {
         "de" : {
@@ -68171,6 +68329,9 @@
         }
       }
     },
+    "Match and adjust a reference look for free. Upgrade to export with Cinema DNA, or remove the look to export without it." : {
+
+    },
     "Match Components" : {
       "localizations" : {
         "de" : {
@@ -68462,6 +68623,9 @@
           }
         }
       }
+    },
+    "Matched %lld shots. Fine-tune each one in Layers." : {
+
     },
     "Matches exposure and white balance as closely as the footage allows. For clips from the same scene or a second camera." : {
       "localizations" : {
@@ -70696,6 +70860,9 @@
         }
       }
     },
+    "Mix" : {
+
+    },
     "Mode" : {
       "comment" : "A label for the mode of the track matte.",
       "isCommentAutoGenerated" : true,
@@ -71490,6 +71657,9 @@
           }
         }
       }
+    },
+    "Move down" : {
+
     },
     "Move Layers" : {
 
@@ -72425,6 +72595,9 @@
           }
         }
       }
+    },
+    "Move up" : {
+
     },
     "Move, copy or split a clip and its animation comes along. What you see in the preview is what you export." : {
       "localizations" : {
@@ -77319,6 +77492,9 @@
         }
       }
     },
+    "Opens Cinema DNA" : {
+
+    },
     "Opens fast and eases down to normal." : {
       "localizations" : {
         "de" : {
@@ -79509,6 +79685,9 @@
         }
       }
     },
+    "Palette" : {
+
+    },
     "Pan" : {
       "localizations" : {
         "ja" : {
@@ -80767,6 +80946,9 @@
         }
       }
     },
+    "Pick a film stock, blend its color with the underlying grade, then tune grain, fade, bloom and halation. Your original adjustments stay intact." : {
+
+    },
     "Pick a layer to cut this one:" : {
       "localizations" : {
         "de" : {
@@ -80824,6 +81006,9 @@
           }
         }
       }
+    },
+    "Pick a swatch to edit similar colors. The top strip shows the original color. Increase Range to include more nearby colors." : {
+
     },
     "Pick an animation to play it without adding a single keyframe. Position, scale and colour keyframes keep working underneath." : {
       "localizations" : {
@@ -83328,6 +83513,7 @@
       }
     },
     "Premium cinematic looks and your own LUTs" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -83811,6 +83997,9 @@
           }
         }
       }
+    },
+    "Preparing LUT…" : {
+
     },
     "Preparing preview…" : {
 
@@ -84615,6 +84804,9 @@
           }
         }
       }
+    },
+    "Preview for free. Export with Pro." : {
+
     },
     "Preview keeps the timeline responsive. High is used for export either way." : {
       "comment" : "A description of the optical flow quality setting.",
@@ -86140,6 +86332,9 @@
         }
       }
     },
+    "Protect Skin" : {
+
+    },
     "Protected audio cannot be edited." : {
       "localizations" : {
         "de" : {
@@ -86313,6 +86508,9 @@
           }
         }
       }
+    },
+    "Protection" : {
+
     },
     "Pulse" : {
       "comment" : "Name for the \"Pulse\" text animation preset.",
@@ -87007,6 +87205,12 @@
         }
       }
     },
+    "Raise Protection to restore skin color while keeping the graded brightness. Match the hue to the original skin tone and narrow the range to leave nearby colors alone. Similar colors in objects can also be protected." : {
+
+    },
+    "Raise Protection to restore skin color while keeping the graded brightness. Similar colors in objects can also be protected." : {
+
+    },
     "Ramp" : {
       "comment" : "A label for the \"Ramp\" speed mode in the speed panel.",
       "isCommentAutoGenerated" : true,
@@ -87439,6 +87643,9 @@
         }
       }
     },
+    "Reading reference…" : {
+
+    },
     "Reading the values" : {
       "localizations" : {
         "de" : {
@@ -87676,6 +87883,9 @@
           }
         }
       }
+    },
+    "Recommended · 970 KB" : {
+
     },
     "Record a video with an editable GradeLab look" : {
       "localizations" : {
@@ -88855,6 +89065,9 @@
         }
       }
     },
+    "Reduces changes to skin-like colors, including similar objects." : {
+
+    },
     "Reduction" : {
       "localizations" : {
         "ja" : {
@@ -89050,6 +89263,12 @@
           }
         }
       }
+    },
+    "Reference media unavailable." : {
+
+    },
+    "Reference palette" : {
+
     },
     "REFINE" : {
       "comment" : "A section header for the \"Refine\" options in the background removal panel.",
@@ -92156,6 +92375,9 @@
         }
       }
     },
+    "Resample Colors" : {
+
+    },
     "Rescue the shot you thought you lost." : {
       "localizations" : {
         "de" : {
@@ -92980,6 +93202,9 @@
         }
       }
     },
+    "Reset Palette" : {
+
+    },
     "Reset plane" : {
       "comment" : "A button that resets the color-warping plane.",
       "isCommentAutoGenerated" : true,
@@ -93577,6 +93802,9 @@
           }
         }
       }
+    },
+    "Reset stock" : {
+
     },
     "Reset transform" : {
       "localizations" : {
@@ -95889,6 +96117,12 @@
         }
       }
     },
+    "Sample Colors" : {
+
+    },
+    "Sampling colors…" : {
+
+    },
     "Sat" : {
       "comment" : "Label for the y-axis in the \"Hue / Sat\" colour warp editor.",
       "isCommentAutoGenerated" : true,
@@ -96274,6 +96508,9 @@
           }
         }
       }
+    },
+    "Save .cube File" : {
+
     },
     "SAVE %lld%%" : {
       "localizations" : {
@@ -96682,6 +96919,9 @@
           }
         }
       }
+    },
+    "Save Look" : {
+
     },
     "Save Project" : {
       "localizations" : {
@@ -97111,6 +97351,9 @@
         }
       }
     },
+    "Saves the selected clip’s color at the playhead as a single look." : {
+
+    },
     "Saves the whole grade — light, colour, curves, HSL, wheels, vignette, the look and its strength, and the finishing effects." : {
       "localizations" : {
         "de" : {
@@ -97168,6 +97411,9 @@
           }
         }
       }
+    },
+    "Saves this photo’s color adjustments as a reusable look." : {
+
     },
     "Saving original…" : {
       "localizations" : {
@@ -97938,6 +98184,12 @@
           }
         }
       }
+    },
+    "Scene Consistency" : {
+
+    },
+    "Scene Match" : {
+
     },
     "Scene not analysed yet" : {
       "localizations" : {
@@ -98944,6 +99196,9 @@
         }
       }
     },
+    "Select a color sampled from the original picture. Change its hue, saturation or brightness and use Range to blend nearby colors. The same palette applies across the shot. Double-tap a slider to restore its starting value." : {
+
+    },
     "Select a layer in the timeline first." : {
       "comment" : "A message shown when trying to edit a matte that has not been selected in the timeline.",
       "isCommentAutoGenerated" : true,
@@ -99537,6 +99792,9 @@
           }
         }
       }
+    },
+    "Select an unlocked clip, then open Color → Cinema DNA." : {
+
     },
     "Select clip" : {
       "localizations" : {
@@ -102501,6 +102759,9 @@
         }
       }
     },
+    "Show layer" : {
+
+    },
     "Show layer and linked audio" : {
       "localizations" : {
         "de" : {
@@ -103763,6 +104024,9 @@
         }
       }
     },
+    "Six layers per picture. Remove a layer to add another." : {
+
+    },
     "Size" : {
       "localizations" : {
         "de" : {
@@ -103821,6 +104085,15 @@
         }
       }
     },
+    "Skin" : {
+
+    },
+    "Skin hue" : {
+
+    },
+    "Skin Tone Protection" : {
+
+    },
     "Skip" : {
       "localizations" : {
         "de" : {
@@ -103878,6 +104151,9 @@
           }
         }
       }
+    },
+    "Skipped %lld unreadable shots." : {
+
     },
     "Slapback" : {
       "localizations" : {
@@ -107981,6 +108257,9 @@
           }
         }
       }
+    },
+    "Start with your video, photo, or a recent project. Then choose a reference photo to match its colors and contrast." : {
+
     },
     "Starting at the playhead" : {
       "localizations" : {
@@ -116981,6 +117260,12 @@
         }
       }
     },
+    "The scene changed. Analyze again." : {
+
+    },
+    "The selected clip is the reference. Match exposure, white balance, contrast and saturation across editable shots with a free layer slot." : {
+
+    },
     "The selected clip stays visible in the chosen area; transparent areas reveal layers below." : {
       "localizations" : {
         "de" : {
@@ -117154,6 +117439,9 @@
           }
         }
       }
+    },
+    "The selected look is unavailable. Exclude it or choose another look." : {
+
     },
     "The selected source audio track is unavailable." : {
       "localizations" : {
@@ -120561,6 +120849,9 @@
           }
         }
       }
+    },
+    "This clip" : {
+
     },
     "This clip can’t be graded." : {
       "localizations" : {
@@ -124028,6 +124319,9 @@
           }
         }
       }
+    },
+    "This paste would exceed six adjustment layers. Remove a layer or choose Replace." : {
+
     },
     "This project has no main video track." : {
       "localizations" : {
@@ -130452,6 +130746,9 @@
         }
       }
     },
+    "Unlink this clip" : {
+
+    },
     "Unlock %@" : {
       "comment" : "A label describing a button that toggles the \"locked\" state of a track. The argument is the track's title.",
       "isCommentAutoGenerated" : true,
@@ -132751,6 +133048,9 @@
           }
         }
       }
+    },
+    "Use the selected clip as the reference for the other shots in the scene. Review the exposure and color corrections before applying them as editable layers." : {
+
     },
     "Use the whole video at the clip's current speed." : {
       "localizations" : {
@@ -137955,6 +138255,9 @@
           }
         }
       }
+    },
+    "Yellow / Blue" : {
+
     },
     "You already have Pro. Use Manage Subscription to review your plan." : {
       "localizations" : {

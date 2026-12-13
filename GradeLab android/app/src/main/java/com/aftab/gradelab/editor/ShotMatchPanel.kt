@@ -246,7 +246,7 @@ private fun MatchThumbnail(bitmap: Bitmap?, title: String, modifier: Modifier) {
     }
 }
 
-private fun Bitmap.matchPixels(): IntArray = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+internal fun Bitmap.matchPixels(): IntArray = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 
 @Composable
 private fun MatchWipe(current: Bitmap, reference: Bitmap, position: Float, change: (Float) -> Unit) {

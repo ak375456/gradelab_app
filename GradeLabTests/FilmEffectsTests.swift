@@ -280,15 +280,14 @@ final class FilmEffectsStageTests: XCTestCase {
 /// the struct at the wrong offset. This is the check that catches that.
 final class GradeUniformLayoutTests: XCTestCase {
     func testEveryFieldIsAccountedFor() {
-        // 23 SIMD4<Float> fields at 16 bytes each. 22 before the Color Warper,
-        // which appended one.
-        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 23 * 16)
+        // 23 base fields, 5 for Cinema DNA, 11 for selective color and 12 for layers.
+        XCTAssertEqual(MemoryLayout<GradeUniforms>.stride, 51 * 16)
         XCTAssertEqual(MemoryLayout<GradeUniforms>.stride % 16, 0, "SIMD4 alignment")
     }
 
     /// The Color Warper's word was appended rather than folded into a spare
     /// slot, so every field before it keeps the offset the shader reads it at.
-    func testTheWarperFieldIsLast() {
+    func testWarperOffsetIsStable() {
         var settings = GradeSettings.neutral
         var advanced = AdvancedGrade.neutral
         var warp = ColorWarp()
@@ -300,7 +299,7 @@ final class GradeUniformLayoutTests: XCTestCase {
         var uniforms = GradeUniforms(settings: settings, bypass: false)
         withUnsafeBytes(of: &uniforms) { raw in
             let floats = raw.bindMemory(to: Float.self)
-            // colorWarp is field 23 of 23, so its x sits at offset 22 * 4.
+            // colorWarp is field 23 of 51, so its x sits at offset 22 * 4.
             XCTAssertEqual(floats[22 * 4], 0.5, accuracy: 0.0001,
                            "warp strength is not where the shader reads it")
         }

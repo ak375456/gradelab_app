@@ -105,13 +105,14 @@ class GradeChoiceStripTest {
             }
         }
 
-        for (label in listOf(R.string.masks, R.string.blacks, R.string.offset)) {
+        for (label in listOf(R.string.cinema_dna, R.string.grade_balance, R.string.masks, R.string.blacks, R.string.offset)) {
             val text = resources.getString(label)
             compose.onNodeWithText(text, useUnmergedTree = true).performScrollTo()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getResult ->
                     val layouts = mutableListOf<TextLayoutResult>()
                     getResult(layouts)
-                    assertFalse(layouts.single().hasVisualOverflow)
+                    val layout = layouts.single()
+                    assertFalse("$text overflow at ${layout.size}, paragraph=${layout.multiParagraph.width}, width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight}", layout.hasVisualOverflow)
                 }
             compose.onNodeWithText(text).performClick().assertIsSelected()
         }

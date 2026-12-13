@@ -157,6 +157,7 @@ struct LUTPanel<Model: GradingModel>: View {
     @State private var isImporting = false
     @State private var confirmsRemoval = false
     @State private var section: LookSection = .looks
+    @State private var cube: CubeExportSnapshot?
     /// Two lines of `.caption2`, reserved whether a name needs both of them or
     /// not, so every thumbnail in the strip sits on the same line and the strip
     /// keeps its height as looks are imported and removed.
@@ -188,7 +189,13 @@ struct LUTPanel<Model: GradingModel>: View {
             case .presets:
                 MyPresetsGrid(model: model, presets: model.presets, onSaveGrade: onSaveGrade)
             }
+            Button { cube = CubeExportSnapshot(model) } label: {
+                Label("Export LUT", systemImage: "cube")
+                    .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 46)
+                    .background(AppColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(!model.canGrade || model.isEditingMaskGrade)
         }
+        .sheet(item: $cube) { CubeExportSheet(snapshot: $0) }
     }
 
     private var sdrBody: some View {

@@ -100,6 +100,7 @@ internal data class EditorState(
     val canRedo: Boolean = false,
     val playbackFailed: Boolean = false,
     val export: ExportState? = null,
+    val cubeExport: CubeExportSession? = null,
     val message: Int? = null,
 ) {
     val canExportProject: Boolean
@@ -614,14 +615,14 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         retriever.getScaledFrameAtTime(sourceMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144)
     }
 
-    fun lookFrameSource(): LookFrameSource? {
+    fun lookFrameSource(exact: Boolean = false): LookFrameSource? {
         val source = state.source ?: return null
         if (source.kind == MediaKind.Photo) return LookFrameSource(source)
         val position = state.timeline?.editingPosition(state.playheadMs, state.selectedClip)
         val asset = position?.clip?.assetId?.let(state.assets::get)
         if (asset == null || !asset.type.isPicture) return null
         val kind = if (asset.type == TimelineMedia.Image) MediaKind.Photo else MediaKind.Video
-        val sample = if (kind == MediaKind.Photo) 0L else
+        val sample = if (kind == MediaKind.Photo) 0L else if (exact) position.sourceMs else
             (position.sourceMs / 250L * 250L).coerceAtLeast(position.clip.startMs)
         return LookFrameSource(EditorSource(store.itemUri(asset.id), asset.name, kind), sample)
     }
@@ -653,19 +654,23 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             lookThumbnails.get(cacheKey) ?: looks[look]?.let(frame::render)?.also { lookThumbnails.put(cacheKey, it) }
         }
 
-    suspend fun matchClipFrames(clip: VideoClip, asset: VideoAsset, whole: Boolean, sourceMs: Long): List<Bitmap> {
+    suspend fun matchClipFrames(
+        clip: VideoClip, asset: VideoAsset, whole: Boolean, sourceMs: Long, fullFrame: Boolean = false,
+    ): List<Bitmap> {
         val kind = if (asset.type == TimelineMedia.Image) MediaKind.Photo else MediaKind.Video
         val source = EditorSource(store.itemUri(asset.id), asset.name, kind)
         val times = if (whole && kind == MediaKind.Video) {
             (1..5).map { clip.startMs + (clip.sourceDurationMs - 1) * it / 6 }
         } else listOf(sourceMs.coerceIn(clip.startMs, clip.endMs - 1))
         return times.distinct().mapNotNull { time ->
-            val frame = lookFrame(LookFrameSource(source, time))
-            if (frame.isReference) return@mapNotNull null
+            val key = LookFrameSource(source, time)
+            val input = if (fullFrame) withContext(lookPreviewDispatcher) { analysisFrame(key) }
+                else lookFrame(key).takeUnless { it.isReference }?.original
+            if (input == null) return@mapNotNull null
             val grade = clip.animation.evaluate(clip.grade, time)
             val resolved = grade.copy(localMask = grade.localMask?.resolvedAt(time),
                 masks = grade.masks.map { it.copy(mask = it.mask.resolvedAt(time)) })
-            renderMatchFrame(frame.original, resolved, kind == MediaKind.Photo, time)
+            renderMatchFrame(input, resolved, kind == MediaKind.Photo, time)
         }
     }
 
@@ -680,6 +685,86 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 bitmap
             }
         }
+    }
+
+    private fun analysisFrame(key: LookFrameSource): Bitmap? =
+        if (key.source.kind == MediaKind.Photo) readPhotoPreview(key.source, 480).bitmap
+        else MediaMetadataRetriever().use { retriever ->
+            retriever.setDataSource(context, key.source.uri)
+            val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
+            retriever.getScaledFrameAtTime(key.sourceMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 480, 480, params)
+        }
+
+    suspend fun samplePalette(): List<PaletteColor> {
+        if (!canEditSelectedVisual()) return emptyList()
+        val key = lookFrameSource(exact = true) ?: return emptyList()
+        return withContext(lookPreviewDispatcher) {
+            try {
+                val input = analysisFrame(key) ?: return@withContext emptyList()
+                PaletteColor.extract(input.matchPixels(), key.source.kind == MediaKind.Photo)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                Log.w(TAG, "Palette sampling failed", error)
+                emptyList()
+            }
+        }
+    }
+
+    fun setFilmPrint(value: FilmPrint?) = editGrade { it.copy(filmPrint = value) }
+
+    fun setAdjustmentLayers(layers: List<AdjustmentLayer>) {
+        if (layers.size <= MaxAdjustmentLayers) editGrade { it.copy(adjustmentLayers = layers) }
+    }
+
+    fun editLayers(edits: Map<String, List<AdjustmentLayer>>) {
+        if (!canEditSelectedVisual()) return
+        if (state.playing) pause()
+        val edit = history.current
+        val updated = edit.timeline?.withLayerEdits(edits) ?: return
+        if (updated == edit.timeline) return
+        history.adjust(edit.copy(timeline = updated))
+        applyGrade()
+    }
+
+    fun setSkinProtection(value: SkinProtection) {
+        editGrade { it.copy(skinProtection = value.takeUnless { it == SkinProtection() }) }
+    }
+
+    fun setPalette(colors: List<PaletteColor>) {
+        editGrade { it.copy(palette = colors) }
+    }
+
+    // Sample the entire frame. Look strip tiles crop landscape footage to portrait.
+    suspend fun analyzeCinemaDNA(uri: Uri): CinemaCandidate? {
+        if (!canEditSelectedVisual()) return null
+        pause()
+        val key = lookFrameSource() ?: return null
+        val base = state.grade
+        return withContext(lookPreviewDispatcher) {
+            try {
+                val reference = readTimelinePhoto(context.contentResolver, uri, 480)
+                val photo = key.source.kind == MediaKind.Photo
+                val input = analysisFrame(key) ?: return@withContext null
+                val grade = base.copy(cinemaDNA = null)
+                val depth = grade.relight.analysis?.let { relightMaps.frame(it, key.sourceMs) }
+                val current = gradedComparisonFrame(input, grade, looks, photo, depth)
+                val dna = CinemaDNA.match(current.matchPixels(), reference.matchPixels()) ?: return@withContext null
+                val preview = gradedComparisonFrame(input, grade.copy(cinemaDNA = dna), looks, photo, depth)
+                CinemaCandidate(base, reference, preview, dna)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                Log.w(TAG, "Cinema DNA analysis failed", error)
+                null
+            }
+        }
+    }
+
+    fun setCinemaDNA(look: CinemaDNA?, commit: Boolean = false) {
+        if (commit) commitGrade()
+        editGrade { it.copy(cinemaDNA = look) }
+        if (commit) commitGrade()
     }
 
     suspend fun readMatchImage(uri: Uri): Bitmap? = withContext(lookPreviewDispatcher) {
@@ -3543,6 +3628,16 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         gradePresets = gradePresets.filterNot { it.id == id }
     }
 
+    fun openCubeExport() {
+        if (!state.ready || !canEditSelectedVisual()) return
+        pause()
+        state = state.copy(cubeExport = CubeExportSession(state.grade, viewModelScope))
+    }
+
+    fun closeCubeExport() {
+        state = state.copy(cubeExport = null)
+    }
+
     fun copyGrade() {
         if (state.ready && canEditSelectedVisual()) copiedGrade = state.grade.asGradePreset()
     }
@@ -3561,7 +3656,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         commitGrade()
     }
 
-    fun replaceGlobalGrade(grade: GradeSettings) {
+    fun replaceGlobalGrade(input: GradeSettings) {
+        val grade = input.copy(adjustmentLayers = input.adjustmentLayers.map { if (it.linked) it.detached() else it })
         val clipId = state.selectedClip
         if (clipId == null) {
             commitGrade()

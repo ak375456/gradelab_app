@@ -26,6 +26,10 @@ struct GradeUniforms {
     float4 effectsA;   // fade, grain, sharpen, grain seed
     float4 effectsB;   // bloom, glow, halation, clarity
     float4 colorWarp;  // Color Warper: strength, active-plane mask, preserve luminance
+    float4 dnaShadows, dnaMidtones, dnaHighlights, dnaAnchors, dnaTone;
+    float4 selective; // skin strength, center hue, half-width, palette count
+    float4 paletteSources[5], paletteChanges[5];
+    float4 layerLight[6], layerColor[6];
 };
 
 struct YUVUniforms {
@@ -496,7 +500,15 @@ inline float3 applyColorWarp(float3 hsl,
 inline float3 wheelGrade(float3 rgb, float4 wheel, float weight) {
     float3 tint = hueRGB(wheel.x);
     tint -= luminance709(tint);
-    return rgb * exp2((tint * wheel.y * 0.8 + wheel.z) * weight);
+    float3 tilt = tint * wheel.y * 0.8 + wheel.z;
+    if (wheel.w != 0.0) {
+        // Signed RGB stops packed by GradeSettings.packedBalance.
+        uint bits = uint(wheel.w);
+        int3 bytes = int3(bits, bits >> 8, bits >> 16) & 255;
+        float3 balance = float3((bytes ^ 128) - 128) * 0.01;
+        tilt += balance - luminance709(balance);
+    }
+    return rgb * exp2(tilt * weight);
 }
 
 // The offset wheel. Deliberately ADDITIVE, and deliberately unweighted, which
@@ -911,10 +923,85 @@ inline float3 applyGradeCore(float3 encodedRGB,
     return saturate(hslToRGB(hsl));
 }
 
+// Same transfer as GradeEffect.kt. Operate on a bounded signal, preserving
+// the original pixels under a soft, hue-based skin mask.
+inline float3 cinemaDNA(float3 rgb, constant GradeUniforms &grade, float3 luma) {
+    float y = dot(rgb, luma);
+    float3 pivot = grade.dnaAnchors.xyz;
+    float s = saturate((pivot.y - y) / max(0.001, pivot.y - pivot.x));
+    float h = saturate((y - pivot.y) / max(0.001, pivot.z - pivot.y));
+    float3 weights = float3(s, 1.0 - s - h, h);
+    float4 zone = grade.dnaShadows * s + grade.dnaMidtones * weights.y + grade.dnaHighlights * h;
+    float3 tint = zone.xyz - dot(zone.xyz, luma);
+    float3 delta = dot(grade.dnaTone.xyz, weights) + (rgb - y) * zone.w + tint;
+    float warmth = rgb.r - rgb.b;
+    float hue = (rgb.g - rgb.b) / max(warmth, 0.001);
+    float skin = smoothstep(0.025, 0.11, warmth) * smoothstep(-0.12, 0.20, hue)
+        * (1.0 - smoothstep(0.58, 0.90, hue)) * (1.0 - smoothstep(0.55, 0.85, warmth));
+    return saturate(rgb + delta * (1.0 - skin * grade.dnaTone.w));
+}
+
+// Weight every swatch against the same pre-look pixel. Nearby unedited swatches
+// anchor their colors, and the outer falloff keeps isolated changes local.
+inline float3 selectiveColor(float3 source, float3 color, constant GradeUniforms &g, float3 luma) {
+    if (g.selective.w > 0.0) {
+        float3 change = 0.0;
+        float total = 0.0, influence = 0.0;
+        for (int i = 0; i < 5 && float(i) < g.selective.w; ++i) {
+            float4 point = g.paletteSources[i];
+            float d = distance(source, point.xyz) / max(0.01, point.w);
+            float falloff = 1.0 - smoothstep(0.0, 1.0, d);
+            float weight = falloff / (0.0001 + d * d);
+            change += g.paletteChanges[i].xyz * weight;
+            total += weight;
+            influence = max(influence, falloff);
+        }
+        color = saturate(color + change * (influence / max(total, 0.0001)));
+    }
+    if (g.selective.x > 0.0) {
+        float warmth = source.r - source.b;
+        float hue = 60.0 * (source.g - source.b) / max(0.001, warmth);
+        float deviation = abs(hue - g.selective.y) / max(1.0, g.selective.z);
+        float mask = (1.0 - smoothstep(0.48, 1.0, deviation)) * smoothstep(0.015, 0.075, warmth)
+                   * (1.0 - smoothstep(0.68, 0.94, warmth / max(source.r, 0.001)));
+        // Keep the new luminance, fitting the original chroma inside the available gamut.
+        float y = dot(color, luma);
+        float3 chroma = source - dot(source, luma);
+        float headroom = (1.0 - y) / max(0.0001, max(chroma.r, max(chroma.g, chroma.b)));
+        float footroom = y / max(0.0001, -min(chroma.r, min(chroma.g, chroma.b)));
+        color = mix(color, y + chroma * min(1.0, min(headroom, footroom)), mask * g.selective.x);
+    }
+    return color;
+}
+
+inline float3 applyWhiteBalanceExtended(float3 linearRGB, float temperature, float tint);
+
+// Each adjustment sees the preceding layer's result. Mix in linear light and
+// leave HDR headroom intact. Inactive layers are compacted on the CPU.
+inline float3 adjustmentStack(float3 input, constant GradeUniforms &grade, bool hdr) {
+    if (grade.layerLight[0].w <= 0.0) return input;
+    float3 rgb = hdr ? input : rec709ToLinear(input);
+    for (int i = 0; i < 6; ++i) {
+        float4 l = grade.layerLight[i];
+        if (l.w <= 0.0) break;
+        float2 wb = grade.layerColor[i].xy;
+        float3 c = hdr ? applyWhiteBalanceExtended(rgb, wb.x, wb.y) : applyWhiteBalance(rgb, wb.x, wb.y);
+        c = (c * exp2(l.x) - 0.18) * exp2(l.y * 0.85) + 0.18;
+        float y = hdr ? dot(c, float3(0.2627, 0.6780, 0.0593)) : luminance709(c);
+        c = y + (c - y) * (1.0 + l.z);
+        rgb = mix(rgb, c, saturate(l.w));
+        if (!hdr) rgb = saturate(rgb);
+    }
+    return hdr ? rgb : linearToRec709(rgb);
+}
+
 /// Frame-absolute finishing. Only ever driven by the clip's own grade: a mask
 /// carries no vignette and no grain, because neither can be composited through
 /// a window without misrepresenting what it is.
-inline float3 applyGradeFinish(float3 color, float2 uv, constant GradeUniforms &grade) {
+inline float3 applyGradeFinish(float3 color, float3 source, float2 uv, constant GradeUniforms &grade) {
+    color = adjustmentStack(color, grade, false);
+    if (grade.dnaAnchors.w > 0.0) color = cinemaDNA(color, grade, kRec709LumaWeights);
+    color = selectiveColor(source, color, grade, kRec709LumaWeights);
     // Fade is a print process: it comes before the lens vignette, and before
     // grain, which is in the emulsion and sees whatever the print did.
     color = applyFade(color, grade.effectsA.x);
@@ -935,7 +1022,7 @@ inline float3 applyGrade(float3 encodedRGB,
     if (grade.options.x > 0.5) {
         return saturate(encodedRGB);
     }
-    return applyGradeFinish(applyGradeCore(encodedRGB, grade, curveLUT, warpField), uv, grade);
+    return applyGradeFinish(applyGradeCore(encodedRGB, grade, curveLUT, warpField), encodedRGB, uv, grade);
 }
 
 /// Every masked local grade, in list order, each mixed in through its own window.
@@ -1005,7 +1092,7 @@ inline float3 applyLookAndGrade(float3 encodedRGB,
     float3 original = saturate(encodedRGB);
     float3 core = applyGradeCore(applyLUT(original, lut, grade.options.y), grade, curveLUT, warpField);
     core = applyLocalGrades(core, uv, locals, curveLUT, warpField);
-    float3 graded = applyGradeFinish(core, uv, grade);
+    float3 graded = applyGradeFinish(core, original, uv, grade);
     return mix(original, graded, gradeMaskWeight(uv, grade));
 }
 
@@ -1253,7 +1340,18 @@ inline float3 applyGradeCoreHDR(float3 working,
     return shaperToWorking(shaped);
 }
 
-inline float3 applyGradeFinishHDR(float3 color, float2 uv, constant GradeUniforms &grade) {
+inline float3 applyGradeFinishHDR(float3 color, float3 source, float2 uv, constant GradeUniforms &grade) {
+    color = adjustmentStack(color, grade, true);
+    if (grade.dnaAnchors.w > 0.0 || grade.selective.w > 0.0 || grade.selective.x > 0.0) {
+        float3 shaped = workingToShaper(color);
+        float3 mapped = max(shaped, 0.0);
+        if (grade.dnaAnchors.w > 0.0) mapped = cinemaDNA(mapped, grade, kBT2020LumaWeights);
+        mapped = selectiveColor(max(workingToShaper(source), 0.0), mapped, grade, kBT2020LumaWeights);
+        // Fade the change above diffuse white so specular detail never hits
+        // the shaper's singularity and an identity look preserves headroom.
+        float3 influence = 1.0 - smoothstep(0.55, 0.92, max(shaped, 0.0));
+        color = shaperToWorking(shaped + (mapped - max(shaped, 0.0)) * influence);
+    }
     color = applyFadeExtended(color, grade.effectsA.x);
 
     // Vignette is multiplicative in linear light, so it needs no clamp.
@@ -1278,7 +1376,7 @@ inline float3 applyGradeHDR(float3 working,
         // Original comparison: untouched, and crucially not clamped.
         return working;
     }
-    return applyGradeFinishHDR(applyGradeCoreHDR(working, grade, curveLUT, warpField), uv, grade);
+    return applyGradeFinishHDR(applyGradeCoreHDR(working, grade, curveLUT, warpField), working, uv, grade);
 }
 
 /// Extended-range masked local grades. A mask is geometry, so it is identical to
@@ -1324,7 +1422,7 @@ inline float3 applyLookAndGradeHDR(float3 working,
     if (matte >= 0.0) { return float3(matte); }
     float3 core = applyGradeCoreHDR(applyLUTHDR(working, lut, grade.options.y), grade, curveLUT, warpField);
     core = applyLocalGradesHDR(core, uv, locals, curveLUT, warpField);
-    float3 graded = applyGradeFinishHDR(core, uv, grade);
+    float3 graded = applyGradeFinishHDR(core, working, uv, grade);
     return mix(working, graded, gradeMaskWeight(uv, grade));
 }
 
@@ -4287,4 +4385,21 @@ kernel void relightApply(
 
     float3 result = mix(linearLight, relit, weight);
     destination.write(float4(extended ? result : linearToRec709(result), source.a), position);
+}
+
+// Adobe .cube sample order is red fastest, then green, then blue.
+// CubeExporter strips spatial effects and masks before rendering the lattice.
+kernel void exportColorCube(
+    constant GradeUniforms &grade [[buffer(0)]],
+    constant uint &edge [[buffer(1)]],
+    device float4 *samples [[buffer(2)]],
+    texture3d<float, access::sample> lut [[texture(3)]],
+    texture2d<float, access::sample> curves [[texture(6)]],
+    texture2d<float, access::sample> warp [[texture(12)]],
+    uint index [[thread_position_in_grid]]) {
+    if (index >= edge * edge * edge) return;
+    float3 rgb = float3(index % edge, (index / edge) % edge, index / (edge * edge)) / float(edge - 1);
+    float3 looked = applyLUT(rgb, lut, grade.options.y);
+    float3 core = applyGradeCore(looked, grade, curves, warp);
+    samples[index] = float4(applyGradeFinish(core, rgb, float2(0.5), grade), 1.0);
 }

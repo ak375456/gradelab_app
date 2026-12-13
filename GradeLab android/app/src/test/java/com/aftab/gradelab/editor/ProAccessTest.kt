@@ -7,6 +7,23 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ProAccessTest {
+    @Test fun cinemaDNARequiresProForVisibleVideoPhotoAndLut() {
+        val dna = requireNotNull(CinemaDNA.match(IntArray(10) { 0xff808080.toInt() }, IntArray(10) { 0xff456677.toInt() }))
+        val grade = GradeSettings(cinemaDNA = dna)
+        val size = ExportDimensions(1920, 1080)
+        val config = ExportState.Configuring(MediaKind.Video, size, canvasFps = 30.0)
+        val settings = ExportSettings.Video(size, VideoQuality.High, fps = 30.0)
+        val timeline = VideoTimeline(listOf(VideoClip("clip", "asset", 0, 1000, grade)))
+        val photo = ExportState.Configuring(MediaKind.Photo, size, canvasFps = 30.0)
+        val jpeg = ExportSettings.Photo(size, 92)
+        assertTrue(CinemaDNAProMessage == proGradeRequirement(grade.cubeGrade(includeLook = false)))
+        assertTrue(CinemaDNAProMessage == proExportRequirement(settings, config, EditorEdit(timeline = timeline)))
+        assertTrue(CinemaDNAProMessage == proExportRequirement(jpeg, photo, EditorEdit(photoGrade = grade)))
+        assertNull(proExportRequirement(settings, config, EditorEdit(timeline = timeline.copy(
+            mainTrack = timeline.mainTrack.copy(hidden = true)))))
+        assertNull(proExportRequirement(jpeg, photo, EditorEdit(photoGrade = grade.copy(cinemaDNA = null))))
+    }
+
     @Test fun savedProjectFontsAreCheckedAndHiddenTracksDoNotBlockExport() {
         val size = ExportDimensions(1920, 1080)
         val config = ExportState.Configuring(MediaKind.Video, size, canvasFps = 30.0)

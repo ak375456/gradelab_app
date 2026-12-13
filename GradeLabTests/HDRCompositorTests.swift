@@ -306,6 +306,27 @@ final class HDRCompositorTests: XCTestCase {
     /// Highlights above diffuse white must survive. Signal 1.0 is roughly 3.77x
     /// diffuse white in the working space; the old SDR compositor clipped it to
     /// white, which is the whole reason this path exists.
+    func testSelectiveColorAndSkinProtectionOnAnHDRLayer() throws {
+        let rgb = SIMD3<Float>(0.42, 0.28, 0.21)
+        func signal(_ x: Float) -> Double { signalOfWorking(Double(x / (1 - x))) }
+        let source = try halfTexture(filledWith: (signal(rgb.x), signal(rgb.y), signal(rgb.z)))
+        var swatch = PaletteColor(rgb)
+        swatch.hue = 210
+        var settings = GradeSettings(palette: [swatch])
+        let changed = try compositeVideo(source: source, layer: layer(), settings: settings)
+        let edited = read(changed, x: 2, y: 2)
+        XCTAssertGreaterThan(edited.2, edited.0)
+        settings.skinProtection = SkinProtection(amount: 100)
+        let restored = try compositeVideo(source: source, layer: layer(), settings: settings)
+        let protected = read(restored, x: 2, y: 2)
+        XCTAssertGreaterThan(protected.0, protected.2)
+        let bypass = try compositeVideo(source: source, layer: layer(), settings: settings, bypass: true)
+        XCTAssertEqual(read(bypass, x: 2, y: 2).0, signal(rgb.x), accuracy: 0.002)
+        let peak = try halfTexture(filledWith: (1, 1, 1))
+        let white = try compositeVideo(source: peak, layer: layer(), settings: settings)
+        XCTAssertEqual(read(white, x: 2, y: 2).0, 1.0, accuracy: 0.002)
+    }
+
     func testHighlightsAboveDiffuseWhiteAreNotClipped() throws {
         let source = try halfTexture(filledWith: (1.0, 1.0, 1.0))
         let out = try compositeVideo(source: source, layer: layer())

@@ -545,6 +545,16 @@ final class ImageEditorViewModel: ObservableObject, GradingModel {
         var advanced = settings.advanced ?? .neutral
         switch selectedPanel {
         case .light: GradeParameter.light.forEach { settings.reset($0) }
+        case .layers, .scene, .filmLab:
+            var grade = settings
+            if selectedPanel == .layers { grade.layers = [] }
+            if selectedPanel == .scene { grade = grade.withoutSceneMatch }
+            if selectedPanel == .filmLab { grade.filmPrint = nil }
+            setToolGrade(grade, panel: selectedPanel, dragging: false)
+            return
+        case .skin, .palette: resetSelectiveColor(selectedPanel); return
+        case .cinemaDNA: setCinemaDNA(nil, dragging: false); return
+        case .balance: GradeParameter.balance.joined().forEach { settings.reset($0) }
         case .color: GradeParameter.color.forEach { settings.reset($0) }
         case .curves:
             advanced.curves = AdvancedGrade.neutral.curves
@@ -750,6 +760,21 @@ final class ImageEditorViewModel: ObservableObject, GradingModel {
 
     func suggestedPresetName() -> String { presets.suggestedName() }
 
+    func cinemaFrame() async -> UIImage? {
+        let url = project.sourceURL
+        let image = await Task.detached { ImageDecoder.thumbnail(url: url, maximumPixelSize: 480) }.value
+        return image.map { UIImage(cgImage: $0) }
+    }
+
+    func setToolGrade(_ grade: GradeSettings, panel: GradePanel, dragging: Bool) {
+        guard canGrade, !isEditingMaskGrade, settings != grade else { return }
+        if !dragging { flushGradeHistory() }
+        historyLabel = panel.title
+        settings = grade
+        // A pause with a finger still down must not split one gesture.
+        if dragging { gradeTask?.cancel() } else { flushGradeHistory() }
+    }
+
     func makePresetThumbnail() async -> UIImage? {
         let preview: LookPreviewRenderer
         do {
@@ -828,8 +853,12 @@ final class ImageEditorViewModel: ObservableObject, GradingModel {
             replaceGrade(with: grade, label: "Paste Grade", subject: "The copied grade")
             showStatus(String(localized: "Grade pasted"))
         case .addOnTop:
+            guard grade.layers.count + settings.layers.count <= AdjustmentLayer.limit else {
+                editError = String(localized: "This paste would exceed six adjustment layers. Remove a layer or choose Replace.")
+                return
+            }
             replaceGrade(with: grade.stacked(onto: settings),
-                         label: "Add Grade", subject: "The copied grade")
+                         label: "Add Grade", subject: "The copied grade", preserveLayerLinks: true)
             showStatus(String(localized: "Grade added"))
         }
         CurveHaptics.add()
@@ -846,10 +875,13 @@ final class ImageEditorViewModel: ObservableObject, GradingModel {
     /// editor's: replace outright rather than merge, land in undo as a single
     /// action, and say so plainly when a look the grade names is gone.
     @discardableResult
-    private func replaceGrade(with grade: GradeSettings, label: String, subject: String) -> Bool {
+    private func replaceGrade(with grade: GradeSettings, label: String, subject: String, preserveLayerLinks: Bool = false) -> Bool {
         guard canGrade else { return false }
         flushGradeHistory()
         var applied = grade
+        if !preserveLayerLinks {
+            applied.layers = grade.layers.map { $0.linked ? $0.detached() : $0 }
+        }
         if let identifier = applied.advanced?.lut {
             if availableLooks.contains(where: { $0.id == identifier }) {
                 renderer.prepareLook(identifier)

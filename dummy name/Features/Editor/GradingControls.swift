@@ -17,6 +17,7 @@ struct GradingControls<Model: GradingModel>: View {
     var isExpanded: Bool
     var onToggleExpanded: (() -> Void)?
 
+    @State private var balanceTone = 1
     @State private var selectedParameter: GradeParameter = .exposure
     @State private var showsKeyframeHelp = false
 
@@ -42,11 +43,34 @@ struct GradingControls<Model: GradingModel>: View {
                     // The keyframe hint and the "playhead is outside the clip"
                     // notice, shown above whichever tool offers animation. The
                     // two mask tools carry their own.
-                    if ![.mask, .masks].contains(model.selectedPanel) {
+                    if ![.mask, .masks, .skin, .palette, .layers, .scene, .filmLab, .cinemaDNA].contains(model.selectedPanel) {
                         GradeKeyframeHeader(model: model, isCompact: usesCompactLayout)
                     }
                     switch model.selectedPanel {
                     case .light, .color: lightControls
+                    case .layers: AdjustmentLayersPanel(model: model).id(model.gradeSubjectID)
+                    case .filmLab: FilmLabPanel(model: model).id(model.gradeSubjectID)
+                    case .scene:
+                        if let editor = model as? EditorViewModel {
+                            SceneConsistencyPanel(model: editor).id(editor.selectedClipID)
+                        }
+                    case .skin, .palette:
+                        SelectiveColorPanel(model: model).id(model.gradeSubjectID)
+                    case .cinemaDNA:
+                        CinemaDNAPanel(model: model, onSaveGrade: onSaveGrade).id(model.gradeSubjectID)
+                    case .balance:
+                        Picker("Tonal range", selection: $balanceTone) {
+                            Text("Shadows").tag(0)
+                            Text("Midtones").tag(1)
+                            Text("Highlights").tag(2)
+                        }.pickerStyle(.segmented)
+                        ForEach(GradeParameter.balance[balanceTone]) { axis in
+                            if let property = AnimatableProperty.light(axis) {
+                                GradeSlider(model: model, property: property, title: axis.title,
+                                            range: axis.range, step: axis.step,
+                                            valueFormatter: AdjustmentValueFormatters.signed(fractionDigits: 0))
+                            }
+                        }
                     case .curves: CurvesPanel(model: model, usesCompactLayout: usesCompactLayout, isExpanded: isExpanded)
                     case .warper: ColorWarperPanel(model: model)
                     case .noise: NoiseReductionPanel(model: model)
@@ -105,7 +129,7 @@ struct GradingControls<Model: GradingModel>: View {
                                     }
                                 Text(panel.title).font(.caption.weight(.medium))
                                     .lineLimit(1).minimumScaleFactor(0.8)
-                            }.frame(width: 58, height: 44)
+                            }.frame(width: panel == .cinemaDNA ? 86 : panel == .filmLab ? 72 : 58, height: 44)
                                 .foregroundStyle(model.selectedPanel == panel ? AppColors.textPrimary : AppColors.textSecondary)
                                 .background(model.selectedPanel == panel ? AppColors.surfaceRaised : .clear, in: RoundedRectangle(cornerRadius: 12))
                                 // The whole 58x44 tile takes the click. An
@@ -493,6 +517,7 @@ struct GradeActionsMenu<Model: GradingModel>: View {
     /// Raised when a paste would land on a clip that is already graded. Pasting
     /// silently replaced that work, which is a lot to lose to one menu tap.
     @State private var confirmsPaste = false
+    @State private var cube: CubeExportSnapshot?
 
     var body: some View {
         Menu {
@@ -503,6 +528,8 @@ struct GradeActionsMenu<Model: GradingModel>: View {
                 else { model.pasteGrade(.replace) }
             }
                 .disabled(!model.canPasteGrade)
+            Button("Export LUT", systemImage: "cube") { cube = CubeExportSnapshot(model) }
+                .disabled(!model.canGrade || model.isEditingMaskGrade)
             Button("Reset Grade", systemImage: "arrow.counterclockwise", action: model.resetGrade)
                 .disabled(!model.canResetGrade)
             Divider()
@@ -515,6 +542,7 @@ struct GradeActionsMenu<Model: GradingModel>: View {
             .disabled(!model.canGrade)
         } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
             .accessibilityLabel("Grade options")
+            .sheet(item: $cube) { CubeExportSheet(snapshot: $0) }
             .paywallSheet($paywallFeature)
             .confirmationDialog("Already graded", isPresented: $confirmsPaste, titleVisibility: .visible) {
                 Button("Add on Top") { model.pasteGrade(.addOnTop) }

@@ -36,6 +36,16 @@ extension GradeSettings {
             let sum = base[keyPath: parameter.keyPath] + self[keyPath: parameter.keyPath]
             result[keyPath: parameter.keyPath] = min(max(sum, range.lowerBound), range.upperBound)
         }
+        if let skinProtection { result.skinProtection = skinProtection }
+        if let palette { result.palette = palette }
+        if let filmPrint { result.filmPrint = filmPrint }
+        if !layers.isEmpty {
+            let incoming = layers.map { layer in
+                layer.linked || base.layers.contains(where: { $0.id == layer.id }) ? layer.detached() : layer
+            }
+            result.layers += incoming
+        }
+        if let cinemaDNA { result.cinemaDNA = cinemaDNA }
         result.advanced = stackedAdvanced(onto: base.advanced)
         return result
     }

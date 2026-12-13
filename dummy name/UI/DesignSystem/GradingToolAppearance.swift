@@ -35,6 +35,15 @@ extension GradeParameter {
         case .temperature: .init(symbol: "thermometer.medium", tint: GradingToolPalette.gold)
         case .tint: .init(symbol: "eyedropper", tint: GradingToolPalette.rose)
         case .saturation: .init(symbol: "drop.fill", tint: GradingToolPalette.cyan)
+        case .shadowCyanRed: .init(symbol: "1.circle", tint: GradingToolPalette.rose)
+        case .shadowMagentaGreen: .init(symbol: "2.circle", tint: GradingToolPalette.mint)
+        case .shadowYellowBlue: .init(symbol: "3.circle", tint: GradingToolPalette.blue)
+        case .midtoneCyanRed: .init(symbol: "4.circle", tint: GradingToolPalette.rose)
+        case .midtoneMagentaGreen: .init(symbol: "5.circle", tint: GradingToolPalette.mint)
+        case .midtoneYellowBlue: .init(symbol: "6.circle", tint: GradingToolPalette.blue)
+        case .highlightCyanRed: .init(symbol: "7.circle", tint: GradingToolPalette.rose)
+        case .highlightMagentaGreen: .init(symbol: "8.circle", tint: GradingToolPalette.mint)
+        case .highlightYellowBlue: .init(symbol: "9.circle", tint: GradingToolPalette.blue)
         case .vibrance: .init(symbol: "sparkles", tint: GradingToolPalette.mint)
         }
     }
@@ -45,11 +54,11 @@ extension GradePanel {
         let tint: Color
         switch self {
         case .light, .relight: tint = GradingToolPalette.gold
-        case .color, .wheels, .hsl: tint = GradingToolPalette.rose
-        case .curves, .warper: tint = GradingToolPalette.violet
-        case .noise, .match: tint = GradingToolPalette.cyan
+        case .color, .skin, .balance, .wheels, .hsl: tint = GradingToolPalette.rose
+        case .palette, .cinemaDNA, .curves, .warper: tint = GradingToolPalette.violet
+        case .layers, .noise, .scene, .match: tint = GradingToolPalette.cyan
         case .masks, .mask: tint = GradingToolPalette.blue
-        case .vignette, .effects, .lut: tint = GradingToolPalette.mint
+        case .filmLab, .vignette, .effects, .lut: tint = GradingToolPalette.mint
         }
         return .init(symbol: symbol, tint: tint)
     }

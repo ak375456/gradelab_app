@@ -95,6 +95,12 @@ struct GradeUniforms: Sendable {
     /// because `Scripts/ValidateGrade.swift` asserts the two sides agree on
     /// `sizeof` rather than on a fixed number.
     var colorWarp: SIMD4<Float>
+    var dnaShadows, dnaMidtones, dnaHighlights, dnaAnchors, dnaTone: SIMD4<Float>
+    var selective: SIMD4<Float>
+    typealias PaletteVectors = (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
+    var paletteSources, paletteChanges: PaletteVectors
+    typealias LayerVectors = (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
+    var layerLight, layerColor: LayerVectors
 
     /// Grain has to move, or it reads as dirt on the lens rather than as film.
     /// The seed comes from the frame's presentation time so preview and export
@@ -103,7 +109,20 @@ struct GradeUniforms: Sendable {
         effectsA.w = Float((seconds * 60).truncatingRemainder(dividingBy: 4096))
     }
 
-    init(settings: GradeSettings, bypass: Bool) {
+    init(settings input: GradeSettings, bypass: Bool) {
+        let settings = input.resolvingFilm
+        let layers = bypass ? [] : settings.layers.filter(\.active)
+        func light(_ i: Int) -> SIMD4<Float> {
+            guard layers.indices.contains(i) else { return .zero }
+            let layer = layers[i]
+            return SIMD4(layer.exposure, layer.contrast / 100, layer.saturation / 100, layer.opacity / 100)
+        }
+        func chroma(_ i: Int) -> SIMD4<Float> {
+            guard layers.indices.contains(i) else { return .zero }
+            return SIMD4(layers[i].temperature / 100, layers[i].tint / 100, 0, 0)
+        }
+        layerLight = (light(0), light(1), light(2), light(3), light(4), light(5))
+        layerColor = (chroma(0), chroma(1), chroma(2), chroma(3), chroma(4), chroma(5))
         lightA = SIMD4(
             settings.exposure,
             settings.contrast / 100,
@@ -138,7 +157,7 @@ struct GradeUniforms: Sendable {
         }
         func wheel(_ i: Int) -> SIMD4<Float> {
             let w = advanced.wheel(i)
-            return SIMD4(w.hue / 360, w.strength / 100, w.brightness / 100, 0)
+            return SIMD4(w.hue / 360, w.strength / 100, w.brightness / 100, settings.packedBalance(i))
         }
         let mask = advanced.resolvedMask
         gradeMaskA = SIMD4(mask.centerX / 100, mask.centerY / 100,
@@ -159,6 +178,29 @@ struct GradeUniforms: Sendable {
         vignette = SIMD4(advanced.vignette / 100, advanced.vignetteMidpoint / 100, advanced.vignetteFeather / 100, 0)
         // Resolved to nil when it cannot change a pixel, so an untouched warper
         // leaves the mask at zero and the shader never fetches the field.
+        if !bypass, let look = settings.cinemaDNA {
+            dnaShadows = look.tint(look.shadows)
+            dnaMidtones = look.tint(look.midtones)
+            dnaHighlights = look.tint(look.highlights)
+            dnaAnchors = SIMD4(look.anchors, 1)
+            dnaTone = SIMD4(look.lift * look.contrast, look.protectSkin)
+        } else {
+            dnaShadows = .zero; dnaMidtones = .zero; dnaHighlights = .zero
+            dnaAnchors = .zero; dnaTone = .zero
+        }
+        let skin = settings.skinProtection ?? SkinProtection()
+        let swatches = Array((settings.palette ?? []).prefix(5))
+        let active = swatches.contains { $0.delta != .zero }
+        selective = bypass ? .zero : SIMD4(skin.amount / 100, skin.hue, skin.width, active ? Float(swatches.count) : 0)
+        func source(_ i: Int) -> SIMD4<Float> {
+            guard swatches.indices.contains(i) else { return .zero }
+            return SIMD4(swatches[i].source, 0.08 + swatches[i].range * 0.006)
+        }
+        func change(_ i: Int) -> SIMD4<Float> {
+            swatches.indices.contains(i) ? SIMD4(swatches[i].delta, 0) : .zero
+        }
+        paletteSources = (source(0), source(1), source(2), source(3), source(4))
+        paletteChanges = (change(0), change(1), change(2), change(3), change(4))
         let warp = bypass ? nil : advanced.resolvedColorWarp
         colorWarp = SIMD4(
             (warp?.resolvedStrength ?? 0) / 100,

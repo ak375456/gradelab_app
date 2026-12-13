@@ -49,8 +49,8 @@ internal data class PhotoPreview(val bitmap: Bitmap, val sourceSize: ExportDimen
 internal fun readPhotoPreview(source: EditorSource, edge: Int = PreviewEdge): PhotoPreview =
     readPhotoPreview(photoDecoderSource(source), edge)
 
-internal fun readTimelinePhoto(resolver: ContentResolver, uri: Uri): Bitmap =
-    readPhotoPreview(ImageDecoder.createSource(resolver, uri), 2048).bitmap
+internal fun readTimelinePhoto(resolver: ContentResolver, uri: Uri, edge: Int = 2048): Bitmap =
+    readPhotoPreview(ImageDecoder.createSource(resolver, uri), edge).bitmap
 
 private fun readPhotoPreview(source: ImageDecoder.Source, edge: Int): PhotoPreview {
     lateinit var original: ExportDimensions
@@ -330,7 +330,7 @@ internal suspend fun renderPhoto(
 }
 
 
-private class PhotoContext(edge: Int) : AutoCloseable {
+internal class PhotoContext(edge: Int) : AutoCloseable {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT

@@ -743,6 +743,11 @@ internal class ProjectStore(private val context: Context) {
             .put("intensity", grade.intensity)
             .put("advanced", writeAdvanced(grade.advanced))
             .also { json ->
+                if (grade.adjustmentLayers.isNotEmpty()) json.put("adjustmentLayers", JSONArray(grade.adjustmentLayers.map { it.json() }))
+                grade.filmPrint?.let { json.put("filmPrint", it.json()) }
+                grade.skinProtection?.let { json.put("skinProtection", it.json()) }
+                if (grade.palette.isNotEmpty()) json.put("palette", JSONArray(grade.palette.map { it.json() }))
+                grade.cinemaDNA?.let { json.put("cinemaDNA", it.json()) }
                 grade.cutout?.let { cutout ->
                     json.put("cutout", JSONObject().put("mode", cutout.mode.name)
                         .put("hue", cutout.hue.toDouble()).put("tolerance", cutout.tolerance.toDouble())
@@ -849,6 +854,11 @@ internal class ProjectStore(private val context: Context) {
             relight = readRelight(json.optJSONObject("relight")),
             masks = readMasks(json.optJSONArray("masks")),
             cutout = readCutout(json.optJSONObject("cutout")),
+            cinemaDNA = CinemaDNA.read(json.optJSONObject("cinemaDNA")),
+            skinProtection = SkinProtection.read(json.optJSONArray("skinProtection")),
+            palette = PaletteColor.read(json.optJSONArray("palette")),
+            adjustmentLayers = AdjustmentLayer.read(json.optJSONArray("adjustmentLayers")),
+            filmPrint = FilmPrint.read(json.optJSONObject("filmPrint")),
         )
     }
 

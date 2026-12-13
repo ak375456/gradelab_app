@@ -25,6 +25,8 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.workspaceHeaderClearance) private var headerClearance
 
+    private var isCinemaDNA: Bool { coordinator.cinemaDNARequested }
+
     var body: some View {
         VStack(spacing: 0) {
             if headerClearance.isActive {
@@ -36,12 +38,14 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.xLarge) {
                     if !headerClearance.isActive { header }
-                    if isGradingScreen {
+                    if isGradingScreen && !isCinemaDNA {
                         ScreenGradePanel(grade: $grade, onClose: toggleScreenGrade)
                             .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
                     }
-                    unlockPro
-                    if checkedFeedbackBanner && !feedbackBannerDismissed { feedbackBanner }
+                    if !isCinemaDNA {
+                        unlockPro
+                        if checkedFeedbackBanner && !feedbackBannerDismissed { feedbackBanner }
+                    }
                     importHero
                     pendingCaptures
                     recentProjects
@@ -53,6 +57,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
+            .id(isCinemaDNA)
         }
         .background(grade.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -206,7 +211,22 @@ struct HomeView: View {
         }
     }
 
-    private var header: some View {
+    @ViewBuilder private var header: some View {
+        if isCinemaDNA {
+            Button { coordinator.cinemaDNARequested = false } label: {
+                Label("Home", systemImage: "chevron.left")
+                    .font(AppTypography.bodyEmphasized)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(grade.accent)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            standardHeader
+        }
+    }
+
+    private var standardHeader: some View {
         HStack(alignment: .center, spacing: AppSpacing.compact) {
             GradeLabMark(grade: grade,
                          isOpen: isGradingScreen,
@@ -240,23 +260,36 @@ struct HomeView: View {
 
     private var importHero: some View {
         VStack(alignment: .leading, spacing: AppSpacing.large) {
-            VStack(alignment: .leading, spacing: AppSpacing.small) {
-                Text("FROM CAMERA TO FINISH")
-                    .font(AppTypography.sectionLabel)
-                    .tracking(1.15)
-                    .foregroundStyle(grade.accent)
-                Text("Shape the image.\nKeep the quality.")
-                    .font(.system(.title, design: .default, weight: .semibold))
-                    .foregroundStyle(AppColors.textPrimary)
-                Text("Import a clip or a photograph, inspect its real format, grade on the GPU, and export at its original dimensions.")
-                    .font(AppTypography.callout)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if isCinemaDNA {
+                VStack(alignment: .leading, spacing: AppSpacing.small) {
+                    Label("Cinema DNA", systemImage: "film.stack")
+                        .font(.title.weight(.semibold))
+                        .foregroundStyle(grade.accent)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Start with your video, photo, or a recent project. Then choose a reference photo to match its colors and contrast.")
+                        .font(AppTypography.callout)
+                        .foregroundStyle(AppColors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: AppSpacing.small) {
+                    Text("FROM CAMERA TO FINISH")
+                        .font(AppTypography.sectionLabel)
+                        .tracking(1.15)
+                        .foregroundStyle(grade.accent)
+                    Text("Shape the image.\nKeep the quality.")
+                        .font(.system(.title, design: .default, weight: .semibold))
+                        .foregroundStyle(AppColors.textPrimary)
+                    Text("Import a clip or a photograph, inspect its real format, grade on the GPU, and export at its original dimensions.")
+                        .font(AppTypography.callout)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             VStack(spacing: AppSpacing.small) {
                 #if !targetEnvironment(macCatalyst)
-                if !AppPlatform.isMac {
+                if !AppPlatform.isMac && !isCinemaDNA {
                     Button(action: coordinator.showCamera) {
                         HStack(spacing: 12) {
                             Image(systemName: "camera.fill").font(.system(size: 22))
@@ -318,12 +351,21 @@ struct HomeView: View {
                 }
             }
 
-            HStack(spacing: AppSpacing.standard) {
-                WorkflowStep(number: "01", label: String(localized: "workflow.step.analyze", defaultValue: "Analyze"))
-                WorkflowConnector()
-                WorkflowStep(number: "02", label: String(localized: "workflow.step.grade", defaultValue: "Grade"))
-                WorkflowConnector()
-                WorkflowStep(number: "03", label: String(localized: "workflow.step.export", defaultValue: "Export"))
+            if isCinemaDNA {
+                if !store.hasPro {
+                    Text("Preview for free. Export with Pro.")
+                        .font(AppTypography.caption)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                HStack(spacing: AppSpacing.standard) {
+                    WorkflowStep(number: "01", label: String(localized: "workflow.step.analyze", defaultValue: "Analyze"))
+                    WorkflowConnector()
+                    WorkflowStep(number: "02", label: String(localized: "workflow.step.grade", defaultValue: "Grade"))
+                    WorkflowConnector()
+                    WorkflowStep(number: "03", label: String(localized: "workflow.step.export", defaultValue: "Export"))
+                }
             }
         }
         .padding(AppSpacing.large)
@@ -500,13 +542,13 @@ struct HomeView: View {
                 ProjectRow(project: project)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Opens source information")
+            .accessibilityHint(isCinemaDNA ? "Opens Cinema DNA" : "Opens source information")
         case .image(let project):
             Button { coordinator.openImageProject(project) } label: {
                 ImageProjectRow(project: project)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Opens the image grading workspace")
+            .accessibilityHint(isCinemaDNA ? "Opens Cinema DNA" : "Opens the image grading workspace")
         }
     }
 

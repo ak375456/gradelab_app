@@ -117,7 +117,7 @@ internal fun GradePresetPanel(model: EditorModel, enabled: Boolean) {
 }
 
 @Composable
-private fun PresetNameDialog(existing: GradePreset?, dismiss: () -> Unit, save: (String, Boolean) -> Unit) {
+internal fun PresetNameDialog(existing: GradePreset?, dismiss: () -> Unit, save: (String, Boolean) -> Unit) {
     var name by rememberSaveable(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var favorite by rememberSaveable(existing?.id) { mutableStateOf(existing?.favorite == true) }
     AlertDialog(

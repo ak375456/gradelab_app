@@ -65,7 +65,7 @@ internal class LookPreviewFrame private constructor(
 
 // Same trilinear sample and SDR transfer functions as the photo/video GradeProgram.
 private val Encoded = FloatArray(256) { it / 255f }
-private val SrgbTo709 = FloatArray(256) {
+internal val SrgbTo709 = FloatArray(256) {
     val value = Encoded[it]
     val linear = if (value < 0.04045f) value / 12.92f else ((value + 0.055f) / 1.055f).pow(2.4f)
     if (linear < 0.018f) linear * 4.5f else 1.099f * linear.pow(0.45f) - 0.099f

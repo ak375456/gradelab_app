@@ -84,7 +84,7 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Benefit(WorkspaceGlyphKind.Photo, "Pro camera recording", "Record with live LUT previews and manual controls. Camera previews and controls stay free.")
-                            Benefit(WorkspaceGlyphKind.Look, "Color with character", "Premium cinematic looks and your own LUTs")
+                            Benefit(WorkspaceGlyphKind.Look, "Color with character", "Cinema DNA reference matching, premium looks and your own LUTs")
                             Benefit(WorkspaceGlyphKind.Timeline, "A professional finish", "4K and original-resolution export, your own frame rate and bitrate, and ProRes where supported")
                             Benefit(WorkspaceGlyphKind.Title, "Make it personal", "Import custom fonts for your titles")
                         }

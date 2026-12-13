@@ -55,6 +55,10 @@ internal fun LooksPanel(model: EditorModel, enabled: Boolean, onImport: () -> Un
     GradeChoiceStrip(LookSection.entries, section, { it.label }) { section = it }
     if (section == LookSection.Presets) GradePresetPanel(model, enabled)
     else LookCatalogPanel(model, enabled, onImport)
+    TextButton(onClick = model::openCubeExport, enabled = enabled && model.canEditSelectedVisual(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.cube_export))
+    }
 }
 
 private enum class LookSection(val label: Int) {

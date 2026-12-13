@@ -121,6 +121,9 @@ protocol GradingModel: ObservableObject, AnyObject {
     func saveGradeAsPreset(name: String, isFavorite: Bool, thumbnail: UIImage?) async -> Bool
     func suggestedPresetName() -> String
     func makePresetThumbnail() async -> UIImage?
+    func cinemaFrame() async -> UIImage?
+    func setToolGrade(_ grade: GradeSettings, panel: GradePanel, dragging: Bool)
+    var renderer: MetalVideoRenderer { get }
 
     // MARK: Grade clipboard
     var canCopyGrade: Bool { get }
@@ -153,6 +156,19 @@ protocol GradingModel: ObservableObject, AnyObject {
 }
 
 extension GradingModel {
+    func setCinemaDNA(_ look: CinemaDNA?, dragging: Bool) {
+        var grade = settings
+        grade.cinemaDNA = look
+        setToolGrade(grade, panel: .cinemaDNA, dragging: dragging)
+    }
+
+    func resetSelectiveColor(_ panel: GradePanel) {
+        var grade = settings
+        if panel == .skin { grade.skinProtection = nil }
+        if panel == .palette { grade.palette = nil }
+        setToolGrade(grade, panel: panel, dragging: false)
+    }
+
     /// Most models have no masked grades at all, so they are always editing the
     /// primary one.
     var isEditingMaskGrade: Bool { false }
@@ -181,7 +197,7 @@ extension GradingModel {
     /// would be offering the spatial half of a tool under the name of the whole
     /// one.
     var availablePanels: [GradePanel] {
-        GradePanel.allCases.filter { $0 != .masks && $0 != .match && $0 != .noise && $0 != .relight }
+        GradePanel.allCases.filter { $0 != .masks && $0 != .scene && $0 != .match && $0 != .noise && $0 != .relight }
     }
     var editingMaskName: String? { nil }
 

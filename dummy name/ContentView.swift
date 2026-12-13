@@ -20,6 +20,9 @@ struct ContentView: View {
                 .zIndex(1)
             }
         }
+        #if !targetEnvironment(macCatalyst)
+        .onOpenURL(perform: coordinator.handleEventURL)
+        #endif
     }
 
     private var workspace: some View {
@@ -51,7 +54,8 @@ struct ContentView: View {
                         model: model,
                         onBack: coordinator.closeEditor,
                         onShowSource: { coordinator.closeEditor(project: model.project) },
-                        onSettingsChanged: coordinator.persistEditorSettings
+                        onSettingsChanged: coordinator.persistEditorSettings,
+                        cinemaDNARequest: $coordinator.cinemaDNARequested
                     )
                     .transition(.opacity)
                 }
@@ -60,7 +64,8 @@ struct ContentView: View {
                     ImageEditorView(
                         model: model,
                         onBack: coordinator.closeImageEditor,
-                        onSettingsChanged: coordinator.persistImageProject
+                        onSettingsChanged: coordinator.persistImageProject,
+                        cinemaDNARequest: $coordinator.cinemaDNARequested
                     )
                     .transition(.opacity)
                 }

@@ -10,6 +10,7 @@ struct EditorView: View {
     let onBack: (VideoProject) -> Void
     let onShowSource: () -> Void
     let onSettingsChanged: (VideoProject, Bool) -> Void
+    var cinemaDNARequest: Binding<Bool> = .constant(false)
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -739,6 +740,20 @@ struct EditorView: View {
             canPresent: scenePhase == .active && shortcutsEnabled && !model.isPreparingTimeline && !model.isImporting,
             settingsMenuTitle: String(localized: "Settings"),
             onOpenSettings: { settingsSheet = true })
+        .onChange(of: cinemaDNARequest.wrappedValue && shortcutsEnabled && !model.isImporting,
+                  initial: true) { _, requested in
+            guard requested else { return }
+            cinemaDNARequest.wrappedValue = false
+            guard model.canGrade else {
+                model.showStatus(String(localized: "Select an unlocked clip, then open Color → Cinema DNA."))
+                return
+            }
+            model.playback.pause()
+            model.selectMask(nil)
+            select(.color)
+            model.selectedPanel = .cinemaDNA
+            gradeScrollPosition.scrollTo(edge: .top)
+        }
         .onChange(of: colorMode) { _, active in if !active { colorControlsExpanded = false } }
         .onChange(of: phoneColorLayout) { _, _ in colorControlsExpanded = false }
         .onChange(of: model.selectedPanel) { _, _ in colorControlsExpanded = false }

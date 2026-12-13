@@ -33,6 +33,19 @@ final class TimelineTrimGestureTests: XCTestCase {
         override func location(in view: UIView?) -> CGPoint { point }
     }
 
+    private final class Pinch: UIPinchGestureRecognizer {
+        var phase: UIGestureRecognizer.State = .possible
+        var magnification: CGFloat = 1
+        override var state: UIGestureRecognizer.State {
+            get { phase }
+            set { phase = newValue }
+        }
+        override var scale: CGFloat {
+            get { magnification }
+            set { magnification = newValue }
+        }
+    }
+
     private func fixture(time: Double = 0, onVideoLayer: Bool = false) throws -> (TimelineCanvas, EditorViewModel, UUID) {
         var project = VideoProject(sourceURL: URL(fileURLWithPath: "/tmp/handle-recovery.mov"),
             displayName: "Handle recovery", metadata: makeVideoMetadata(durationSeconds: 12))
@@ -73,6 +86,40 @@ final class TimelineTrimGestureTests: XCTestCase {
         pan.travel = CGPoint(x: translation, y: 0)
         pan.point = CGPoint(x: origin.x + translation, y: origin.y)
         canvas.perform(NSSelectorFromString("edited:"), with: pan)
+    }
+
+    func testPinchChangesZoomAroundPlayheadWithoutSeekingOrEditing() throws {
+        let (canvas, model, _) = try fixture(time: 2)
+        let before = model.project.timeline
+        canvas.isSnappingEnabled = true
+        let scroll = try XCTUnwrap(canvas.subviews.compactMap { $0 as? UIScrollView }.first)
+        let beforeOffset = scroll.contentOffset.x
+        let beforeWidth = scroll.contentSize.width - canvas.bounds.width
+        var reportedZoom: [Double] = []
+        canvas.onZoomChange = { reportedZoom.append($0) }
+        canvas.onBeginSeek = { XCTFail("Pinching should not start a seek") }
+        canvas.onSeek = { _ in XCTFail("Pinching should not move the playhead") }
+        canvas.onEndSeek = { _ in XCTFail("Pinching should not finish a seek") }
+
+        let pinch = Pinch()
+        let action = NSSelectorFromString("gradeLabTimelinePinched:")
+        pinch.phase = .began
+        pinch.scale = 1.25
+        canvas.perform(action, with: pinch)
+        canvas.applyExternalZoom(24)
+        pinch.phase = .changed
+        pinch.scale = 1.6
+        canvas.perform(action, with: pinch)
+        XCTAssertEqual(scroll.contentOffset.x, 2 * beforeOffset, accuracy: 0.001)
+        XCTAssertEqual(scroll.contentSize.width - canvas.bounds.width, 2 * beforeWidth, accuracy: 0.001)
+        XCTAssertTrue(reportedZoom.isEmpty)
+
+        pinch.phase = .ended
+        canvas.perform(action, with: pinch)
+        XCTAssertEqual(reportedZoom, [96])
+        XCTAssertTrue(scroll.panGestureRecognizer.isEnabled)
+        XCTAssertEqual(model.project.timeline, before)
+        XCTAssertTrue(model.history.undoEntries.isEmpty)
     }
 
     private func titleGroup(width: CGFloat) throws -> (TimelineCanvas, EditorViewModel, [UUID], UUID) {

@@ -13,6 +13,13 @@ import Foundation
 enum GradePanel: String, CaseIterable, Identifiable, Sendable {
     case light = "Light"
     case color = "Color"
+    case balance = "Balance"
+    case skin = "Skin"
+    case palette = "Palette"
+    case layers = "Layers"
+    case scene = "Scene"
+    case filmLab = "Film Lab"
+    case cinemaDNA = "Cinema DNA"
     case curves = "Curves"
     case hsl = "HSL"
     case warper = "Warper"
@@ -33,6 +40,13 @@ enum GradePanel: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .light: String(localized: "Light")
         case .color: String(localized: "Color")
+        case .balance: String(localized: "Balance")
+        case .layers: String(localized: "Layers")
+        case .scene: String(localized: "Scene")
+        case .filmLab: String(localized: "Film Lab")
+        case .skin: String(localized: "Skin")
+        case .palette: String(localized: "Palette")
+        case .cinemaDNA: String(localized: "Cinema DNA")
         case .curves: String(localized: "Curves")
         case .hsl: String(localized: "HSL")
         case .warper: String(localized: "Warper")
@@ -58,12 +72,19 @@ enum GradePanel: String, CaseIterable, Identifiable, Sendable {
     /// global until they can be composited correctly, and the strip simply does
     /// not offer them in a mask context rather than offering controls that do
     /// nothing.
-    static let localCapable: [GradePanel] = [.light, .color, .curves, .hsl, .wheels, .masks]
+    static let localCapable: [GradePanel] = [.light, .color, .balance, .curves, .hsl, .wheels, .masks]
 
     var symbol: String {
         switch self {
         case .light: "sun.max"
         case .color: "thermometer.medium"
+        case .balance: "circle.hexagongrid.fill"
+        case .layers: "square.3.layers.3d"
+        case .scene: "rectangle.stack.badge.play"
+        case .filmLab: "film"
+        case .skin: "person.crop.circle"
+        case .palette: "paintpalette"
+        case .cinemaDNA: "film.stack"
         case .curves: "point.topleft.down.to.point.bottomright.curvepath"
         case .hsl: "slider.horizontal.3"
         case .warper: "circle.hexagongrid"
@@ -82,7 +103,14 @@ enum GradePanel: String, CaseIterable, Identifiable, Sendable {
     var help: String {
         switch self {
         case .light: String(localized: "Start with Exposure, then shape contrast and bright or dark areas. Double-tap the slider to reset.")
+        case .balance: String(localized: "Choose shadows, midtones or highlights. Drag toward either color to correct a cast. Double-tap a slider to reset it.")
         case .color: String(localized: "Temperature balances warm and cool. Tint balances green and magenta. Vibrance gently boosts quieter colors.")
+        case .layers: String(localized: "Build up to six adjustment layers on top of your base grade. Layers run in list order. Link one across clips to adjust them together, or unlink a clip for an independent edit.")
+        case .scene: String(localized: "Use the selected clip as the reference for the other shots in the scene. Review the exposure and color corrections before applying them as editable layers.")
+        case .filmLab: String(localized: "Pick a film stock, blend its color with the underlying grade, then tune grain, fade, bloom and halation. Your original adjustments stay intact.")
+        case .skin: String(localized: "Raise Protection to restore skin color while keeping the graded brightness. Match the hue to the original skin tone and narrow the range to leave nearby colors alone. Similar colors in objects can also be protected.")
+        case .palette: String(localized: "Select a color sampled from the original picture. Change its hue, saturation or brightness and use Range to blend nearby colors. The same palette applies across the shot. Double-tap a slider to restore its starting value.")
+        case .cinemaDNA: String(localized: "Choose a reference still to sample its palette. Color Match controls the overall cast and saturation. Contrast shapes brightness. Atmosphere tints shadows and highlights separately. Protect Skin softens the effect on skin-like colors.")
         case .curves: String(localized: """
             The sharpest tool here, and worth the trouble.
 
