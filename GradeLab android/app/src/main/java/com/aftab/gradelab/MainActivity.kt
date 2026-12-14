@@ -167,6 +167,9 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
                     importing = state.importing,
                     thumbnail = model::projectThumbnail,
                     onImport = chooseMedia,
+                    onExplorePro = if (pro.hasPro || pro.checkingAccess) null else {
+                        { pro.requirePro(context.getString(R.string.pro_home_detail)) }
+                    },
                     onOpen = model::openProject,
                     onDelete = model::deleteProject,
                     onCamera = { cameraOpen = true }.takeIf { hasCamera },

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -106,7 +107,10 @@ internal fun WorkspaceModeBar(mode: WorkspaceMode, select: (WorkspaceMode) -> Un
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        WorkspaceGlyph(item.icon, tint, Modifier.size(18.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            WorkspaceGlyph(item.icon, tint, Modifier.size(18.dp))
+                            if (isProChoice(item)) ProBadge(Modifier.padding(start = 4.dp))
+                        }
                         Text(stringResource(item.title), color = tint, style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
                     }
@@ -496,6 +500,23 @@ internal fun EditorSettingsDialog(
                     pro.requestedFeature = "Make every frame your own with GradeLab Pro."
                 }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (pro.hasPro) "GradeLab Pro · Manage membership" else "Explore GradeLab Pro")
+                }
+                if (pro.canTestFreeVersion) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                            value = pro.testingFreeVersion, enabled = !pro.purchasing,
+                            role = Role.Switch, onValueChange = pro::previewFreeVersion,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Test free version")
+                            Text("Preview free limits without changing your purchase.", color = TextSecondary,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = pro.testingFreeVersion, onCheckedChange = null, enabled = !pro.purchasing)
+                    }
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

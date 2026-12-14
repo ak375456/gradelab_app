@@ -59,9 +59,11 @@ class CubeExportDialogTest {
                     }
                 }
             }
+            compose.onNodeWithText("Premium look").assertExists()
             compose.onNodeWithText("33³").assertIsSelected()
             compose.onNodeWithText("17³").performClick().assertIsSelected()
             compose.onNodeWithText(context.getString(R.string.cube_look)).performScrollTo().performClick()
+            compose.onNodeWithText("Premium look").assertDoesNotExist()
             compose.onNodeWithText(context.getString(R.string.cube_save)).performClick()
             compose.waitUntil(15_000) { closed.get() }
             assertEquals(17, LookAtlas.decode(output.inputStream().use(CubeLook::compile)).edge)

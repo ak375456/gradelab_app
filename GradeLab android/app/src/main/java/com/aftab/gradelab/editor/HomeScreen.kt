@@ -92,6 +92,7 @@ internal fun HomeScreen(
     onOpenTake: (CameraTake) -> Unit,
     onDeleteTake: (CameraTake) -> Unit,
     onSettings: () -> Unit,
+    onExplorePro: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -174,6 +175,9 @@ internal fun HomeScreen(
                             stringResource(R.string.intensity_percent, lift), true, { lift = it.roundToInt() },
                             ::saveAppearance, resetValue = 0f)
                     }
+                }
+                if (onExplorePro != null) item {
+                    HomeProBanner(enabled = !importing, onClick = onExplorePro)
                 }
                 item { ImportHero(panel, raised, busy, importing, onImport, onCamera) }
                 if (cameraTakes.isNotEmpty()) item {

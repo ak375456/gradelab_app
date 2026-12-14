@@ -60,13 +60,15 @@ internal fun CubeExportDialog(session: CubeExportSession, looks: LookLibrary, vi
     val billing = ProBilling.get(context)
     val snapshot = session.snapshot
     val grade = snapshot.cubeGrade(session.includeLook)
-    val requirement = if (billing.hasPro) null else proGradeRequirement(grade)
+    val features = if (billing.hasPro) emptySet() else proGradeFeatures(grade)
+    val requirement = features.paywallMessage()
     val enabled = session.busy == 0 && session.pending == null
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         session.picking = false
         val file = session.pending
         session.pending = null
-        if (uri != null && file != null && (requirement == null || billing.requirePro(requirement))) {
+        val currentRequirement = proGradeRequirement(grade)
+        if (uri != null && file != null && (currentRequirement == null || billing.requirePro(currentRequirement))) {
             session.perform(R.string.cube_saving) {
                 withContext(Dispatchers.IO) {
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(file) }
@@ -113,6 +115,9 @@ internal fun CubeExportDialog(session: CubeExportSession, looks: LookLibrary, vi
                     }
                 }
                 Text(stringResource(R.string.cube_details), style = MaterialTheme.typography.bodySmall)
+                if (requirement != null) {
+                    ProExportCard(features, enabled) { billing.requirePro(requirement) }
+                }
                 if (session.error != 0) Text(stringResource(session.error), color = MaterialTheme.colorScheme.error)
             }
         },
@@ -126,7 +131,7 @@ internal fun CubeExportDialog(session: CubeExportSession, looks: LookLibrary, vi
             }) {
                 Text(stringResource(when {
                     session.busy != 0 -> session.busy
-                    requirement != null -> R.string.cube_pro
+                    requirement != null -> R.string.pro_unlock_export
                     else -> R.string.cube_save
                 }))
             }

@@ -142,6 +142,7 @@ internal sealed interface ExportState {
         val photoSizes: List<ExportDimensions> = listOf(original),
         val hasAlpha: Boolean = false,
         val canWriteHeic: Boolean = false,
+        val usage: ProEditUsage = ProEditUsage(),
         val id: String = UUID.randomUUID().toString(),
     ) : ExportState
 
@@ -4449,7 +4450,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             val isolated = timeline.isolateVisualClip(selection)
             val color = isolated.videoColor(state.assets, canvasClock = state.canvas.needsBackgroundClock(isolated))
             state = state.copy(export = exportConfiguration(MediaKind.Video, ExportDimensions(canvas.width, canvas.height),
-                color, canvas, clip.durationMs, clip.hasSourceAudio(asset), asset))
+                color, canvas, clip.durationMs, clip.hasSourceAudio(asset), asset, edit = EditorEdit(timeline = isolated)))
             return
         }
         val project = activeProject ?: return
@@ -4501,6 +4502,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     private fun exportConfiguration(
         kind: MediaKind, size: ExportDimensions, color: TimelineVideoColor?, canvas: VideoAsset? = null,
         duration: Long = 0L, audio: Boolean = false, source: VideoAsset? = canvas,
+        edit: EditorEdit = history.current,
     ): ExportState.Configuring {
         val transfer = color?.native ?: VideoColor.Sdr
         val nativeAvailable = transfer.isHdr && supportsHdrEncoding(transfer)
@@ -4520,6 +4522,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 (sizes + size.limitedTo(minOf(1920, sizes.first().longEdge))).distinct()
             } else listOf(size),
             canWriteHeic = kind == MediaKind.Photo && heicAvailable,
+            usage = edit.proUsage(),
         )
     }
 

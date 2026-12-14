@@ -86,6 +86,7 @@ internal fun <T : Enum<T>> GradeChoiceStrip(
                     val measured = measurer.measure(title, style, maxLines = 1, softWrap = false)
                     val width = with(LocalDensity.current) { (measured.size.width + 2).toDp() }
                     Text(title, Modifier.width(width), color = tint, style = style, maxLines = 1)
+                    if (isProChoice(option)) ProBadge()
                     if (icon == null && animated(option)) Box(Modifier.size(5.dp).background(Accent, CircleShape))
                 }
             }

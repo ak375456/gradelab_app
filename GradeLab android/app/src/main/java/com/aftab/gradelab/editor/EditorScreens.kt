@@ -1215,7 +1215,7 @@ private fun GradePanel(
 
 @Composable
 internal fun <T> Selector(options: List<T>, selected: T, label: (T) -> Int, enabled: Boolean, choose: (T) -> Unit) {
-    TextSelector(options, selected, { stringResource(label(it)) }, enabled, choose)
+    TextSelector(options, selected, { stringResource(label(it)) }, enabled, choose = choose)
 }
 
 @Composable
@@ -1224,6 +1224,7 @@ internal fun <T> TextSelector(
     selected: T,
     label: @Composable (T) -> String,
     enabled: Boolean,
+    premium: (T) -> Boolean = { isProChoice(it) },
     choose: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1231,13 +1232,19 @@ internal fun <T> TextSelector(
         TextButton(onClick = { expanded = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 4.dp)) {
             Text(label(selected), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (premium(selected)) ProBadge(Modifier.padding(start = 5.dp))
             Spacer(Modifier.width(4.dp))
             Icon(Icons.Default.ArrowDropDown, contentDescription = null, Modifier.size(20.dp))
         }
         GradeLabMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             for (option in options) {
                 GradeLabMenuItem(
-                    text = { Text(label(option), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label(option), Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (premium(option)) ProBadge(Modifier.padding(start = 6.dp))
+                        }
+                    },
                     onClick = {
                         expanded = false
                         choose(option)

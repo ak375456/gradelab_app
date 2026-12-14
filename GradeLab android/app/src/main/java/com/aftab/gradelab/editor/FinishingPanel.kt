@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.TextSecondary
@@ -32,8 +33,8 @@ internal fun FinishingPanel(model: EditorModel, tool: GradeTool, enabled: Boolea
     val controls = allControls - (temporal + FinishControl.TemporalFrames + FinishControl.TemporalCompensation).toSet()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (tool == GradeTool.Noise) ProPreviewNote("noise reduction")
-        if (controls.any { it in listOf(FinishControl.Bloom, FinishControl.Glow, FinishControl.Halation, FinishControl.Grain) }) {
-            ProPreviewNote("bloom, glow, halation and grain")
+        if (tool == GradeTool.Effects) {
+            FilmTextureNotice(grade.filmPrint, enabled, model::setFilmPrint, model::commitGrade)
         }
         if (tool == GradeTool.Noise) {
             LaunchedEffect(model.state.selectedClip, model.state.source) { model.clearNoiseMeasurement() }
@@ -87,9 +88,17 @@ internal fun FinishingPanel(model: EditorModel, tool: GradeTool, enabled: Boolea
 @UnstableApi
 @Composable
 private fun FinishSlider(control: FinishControl, model: EditorModel, enabled: Boolean) {
+    val grade = model.state.grade
+    val film = grade.filmPrint
+    val filmAmount = film?.contribution(control) ?: 0f
+    val filmDetail = if (film != null && filmAmount > 0f) {
+        val amount = if (filmAmount < 1f) "<1" else filmAmount.roundToInt().toString()
+        "Film Lab · ${film.stock.title} adds $amount"
+    } else null
     AnimatedGradeSlider(
-        model, control, control.value(model.state.grade), control.range, GradeValueFormat.Signed,
+        model, control, control.value(grade), control.range, GradeValueFormat.Signed,
         enabled, { model.adjust(control, it) }, neutral = control.default,
+        premium = control in proEffects || control.tool == GradeTool.Noise, detail = filmDetail,
     )
 }
 

@@ -55,6 +55,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
+import com.aftab.gradelab.purchases.ProBilling
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
 import com.aftab.gradelab.ui.theme.Panel
@@ -208,13 +209,13 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
     ExportCard(R.string.export_output_section) {
         if (size != null) Text("${dimensionsLabel(size)} · ${frameRateLabel(fps)} · ${codec.title}",
             style = MaterialTheme.typography.bodyMedium)
-        ExportSwitch(R.string.export_follow_canvas, followsCanvas) { followsCanvas = it }
+        ExportSwitch(R.string.export_follow_canvas, followsCanvas, premium = config.original.longEdge > 1920) { followsCanvas = it }
         if (softwareProRes) ExportValue(R.string.export_format, selectedType.title)
         else ExportRow(R.string.export_format) {
             TextSelector(listOf(ExportFileType.Mov, ExportFileType.Mp4), selectedType, { it.title }, true) { type = it }
         }
         ExportRow(R.string.export_codec) {
-            TextSelector(codecs, codec, { proMarkedLabel(it.title, it.isProRes) }, true) {
+            TextSelector(codecs, codec, { it.title }, true) {
                 codec = it
                 if (!it.supportsHdr || (!config.canKeepHdr && !it.isProRes)) color = VideoColor.Sdr
             }
@@ -231,10 +232,8 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
         }
         if (!followsCanvas) {
             ExportRow(R.string.export_resolution) {
-                TextSelector(VideoResolution.entries, resolution, {
-                    proMarkedLabel(stringResource(it.label),
-                        (it.dimensions(config.original, custom.toIntOrNull())?.longEdge ?: 0) > 1920)
-                }, true) { resolution = it }
+                TextSelector(VideoResolution.entries, resolution, { stringResource(it.label) }, true,
+                    premium = { (it.dimensions(config.original, custom.toIntOrNull())?.longEdge ?: 0) > 1920 }) { resolution = it }
             }
             if (resolution == VideoResolution.Custom) {
                 ExportNumber(R.string.export_long_edge, custom, size == null) { custom = it }
@@ -242,8 +241,7 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
             ExportNote(R.string.export_size_hint)
             ExportRow(R.string.export_frame_rate) {
                 TextSelector(ExportFrameRate.entries, rate,
-                    { item -> proMarkedLabel(item.fps?.let { frameRateLabel(it) }
-                        ?: stringResource(R.string.export_canvas_rate), item != ExportFrameRate.Canvas) },
+                    { item -> item.fps?.let { frameRateLabel(it) } ?: stringResource(R.string.export_canvas_rate) },
                     true) { rate = it }
             }
             if (rate != ExportFrameRate.Canvas) ExportNote(R.string.export_fps_hint)
@@ -253,7 +251,7 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
         }
         TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.export_advanced)) }
         if (advanced) {
-            if (!softwareProRes) ExportSwitch(R.string.export_manual_bitrate, manually) { manually = it }
+            if (!softwareProRes) ExportSwitch(R.string.export_manual_bitrate, manually, premium = true) { manually = it }
             if (manually && !softwareProRes) {
                 ExportNumber(R.string.export_bitrate_number, bitrate, manual == null) { bitrate = it }
                 val value = bitrate.toIntOrNull()?.coerceIn(ManualBitrateMbps) ?: 30
@@ -284,7 +282,7 @@ private fun VideoExportForm(config: ExportState.Configuring, export: (ExportSett
             }
         }
     }
-    PrimaryExportButton(R.string.export_video_title, settings != null && capability == 0) { settings?.let(export) }
+    ExportAction(config, settings, capability == 0, export)
 }
 
 private enum class PhotoBackground(val label: Int) {
@@ -316,7 +314,7 @@ private fun PhotoExportForm(config: ExportState.Configuring, export: (ExportSett
             }, true) { sizeIndex = sizes.indexOf(it) }
         }
         ExportRow(R.string.export_format) {
-            TextSelector(available, type, { proMarkedLabel(it.title, it != ExportFileType.Jpeg) }, true) { type = it }
+            TextSelector(available, type, { it.title }, true) { type = it }
         }
         ExportNote(when (type) {
             ExportFileType.Jpeg -> R.string.export_photo_jpeg_detail
@@ -346,8 +344,31 @@ private fun PhotoExportForm(config: ExportState.Configuring, export: (ExportSett
             }
         }
     }
-    PrimaryExportButton(R.string.export_photo_title, valid) {
-        if (size != null) export(ExportSettings.Photo(size, quality, type, backgroundColor ?: -1))
+    val settings = size?.let { ExportSettings.Photo(it, quality, type, backgroundColor ?: -1) }
+    ExportAction(config, settings, valid, export)
+}
+
+@Composable
+private fun ExportAction(
+    config: ExportState.Configuring,
+    settings: ExportSettings?,
+    valid: Boolean,
+    export: (ExportSettings) -> Unit,
+) {
+    val billing = ProBilling.get(LocalContext.current)
+    val features = if (settings == null || billing.hasPro) emptySet() else proExportFeatures(settings, config)
+    val enabled = valid && settings != null
+    val requirement = features.paywallMessage()
+    if (requirement != null) {
+        ProExportCard(features, enabled, config.usage) { billing.requirePro(requirement) }
+    }
+    val label = when {
+        enabled && requirement != null -> R.string.pro_unlock_export
+        config.kind == MediaKind.Photo -> R.string.export_photo_title
+        else -> R.string.export_video_title
+    }
+    PrimaryExportButton(label, enabled) {
+        if (requirement == null || billing.requirePro(requirement)) settings?.let(export)
     }
 }
 
@@ -440,8 +461,11 @@ private fun ExportRow(label: Int, control: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ExportSwitch(label: Int, value: Boolean, change: (Boolean) -> Unit) = ExportRow(label) {
-    Switch(value, change)
+private fun ExportSwitch(label: Int, value: Boolean, premium: Boolean = false, change: (Boolean) -> Unit) = ExportRow(label) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (premium) ProBadge()
+        Switch(value, change)
+    }
 }
 
 @Composable

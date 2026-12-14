@@ -1,38 +1,114 @@
 package com.aftab.gradelab.editor
 
-/** Previews stay available. Premium settings are checked again at the file-writing boundary. */
-internal fun proExportRequirement(settings: ExportSettings, configuration: ExportState.Configuring, edit: EditorEdit): String? {
-    if (settings is ExportSettings.Photo && settings.type != ExportFileType.Jpeg) {
-        return "Export stills as HEIC or lossless PNG with GradeLab Pro. Full-resolution JPEG stays free."
-    }
-    if (settings is ExportSettings.Video) {
-        if (settings.size.longEdge > 1920) return "Export in 4K and original resolution with GradeLab Pro."
-        if (settings.codec.isProRes) return "Unlock professional ProRes export with GradeLab Pro."
-        if (settings.customFrameRate || settings.manualBitrate != null || kotlin.math.abs(settings.fps - configuration.canvasFps) > .01) {
-            return "Choose your own export frame rate and bitrate with GradeLab Pro."
+internal enum class ProExportFeature(val title: String, val freeAlternative: String) {
+    Resolution("Resolution above 1080p", "Choose 1080p or 720p. Turn off “Use canvas size and frame rate” if needed."),
+    ProRes("ProRes", "Choose HEVC or H.264."),
+    FrameRate("Custom frame rate", "Choose “Canvas frame rate”."),
+    Bitrate("Manual bitrate", "In Advanced, turn off “Set bitrate manually”."),
+    Png("PNG export", "Choose JPEG. Full resolution stays free."),
+    Heic("HEIC export", "Choose JPEG. Full resolution stays free."),
+    Camera("Scene Camera", "Hide the camera layer."),
+    Reframe("Reframe", "Remove Reframe from the clip."),
+    Stabilization("Stabilization", "Turn off stabilization for the clip."),
+    Font("Premium or imported font", "Choose a free font for your title."),
+    CinemaDNA("Cinema DNA", "Remove the reference look."),
+    CustomLut("Custom LUT", "Remove the imported LUT or set Strength to zero."),
+    PremiumLook("Premium look", "Choose a free look or set Strength to zero."),
+    ColorCurves("Color curves", "Reset the color curves. Master and RGB curves are free."),
+    Warper("Color Warper", "Reset the warper or set Strength to zero."),
+    Noise("Noise reduction", "Reset Luma and Chroma in noise reduction."),
+    Bloom("Bloom", "Set Bloom to zero in Effects."),
+    Glow("Glow", "Set Glow to zero in Effects."),
+    Halation("Halation", "Set Halation to zero in Effects."),
+    Grain("Grain", "Set Grain to zero in Effects."),
+}
+
+internal val proEffects = mapOf(
+    FinishControl.Bloom to ProExportFeature.Bloom,
+    FinishControl.Glow to ProExportFeature.Glow,
+    FinishControl.Halation to ProExportFeature.Halation,
+    FinishControl.Grain to ProExportFeature.Grain,
+)
+
+internal val CurveChannel.requiresPro get() = ordinal >= CurveChannel.HueVsHue.ordinal
+
+internal fun FilmPrint.textureFeatures(): Set<ProExportFeature> = buildSet {
+    for ((control, feature) in proEffects) if (contribution(control) > 0f) add(feature)
+}
+
+/** Keep the two independent sources separate so free export guidance points to the right controls. */
+internal data class ProEditUsage(
+    val direct: Set<ProExportFeature> = emptySet(),
+    val film: Map<FilmStock, Set<ProExportFeature>> = emptyMap(),
+) {
+    val features = direct + film.values.flatten()
+}
+
+/** The dialog combines live output choices with the edit captured when it opened. */
+internal fun proExportFeatures(
+    settings: ExportSettings,
+    configuration: ExportState.Configuring,
+    editFeatures: Set<ProExportFeature> = configuration.usage.features,
+): Set<ProExportFeature> = buildSet {
+    when (settings) {
+        is ExportSettings.Photo -> when (settings.type) {
+            ExportFileType.Png -> add(ProExportFeature.Png)
+            ExportFileType.Heic -> add(ProExportFeature.Heic)
+            else -> Unit
+        }
+        is ExportSettings.Video -> {
+            if (settings.size.longEdge > 1920) add(ProExportFeature.Resolution)
+            if (settings.codec.isProRes) add(ProExportFeature.ProRes)
+            if (settings.customFrameRate || kotlin.math.abs(settings.fps - configuration.canvasFps) > .01) {
+                add(ProExportFeature.FrameRate)
+            }
+            if (settings.manualBitrate != null) add(ProExportFeature.Bitrate)
         }
     }
-    val timeline = edit.timeline
-    if (timeline == null) return proGradeRequirement(edit.photoGrade)
-    for (row in timeline.trackRows().filter { !it.settings.hidden }) {
-        if (row.kind == TimelineMedia.Audio) continue
-        if (row.kind == TimelineMedia.Camera && row.items.isNotEmpty()) return "Export Camera layers and Reframe with GradeLab Pro."
+    addAll(editFeatures)
+}
+
+/** Recheck the actual edit at the file-writing boundary, independently of the dialog snapshot. */
+internal fun proExportRequirement(settings: ExportSettings, configuration: ExportState.Configuring, edit: EditorEdit): String? =
+    proExportFeatures(settings, configuration, edit.proUsage().features).paywallMessage()
+
+internal fun EditorEdit.proUsage(): ProEditUsage {
+    val direct = linkedSetOf<ProExportFeature>()
+    val stocks = mutableMapOf<FilmStock, MutableSet<ProExportFeature>>()
+    fun collectFilm(grade: GradeSettings) {
+        val film = grade.filmPrint ?: return
+        val features = film.textureFeatures()
+        if (features.isNotEmpty()) stocks.getOrPut(film.stock) { linkedSetOf() }.addAll(features)
+    }
+    if (timeline == null) {
+        direct.addDirectFeatures(photoGrade)
+        collectFilm(photoGrade)
+        return ProEditUsage(direct, stocks)
+    }
+    for (row in timeline.trackRows()) {
+        if (row.settings.hidden || row.kind == TimelineMedia.Audio) continue
+        if (row.kind == TimelineMedia.Camera && row.items.isNotEmpty()) direct.add(ProExportFeature.Camera)
         for (item in row.items) {
             val clip = item.clip
+            if (clip.audioOnly) continue
             if (clip.stabilization?.let { it.enabled && it.strength > 0 && it.covers(clip) && it.samples.size > 1 } == true) {
-                return "Unlock stabilized exports with GradeLab Pro."
+                direct.add(ProExportFeature.Stabilization)
             }
-            if (clip.reframe != null) return "Export Camera layers and Reframe with GradeLab Pro."
-            if (proFontRequiresAccess(clip.textLayer?.font)) return "Export titles with premium or imported fonts using GradeLab Pro."
-            proGradeRequirement(clip.grade)?.let { return it }
-            val times = listOf(clip.startMs, clip.endMs) + clip.animation.tracks.values.flatten()
-                .map { it.sourceMs }.filter { it in clip.startMs..clip.endMs }
-            for (time in times.distinct()) {
-                proGradeRequirement(clip.animation.evaluate(clip.grade, time))?.let { return it }
+            if (clip.reframe != null) direct.add(ProExportFeature.Reframe)
+            if (proFontRequiresAccess(clip.textLayer?.font)) direct.add(ProExportFeature.Font)
+            collectFilm(clip.grade)
+            // Animated values replace their base controls, including when every visible value is zero.
+            if (clip.animation.tracks.isEmpty()) {
+                direct.addDirectFeatures(clip.grade)
+            } else {
+                val visible = clip.startMs until clip.endMs
+                val times = listOf(visible.first, visible.last) + clip.animation.tracks.values.flatten()
+                    .map { it.sourceMs }.filter { it in visible }
+                for (time in times.distinct()) direct.addDirectFeatures(clip.animation.evaluate(clip.grade, time))
             }
         }
     }
-    return null
+    return ProEditUsage(direct, stocks)
 }
 
 private val freeLooks = setOf("Warm_Cinema.cube", "Teal_Orange.cube", "Soft_Film.cube", "Cinematic.cube",
@@ -49,48 +125,48 @@ internal fun proLookRequiresAccess(look: LookSelection): Boolean = when (look) {
     else -> false
 }
 
-@androidx.compose.runtime.Composable
-internal fun proMarkedLabel(label: String, premium: Boolean): String {
-    val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
-    return label + if (premium && !pro.hasPro) " · Pro" else ""
-}
-
-@androidx.compose.runtime.Composable
-internal fun ProPreviewNote(feature: String) {
-    val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
-    if (!pro.hasPro) androidx.compose.material3.Text(
-        "Preview $feature freely · Pro to export",
-        color = com.aftab.gradelab.ui.theme.TextSecondary,
-        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-    )
+internal fun isProChoice(option: Any?): Boolean = when (option) {
+    is CurveChannel -> option.requiresPro
+    is GradeTool -> option == GradeTool.Noise || option == GradeTool.Warper || option == GradeTool.CinemaDNA
+    is ScopeMode -> option != ScopeMode.Histogram
+    is VideoCodec -> option.isProRes
+    is ExportFrameRate -> option != ExportFrameRate.Canvas
+    is ExportFileType -> option == ExportFileType.Png || option == ExportFileType.Heic
+    is WorkspaceMode -> option == WorkspaceMode.Reframe || option == WorkspaceMode.SceneCamera || option == WorkspaceMode.Stabilize
+    else -> false
 }
 
 internal const val CinemaDNAProMessage =
     "Upgrade to GradeLab Pro to export with Cinema DNA, or remove the look to export without it."
 
-internal fun proGradeRequirement(grade: GradeSettings): String? {
-    if (grade.cinemaDNA != null) return CinemaDNAProMessage
-    if (grade.filmPrint != null) return proGradeRequirement(grade.resolvingFilm())
-    if (grade.intensity > 0) {
-        when (val look = grade.look) {
-            is ImportedLook -> return "Export with your own LUTs using GradeLab Pro."
-            is BundledLook -> if (look.filename !in freeLooks && look.filename !in technicalLooks) {
-                return "Give every frame character with premium cinematic looks."
-            }
-            else -> Unit
-        }
+internal fun Set<ProExportFeature>.paywallMessage(): String? = when {
+    isEmpty() -> null
+    singleOrNull() == ProExportFeature.CinemaDNA -> CinemaDNAProMessage
+    else -> joinToString(separator = "\n", prefix = "Unlock GradeLab Pro for this export.\n") { "• ${it.title}" }
+}
+
+internal fun proGradeRequirement(grade: GradeSettings): String? = proGradeFeatures(grade).paywallMessage()
+
+internal fun proGradeFeatures(grade: GradeSettings): Set<ProExportFeature> = EditorEdit(photoGrade = grade).proUsage().features
+
+private fun MutableSet<ProExportFeature>.addDirectFeatures(grade: GradeSettings) {
+    if (grade.cinemaDNA != null) add(ProExportFeature.CinemaDNA)
+    if (grade.intensity > 0 && proLookRequiresAccess(grade.look)) {
+        add(if (grade.look is ImportedLook) ProExportFeature.CustomLut else ProExportFeature.PremiumLook)
     }
-    val curves = listOf(grade.advanced) + grade.masks.filter { it.visible }.map { it.advanced }
-    if (curves.any { advanced -> advanced.curves.any { (channel, curve) -> channel.ordinal >= CurveChannel.HueVsHue.ordinal && !curve.isIdentity } }) {
-        return "Fine-tune individual colors with Pro color curves."
+    fun AdvancedGrade.hasColorCurves() = curves.any { (channel, curve) ->
+        channel.requiresPro && !curve.isIdentity
     }
-    if (grade.warps.any { it.weight > 0 && it.source != it.target } && FinishControl.WarperStrength.value(grade) > 0) return "Shape every color with the Pro color warper."
-    if (listOf(FinishControl.NoiseLuma, FinishControl.NoiseChroma, FinishControl.TemporalLuma, FinishControl.TemporalChroma)
-            .any { it.value(grade) > 0 }) return "Clean up low-light footage with Pro noise reduction."
-    if (listOf(FinishControl.Bloom, FinishControl.Glow, FinishControl.Halation, FinishControl.Grain).any { it.value(grade) > 0 }) {
-        return "Finish your look with Pro bloom, glow, halation and grain."
+    if (grade.advanced.hasColorCurves() || grade.masks.any { it.visible && it.advanced.hasColorCurves() }) {
+        add(ProExportFeature.ColorCurves)
     }
-    return null
+    if (grade.warps.any { it.weight > 0 && it.source != it.target } && FinishControl.WarperStrength.value(grade) > 0) {
+        add(ProExportFeature.Warper)
+    }
+    if (grade.usesSpatialNoise() || grade.usesTemporalNoise()) {
+        add(ProExportFeature.Noise)
+    }
+    for ((control, feature) in proEffects) if (control.value(grade) > 0f) add(feature)
 }
 
 // The same bundled display/script families as iOS. System and workhorse fonts stay free.

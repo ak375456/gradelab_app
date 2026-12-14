@@ -46,8 +46,8 @@ internal fun GradePresetPanel(model: EditorModel, enabled: Boolean) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         if (presets.isEmpty()) Text(stringResource(R.string.grade_preset_empty), color = TextSecondary)
         TextButton(enabled = enabled, onClick = { if (model.canSaveGradePreset()) creating = true }) {
-            val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
-            Text(stringResource(R.string.grade_preset_save) + if (pro.hasPro) "" else " · Pro")
+            Text(stringResource(R.string.grade_preset_save))
+            ProBadge(Modifier.padding(start = 6.dp))
         }
         for (preset in presets) {
             androidx.compose.runtime.key(preset.id) {

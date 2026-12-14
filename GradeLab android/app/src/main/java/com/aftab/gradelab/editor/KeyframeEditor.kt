@@ -66,11 +66,13 @@ internal fun AnimatedGradeSlider(
     spectrum: List<Color>? = null,
     neutral: Float = 0f,
     showReadout: Boolean = true,
+    premium: Boolean = false,
+    detail: String? = null,
 ) {
     KeyframeControl(model, property, enabled) { editable, diamond ->
         GradeSlider(
             stringResource(property.label), value, range, format, editable, onValue, model::commitGrade,
-            spectrum, neutral, showReadout, accessory = diamond,
+            spectrum, neutral, showReadout, premium, detail, accessory = diamond,
         )
     }
 }

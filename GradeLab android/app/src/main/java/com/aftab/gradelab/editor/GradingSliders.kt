@@ -41,7 +41,7 @@ internal enum class GradeValueFormat {
         ExposureEv -> stringResource(R.string.relight_exposure_value, value)
         Degrees -> stringResource(R.string.degrees, value.roundToInt())
         Multiplier -> stringResource(R.string.reframe_zoom_value, value)
-        Percent -> stringResource(R.string.intensity_percent, (value * 100f).roundToInt())
+        Percent -> if (value > 0f && value < .005f) "<1%" else stringResource(R.string.intensity_percent, (value * 100f).roundToInt())
     }
 }
 
@@ -86,6 +86,8 @@ internal fun GradeSlider(
     spectrum: List<Color>? = null,
     neutral: Float = 0f,
     showReadout: Boolean = true,
+    premium: Boolean = false,
+    detail: String? = null,
     accessory: (@Composable () -> Unit)? = null,
 ) {
     val reading = format.format(value)
@@ -96,7 +98,13 @@ internal fun GradeSlider(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(label, Modifier.weight(1f, fill = false), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        if (premium) ProBadge()
+                    }
+                    if (detail != null) Text(detail, color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+                }
                 Text(
                     reading,
                     color = if (value == neutral || !enabled) TextSecondary else Accent,
@@ -114,7 +122,7 @@ internal fun GradeSlider(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = label
-                stateDescription = reading
+                stateDescription = listOfNotNull(reading, detail).joinToString(", ")
             },
             gradeRail = GradeRail(spectrum, neutral),
         )

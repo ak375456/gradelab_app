@@ -86,7 +86,8 @@ internal fun CinemaDNAPanel(model: EditorModel, enabled: Boolean) {
                 Text(stringResource(R.string.dna_detail), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(enabled = enabled, onClick = { if (model.canSaveGradePreset()) saving = true }) {
-                        Text(proMarkedLabel(stringResource(R.string.dna_save), premium = true))
+                        Text(stringResource(R.string.dna_save))
+                        ProBadge(Modifier.padding(start = 6.dp))
                     }
                     TextButton(enabled = enabled, onClick = { model.setCinemaDNA(null, commit = true) }) {
                         Text(stringResource(R.string.dna_remove), color = MaterialTheme.colorScheme.error)

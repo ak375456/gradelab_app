@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -117,8 +118,8 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
                     value = null
                     if (sample != null) value = model.lookThumbnail(sample.first, sample.second, entry.look)
                 }
-                LookTile(proMarkedLabel(entry.name, proLookRequiresAccess(entry.look)), preview,
-                    grade.look == entry.look, enabled) { model.selectLook(entry.look) }
+                LookTile(entry.name, preview, grade.look == entry.look, enabled,
+                    premium = proLookRequiresAccess(entry.look)) { model.selectLook(entry.look) }
             }
             item(key = "import") {
                 LookTile(
@@ -141,7 +142,7 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
                 format = GradeValueFormat.Percent,
                 enabled = enabled,
                 onValue = { model.adjustIntensity(it * 100f) },
-                neutral = 1f,
+                neutral = 1f, premium = proLookRequiresAccess(grade.look),
             )
             if (entry != null) {
                 if (entry.summary.isNotEmpty()) {
@@ -184,6 +185,7 @@ private fun LookTile(
     selected: Boolean,
     enabled: Boolean,
     isImport: Boolean = false,
+    premium: Boolean = false,
     action: () -> Unit,
 ) {
     val shape = RoundedCornerShape(8.dp)
@@ -205,6 +207,7 @@ private fun LookTile(
             } else if (isImport) {
                 WorkspaceGlyph(WorkspaceGlyphKind.Folder, TextSecondary, Modifier.size(21.dp))
             }
+            if (premium || isImport) ProBadge(Modifier.align(Alignment.TopEnd).padding(3.dp), onImage = true)
         }
         Text(
             name,

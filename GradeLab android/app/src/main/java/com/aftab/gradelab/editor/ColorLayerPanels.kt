@@ -18,12 +18,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
+import com.aftab.gradelab.purchases.ProBilling
+import com.aftab.gradelab.purchases.ProGold
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Panel
 import com.aftab.gradelab.ui.theme.TextSecondary
@@ -205,6 +208,23 @@ internal fun FilmLabPanel(model: EditorModel, enabled: Boolean) {
 }
 
 @Composable
+internal fun FilmTextureNotice(film: FilmPrint?, enabled: Boolean, change: (FilmPrint?) -> Unit, commit: () -> Unit) {
+    if (film == null || ProBilling.get(LocalContext.current).hasPro) return
+    val effects = film.textureFeatures()
+    if (effects.isEmpty()) return
+    Column(Modifier.fillMaxWidth().background(ProGold.copy(alpha = .07f), RoundedCornerShape(12.dp))
+        .padding(horizontal = 12.dp).padding(top = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ProBadge()
+            Text("Film Lab · ${film.stock.title}", style = MaterialTheme.typography.titleSmall)
+        }
+        LayerNote("This stock adds ${effects.joinToString { it.title }} separately from the Effects sliders. Color and fade are free.")
+        TextButton(enabled = enabled, onClick = { change(film.withoutTexture()); commit() },
+            modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove Pro texture") }
+    }
+}
+
+@Composable
 internal fun FilmLabControls(film: FilmPrint?, enabled: Boolean, change: (FilmPrint?) -> Unit, commit: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,32 +243,43 @@ internal fun FilmLabControls(film: FilmPrint?, enabled: Boolean, change: (FilmPr
                     FilmStock.Mono -> listOf(0xff151515, 0xff848484, 0xffececec)
                 }
                 val active = film?.stock == stock
+                val preview = film?.takeIf { active } ?: FilmPrint(stock)
                 Column(Modifier.width(126.dp).clip(RoundedCornerShape(12.dp)).background(Panel)
                     .border(2.dp, if (active) Accent else Color.Transparent, RoundedCornerShape(12.dp))
-                    .selectable(active, enabled, Role.Tab) { if (!active) { change(FilmPrint(stock)); commit() } }
+                    .selectable(active, enabled, Role.Tab) { if (!active) { change(preview); commit() } }
                     .padding(9.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Box(Modifier.fillMaxWidth().height(32.dp).background(Brush.horizontalGradient(colors.map { Color(it) }), RoundedCornerShape(6.dp)))
+                    Box(Modifier.fillMaxWidth().height(32.dp).background(Brush.horizontalGradient(colors.map { Color(it) }), RoundedCornerShape(6.dp))) {
+                        if (preview.textureFeatures().isNotEmpty()) {
+                            ProBadge(Modifier.align(Alignment.TopEnd).padding(3.dp), onImage = true)
+                        }
+                    }
                     Text(stock.title, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
-        if (film == null) LayerNote(stringResource(R.string.film_intro))
-        else {
+        if (film == null) {
+            LayerNote(if (ProBilling.get(LocalContext.current).hasPro) stringResource(R.string.film_intro)
+                else "Stock color and fade are free. Each stock includes Pro texture you can remove before export.")
+        } else {
             val initial = FilmPrint(film.stock)
-            Text(film.stock.title, style = MaterialTheme.typography.labelLarge)
+            if (!ProBilling.get(LocalContext.current).hasPro && film.textureFeatures().isEmpty()) {
+                LayerNote(if (film.mix == 0f) "Mix is zero. This stock has no effect." else "Color and fade only · Free")
+            }
+            FilmTextureNotice(film, enabled, change, commit)
             GradeSlider(stringResource(R.string.audio_mix), film.mix, 0f..1f, GradeValueFormat.Percent, enabled,
                 { change(film.copy(mix = it)) }, commit, neutral = 1f)
             @Composable fun effect(label: Int, value: Float, neutral: Float, edit: (Float) -> FilmPrint) {
                 GradeSlider(stringResource(label), value / 100f, 0f..1f, GradeValueFormat.Percent, enabled,
-                    { change(edit(it * 100f)) }, commit, neutral = neutral / 100f)
+                    { change(edit(it * 100f)) }, commit, neutral = neutral / 100f,
+                    premium = label != R.string.finish_fade)
             }
             effect(R.string.finish_fade, film.fade, initial.fade) { film.copy(fade = it) }
-            ProPreviewNote(stringResource(R.string.film_texture))
             effect(R.string.finish_grain, film.grain, initial.grain) { film.copy(grain = it) }
             effect(R.string.finish_bloom, film.bloom, initial.bloom) { film.copy(bloom = it) }
             effect(R.string.finish_halation, film.halation, initial.halation) { film.copy(halation = it) }
             TextButton(onClick = { change(initial); commit() }, enabled = enabled && film != initial) {
                 Text(stringResource(R.string.film_reset))
+                ProBadge(Modifier.padding(start = 6.dp))
             }
         }
     }

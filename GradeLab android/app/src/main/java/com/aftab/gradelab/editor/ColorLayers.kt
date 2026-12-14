@@ -62,6 +62,16 @@ internal data class FilmPrint(
     val stock: FilmStock, val mix: Float = 1f, val grain: Float = stock.grain,
     val fade: Float = stock.fade, val bloom: Float = stock.bloom, val halation: Float = stock.halation,
 ) {
+    fun contribution(control: FinishControl): Float = mix * when (control) {
+        FinishControl.Grain -> grain
+        FinishControl.Bloom -> bloom
+        FinishControl.Halation -> halation
+        FinishControl.Fade -> fade
+        else -> 0f
+    }
+
+    fun withoutTexture() = copy(grain = 0f, bloom = 0f, halation = 0f)
+
     fun json(): JSONObject = JSONObject().put("stock", stock.name).put("mix", mix.toDouble())
         .put("grain", grain.toDouble()).put("fade", fade.toDouble())
         .put("bloom", bloom.toDouble()).put("halation", halation.toDouble())
@@ -92,13 +102,13 @@ internal fun GradeSettings.resolvingFilm(): GradeSettings {
     add(Adjustment.Tint, -stock.tint)
     add(Adjustment.Saturation, if (stock == FilmStock.Mono) -100f - this[Adjustment.Saturation] else stock.saturation)
     val effects = finishing.toMutableMap()
-    fun effect(key: FinishControl, value: Float) {
-        effects[key] = (key.value(this) + t * value).coerceIn(0f, 100f)
+    fun effect(key: FinishControl) {
+        effects[key] = (key.value(this) + film.contribution(key)).coerceIn(0f, 100f)
     }
-    effect(FinishControl.Grain, film.grain)
-    effect(FinishControl.Fade, film.fade)
-    effect(FinishControl.Bloom, film.bloom)
-    effect(FinishControl.Halation, film.halation)
+    effect(FinishControl.Grain)
+    effect(FinishControl.Fade)
+    effect(FinishControl.Bloom)
+    effect(FinishControl.Halation)
     return copy(adjustments = primary, finishing = effects, filmPrint = null)
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -39,9 +40,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.aftab.gradelab.R
 import com.aftab.gradelab.editor.WorkspaceGlyph
 import com.aftab.gradelab.editor.WorkspaceGlyphKind
+import java.math.BigDecimal
 
 private val ProAccent = Color(0xFF73E6FA)
-private val ProGold = Color(0xFFFFCE78)
+internal val ProGold = Color(0xFFFFCE78)
 private val ProBackground = Color(0xFF090B0F)
 private val Secondary = Color.White.copy(alpha = .65f)
 private const val Site = "https://ak375456.github.io/gradelab/"
@@ -78,8 +80,8 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                                 fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             Text(if (store.hasPro) "You’re ready to create." else "Your color. Without limits.",
                                 color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 37.sp)
-                            Text(if (store.hasLifetime) "Lifetime Pro is yours. Thank you for supporting GradeLab."
-                                else if (store.hasSubscription) "Your subscription unlocks every Pro feature."
+                            Text(if (store.hasPro && store.hasLifetime) "Lifetime Pro is yours. Thank you for supporting GradeLab."
+                                else if (store.hasPro && store.hasSubscription) "Your subscription unlocks every Pro feature."
                                 else store.requestedFeature ?: "Make every frame your own with GradeLab Pro.", color = Secondary, fontSize = 16.sp)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -100,7 +102,7 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                                 }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = { store.purchase(activity, selection) }, enabled = price != null && !busy && !store.checkingAccess,
+                                Button(onClick = { store.purchase(activity, selection) }, enabled = price != null && !busy && !store.checkingAccess && !store.testingFreeVersion,
                                     shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = ProAccent, contentColor = Color.Black)) {
                                     if (busy || store.checkingAccess) CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
@@ -109,7 +111,8 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                                         else "Subscribe · ${price.formatted} / ${selection.billingUnit}",
                                         fontWeight = FontWeight.SemiBold)
                                 }
-                                Text(if (selection == ProPlan.Lifetime) "One purchase. No subscription."
+                                Text(if (store.testingFreeVersion) "Checkout and restore are off while you test the free version."
+                                    else if (selection == ProPlan.Lifetime) "One purchase. No subscription."
                                     else "Payment is charged to your Google Play account. Renews automatically until cancelled. Manage or cancel in Google Play.",
                                     color = Secondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }
@@ -124,7 +127,7 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                             TextButton(onClick = store::refresh, modifier = Modifier.fillMaxWidth()) { Text("Retry loading prices") }
                         }
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                            TextButton(onClick = store::restore, enabled = !busy && !store.checkingAccess) { Text("Restore purchases") }
+                            TextButton(onClick = store::restore, enabled = !busy && !store.checkingAccess && !store.testingFreeVersion) { Text("Restore purchases") }
                             TextButton(onClick = { uri.openUri("${Site}terms.html") }) { Text("Terms") }
                             TextButton(onClick = { uri.openUri("${Site}privacy.html") }) { Text("Privacy") }
                         }
@@ -146,29 +149,50 @@ private fun Benefit(symbol: WorkspaceGlyphKind, title: String, detail: String) {
     }
 }
 
+// The launch offer uses the same US reference as iOS. Only Play supplies the actual charge.
+private val StandardLifetimeUSD = BigDecimal("34.99")
+
+internal fun ProPlan.standardPriceLabel(currency: String, micros: Long): String? {
+    if (this != ProPlan.Lifetime || micros <= 0 || currency.isBlank()) return null
+    if (currency == "USD" && BigDecimal.valueOf(micros, 6) >= StandardLifetimeUSD) return null
+    return if (currency == "USD") "\$$StandardLifetimeUSD" else "US\$$StandardLifetimeUSD"
+}
+
 @Composable
 private fun PlanCard(plan: ProPlan, price: ProPrice?, selected: Boolean, enabled: Boolean, select: () -> Unit) {
-    val sale = plan == ProPlan.Lifetime && price != null
-    Box(Modifier.fillMaxWidth().padding(top = if (sale) 8.dp else 0.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+    val standard = price?.let { plan.standardPriceLabel(it.currency, it.micros) }
+    val sale = standard != null
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
             .background(if (selected) ProAccent.copy(alpha = .09f) else Color.White.copy(alpha = .035f))
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) ProAccent else Color.White.copy(alpha = .1f), RoundedCornerShape(18.dp))
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) ProAccent else Color.White.copy(alpha = .1f), shape)
             .selectable(selected = selected, enabled = enabled && price != null, role = Role.RadioButton, onClick = select)
             .semantics(mergeDescendants = true) { this.selected = selected }
-            .padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (selected) "◉" else "○", color = if (selected) ProAccent else Secondary, fontSize = 24.sp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(plan.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(plan.period, color = Secondary, fontSize = 12.sp)
-                }
-                Text(price?.formatted ?: "Unavailable", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(if (selected) "◉" else "○", color = if (selected) ProAccent else Secondary, fontSize = 24.sp)
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (sale) Text("LAUNCH SALE", color = Color.Black, fontSize = 10.sp, lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.background(ProGold, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp))
+                Text(plan.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(plan.period, color = Secondary, fontSize = 12.sp, lineHeight = 16.sp)
             }
-            if (sale) Text("Launch pricing. One purchase unlocks Pro permanently.", color = Secondary, fontSize = 12.sp)
+            Column(horizontalAlignment = Alignment.End) {
+                if (standard != null) {
+                    Text(standard, color = Secondary, fontSize = 14.sp, lineHeight = 18.sp,
+                        textDecoration = TextDecoration.LineThrough,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Standard US price $standard" })
+                }
+                Text(price?.formatted ?: "Unavailable", color = Color.White,
+                    fontSize = if (sale) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
+            }
         }
-        if (sale) Text("LAUNCH SALE", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-12).dp, y = (-8).dp)
-                .background(ProGold, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp))
     }
 }
 

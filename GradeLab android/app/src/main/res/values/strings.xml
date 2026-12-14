@@ -1192,7 +1192,18 @@
     <string name="cube_look">Include applied look</string>
     <string name="cube_details">Includes global color adjustments, Cinema DNA and fade. Excludes masks, vignette, grain, other spatial effects, noise reduction, relighting and automatic Log or HDR conversion.</string>
     <string name="cube_save">Save .cube File</string>
-    <string name="cube_pro">Unlock Pro to Export</string>
+    <string name="pro_home_title">Unlock GradeLab Pro</string>
+    <string name="pro_home_detail">4K export, custom LUTs and advanced curves.</string>
+    <string name="pro_open">Explore GradeLab Pro</string>
+    <string name="pro_unlock_export">Unlock Pro to Export</string>
+    <plurals name="pro_export_count">
+        <item quantity="one">This export uses %1$d Pro feature</item>
+        <item quantity="other">This export uses %1$d Pro features</item>
+    </plurals>
+    <plurals name="pro_export_hint">
+        <item quantity="one">Make this change to export for free.</item>
+        <item quantity="other">Make these changes to export for free.</item>
+    </plurals>
     <string name="cube_busy">Preparing LUT…</string>
     <string name="cube_saving">Saving LUT…</string>
     <string name="cube_missing">The selected look is unavailable. Exclude it or choose another look.</string>

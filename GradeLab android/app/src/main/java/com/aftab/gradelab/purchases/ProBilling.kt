@@ -2,6 +2,7 @@ package com.aftab.gradelab.purchases
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -49,7 +50,23 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
         private set
     var hasSubscription by mutableStateOf(false)
         private set
-    val hasPro get() = hasLifetime || hasSubscription
+
+    // Keep Play ownership current during testing so turning the preview off restores access immediately.
+    private val debugPreferences = if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        context.getSharedPreferences("debug_billing", Context.MODE_PRIVATE)
+    } else null
+    val canTestFreeVersion get() = debugPreferences != null
+    var testingFreeVersion by mutableStateOf(debugPreferences?.getBoolean("test_free", false) == true)
+        private set
+    val hasPro get() = !testingFreeVersion && (hasLifetime || hasSubscription)
+
+    fun previewFreeVersion(enabled: Boolean) {
+        val preferences = debugPreferences ?: return
+        if (purchasing) return
+        testingFreeVersion = enabled
+        preferences.edit().putBoolean("test_free", enabled).apply()
+    }
+
     var loading by mutableStateOf(false)
         private set
     var checkingAccess by mutableStateOf(true)
@@ -170,6 +187,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
     }
 
     fun restore() {
+        if (testingFreeVersion) return
         restoreRequested = true
         checkingAccess = true
         message = "Checking purchases with Google Play…"
@@ -210,7 +228,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
     }
 
     fun purchase(activity: Activity, plan: ProPlan) {
-        if (purchasing || checkingAccess || hasLifetime) return
+        if (testingFreeVersion || purchasing || checkingAccess || hasLifetime) return
         if (hasSubscription && plan != ProPlan.Lifetime) {
             message = "Manage your current subscription in Google Play to change plans."
             return
