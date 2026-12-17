@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -136,7 +137,8 @@ internal fun TimelinePanel(
     labels: TimelinePreferences,
     clipSelection: Set<String>?,
     onSelectClip: (String) -> Unit,
-    onSelectionMode: (() -> Unit)?,
+    focusedTrack: String, onFocus: (String) -> Unit,
+    dockHeight: Dp?, addTransition: () -> Unit,
     onAddText: (String?) -> Unit = {},
     onAddShape: (String?) -> Unit = {},
     onClipAction: (LayerSelection, ClipAction) -> Unit,
@@ -149,28 +151,107 @@ internal fun TimelinePanel(
     val rows = remember(timeline) { timeline.trackRows().filter { it.items.isNotEmpty() } }
     val selected = state.selectedClip?.let(timeline::findClip)
     val enabled = state.ready && !state.importing && state.export == null && state.maskTracking == null
-    var focusedTrack by rememberSaveable { mutableStateOf(MainTrackId) }
     var observedImport by remember { mutableStateOf(false) }
     LaunchedEffect(state.importing) {
         if (state.importing) observedImport = true
         else if (observedImport) {
             observedImport = false
             val current = model.state
-            current.selectedClip?.let { current.timeline?.findClip(it)?.track?.id }?.let { focusedTrack = it }
+            current.selectedClip?.let { current.timeline?.findClip(it)?.track?.id }?.let(onFocus)
         }
     }
     val scope = rows.firstOrNull { it.id == focusedTrack }
         ?: rows.firstOrNull { it.id == MainTrackId } ?: rows.firstOrNull() ?: return
+    var showAddTrack by remember { mutableStateOf(false) }
+    var editingMarker by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedId = selected?.item?.clip?.id
+    val editable = clipSelection == null && selectedId != null && enabled && timeline.canEditClip(selectedId)
+    val canRemove = editable && rows.sumOf { it.items.size } > 1
+    val canSplit = enabled && clipSelection == null && model.canSplitAtPlayhead()
+    Column(Modifier.background(TrackBackground)) {
+        TimelineTrack(
+            model, timeline, rows, scope.id, zoom, onZoom, enabled, snap, compactAudio,
+            clipSelection = clipSelection, labels = labels, onTrack = onFocus, dockHeight = dockHeight,
+            onClip = { row, clip ->
+                onFocus(row)
+                clearTransitionSelection()
+                if (clipSelection != null) onSelectClip(clip) else model.selectClip(clip)
+            },
+            onClipAction = onClipAction,
+            onMarker = { editingMarker = it.id },
+            selectedTransition = selectedTransition,
+            onTransition = { cut -> onFocus(cut.trackId); onTransition(cut) },
+        )
+        HorizontalDivider(color = Outline.copy(alpha = .6f))
+        if (!compactAudio) {
+            val docked = dockHeight != null
+            val bar = if (docked) {
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = 580.dp).height(48.dp)
+                    .background(Raised, RoundedCornerShape(10.dp))
+            } else Modifier
+            Row(bar.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    TimelineAction(stringResource(R.string.timeline_add_track), WorkspaceGlyphKind.Plus, enabled && clipSelection == null,
+                        Modifier.fillMaxWidth(), docked = docked) { showAddTrack = true }
+                    TimelineAddMenu(showAddTrack, { showAddTrack = false }, media, timeline.mainTrack.locked, onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) })
+                }
+                TimelineAction(stringResource(R.string.split_clip), WorkspaceGlyphKind.Split, canSplit,
+                    Modifier.weight(if (docked) 1f else .8f), docked = docked, action = model::splitAtPlayhead)
+                if (docked) {
+                    val kind = selected?.track?.kind
+                    TimelineAction(stringResource(R.string.timeline_replace), ClipAction.Replace.icon,
+                        editable && (kind?.isPicture == true || kind == TimelineMedia.Audio),
+                        Modifier.weight(1f), docked = true) { selectedId?.let(model::openClipReplacement) }
+                    TimelineAction(stringResource(R.string.timeline_add_transition), WorkspaceGlyphKind.Transition,
+                        enabled && clipSelection == null && rows.canAddTransition(),
+                        Modifier.weight(1f), docked = true, action = addTransition)
+                    TimelineAction(stringResource(R.string.remove_clip), WorkspaceGlyphKind.Delete, canRemove,
+                        Modifier.weight(1f), docked = true, tint = Destructive) { selectedId?.let(model::removeClip) }
+                }
+                TimelineAction(stringResource(R.string.timeline_snap), WorkspaceGlyphKind.Snap, true,
+                    Modifier.weight(if (docked) 1f else .8f), active = snap, iconOnly = true, docked = docked) { onSnap(!snap) }
+                TimelineZoomButtons(zoom, onZoom)
+            }
+        }
+        if (showTransitionZoom) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.End) {
+                TimelineZoomButtons(zoom, onZoom)
+            }
+        }
+    }
+    timeline.markers.firstOrNull { it.id == editingMarker }?.let { marker ->
+        MarkerDialog(marker, { editingMarker = null }, go = {
+            editingMarker = null
+            model.goToMarker(marker.timeMs)
+        }, remove = {
+            editingMarker = null
+            model.removeMarker(marker.id)
+        }) { model.setMarkerColor(marker.id, it) }
+    }
+}
+
+@UnstableApi
+@Composable
+internal fun TimelineClipTools(
+    model: EditorModel, media: TimelineMediaActions, snap: Boolean, focusedTrack: String,
+    clipSelection: Set<String>?, onSelectionMode: (() -> Unit)?,
+    onAddText: (String?) -> Unit, onAddShape: (String?) -> Unit,
+    onClipAction: (LayerSelection, ClipAction) -> Unit, tablet: Boolean,
+) {
+    val state = model.state
+    val timeline = state.timeline ?: return
+    val rows = remember(timeline) { timeline.trackRows().filter { it.items.isNotEmpty() } }
+    val selected = state.selectedClip?.let(timeline::findClip)
+    val enabled = state.ready && !state.importing && state.export == null && state.maskTracking == null
+    val scope = rows.firstOrNull { it.id == focusedTrack }
+        ?: rows.firstOrNull { it.id == MainTrackId } ?: rows.firstOrNull() ?: return
     val pasteTrack = timeline.trackRows().firstOrNull { it.id == focusedTrack }
     var menu by remember { mutableStateOf(false) }
-    var showAddTrack by remember { mutableStateOf(false) }
     var trimClip by remember { mutableStateOf<String?>(null) }
-    var editingMarker by rememberSaveable { mutableStateOf<String?>(null) }
     var mediaMenu by remember { mutableStateOf(false) }
     val selectedId = selected?.item?.clip?.id
     val editable = selectedId != null && enabled && timeline.canEditClip(selectedId)
     val canRemove = editable && rows.sumOf { it.items.size } > 1
-    val canSplit = enabled && clipSelection == null && model.canSplitAtPlayhead()
     val groupHint = remember(timeline, clipSelection) {
         val ids = clipSelection.orEmpty()
         val footage = timeline.clips.mapIndexedNotNull { index, clip -> index.takeIf { clip.id in ids } }
@@ -182,43 +263,7 @@ internal fun TimelinePanel(
             else -> R.string.timeline_group_move_hint
         }
     }
-    val focus: (String) -> Unit = { focusedTrack = it }
     Column(Modifier.fillMaxWidth()) {
-        Column(Modifier.background(TrackBackground)) {
-            TimelineTrack(
-                model, timeline, rows, scope.id, zoom, onZoom, enabled, snap, compactAudio,
-                clipSelection = clipSelection, labels = labels, onTrack = focus,
-                onClip = { row, clip ->
-                    focusedTrack = row
-                    clearTransitionSelection()
-                    if (clipSelection != null) onSelectClip(clip) else model.selectClip(clip)
-                },
-                onClipAction = onClipAction,
-                onMarker = { editingMarker = it.id },
-                selectedTransition = selectedTransition,
-                onTransition = { cut -> focusedTrack = cut.trackId; onTransition(cut) },
-            )
-            HorizontalDivider(color = Outline.copy(alpha = .6f))
-            if (!compactAudio) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        TimelineAction(stringResource(R.string.timeline_add_track), WorkspaceGlyphKind.Plus, enabled && clipSelection == null,
-                            Modifier.fillMaxWidth()) { showAddTrack = true }
-                        TimelineAddMenu(showAddTrack, { showAddTrack = false }, media, timeline.mainTrack.locked, onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) })
-                    }
-                    TimelineAction(stringResource(R.string.split_clip), WorkspaceGlyphKind.Split, canSplit,
-                        Modifier.weight(.8f), action = model::splitAtPlayhead)
-                    TimelineAction(stringResource(R.string.timeline_snap), WorkspaceGlyphKind.Snap, true,
-                        Modifier.weight(.8f), active = snap, iconOnly = true) { onSnap(!snap) }
-                    TimelineZoomButtons(zoom, onZoom)
-                }
-            }
-            if (showTransitionZoom) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.End) {
-                    TimelineZoomButtons(zoom, onZoom)
-                }
-            }
-        }
         if (clipSelection != null) {
             val count = clipSelection.size
             HorizontalDivider(color = Outline.copy(alpha = .6f))
@@ -231,7 +276,38 @@ internal fun TimelinePanel(
                 }
                 TextButton(onClick = { onSelectionMode?.invoke() }) { Text(stringResource(R.string.done)) }
             }
-        } else if (!compactAudio) {
+        } else {
+            val asset = selected?.item?.clip?.assetId?.let(state.assets::get)
+            val commands: @Composable () -> Unit = {
+                if (selected != null && asset != null && enabled) {
+                    if (onSelectionMode != null) {
+                        MenuAction(R.string.timeline_select_clips, WorkspaceGlyphKind.Check) {
+                            menu = false
+                            onSelectionMode()
+                        }
+                    }
+                    MenuAction(R.string.trim_clip, WorkspaceGlyphKind.Trim, editable) {
+                        menu = false
+                        trimClip = selectedId
+                    }
+                    GradeLabMenuDivider()
+                    TimelineClipActionItems(selected, asset, state.playheadMs, rows.sumOf { it.items.size }) { action ->
+                        menu = false
+                        onClipAction(selected, action)
+                    }
+                }
+            }
+            if (tablet && selected != null && asset != null) {
+                val clip = selected.item.clip
+                val title = clip.shapeLayer?.let { stringResource(it.kind.label) }
+                    ?: clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { asset.name }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(title, Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(durationLabel(clip.durationMs), color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                }
+            }
             HorizontalDivider(color = Outline.copy(alpha = .6f))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 5.dp),
@@ -251,35 +327,22 @@ internal fun TimelinePanel(
                     val target = snapTimeline(state.playheadMs, 0, timeline.snapPoints(), if (snap) 180 else 0).timeMs
                     model.pasteClip(focusedTrack, target)
                 }
-                TimelineAction(stringResource(R.string.remove_clip), WorkspaceGlyphKind.Delete, canRemove,
+                if (!tablet) TimelineAction(stringResource(R.string.remove_clip), WorkspaceGlyphKind.Delete, canRemove,
                     Modifier.weight(.8f), iconOnly = true, tint = Destructive) { selectedId?.let(model::removeClip) }
                 TimelineAction(stringResource(R.string.timeline_mark), WorkspaceGlyphKind.Marker, enabled,
                     Modifier.weight(.75f), iconOnly = true, tint = TimelineMarkerTint,
                     action = model::addMarkerAtPlayhead)
-                Box(Modifier.weight(.7f)) {
-                    TimelineAction(stringResource(R.string.clip_options), WorkspaceGlyphKind.More, enabled && selectedId != null,
-                        Modifier.fillMaxWidth(), iconOnly = true) { menu = true }
-                    val asset = selected?.item?.clip?.assetId?.let(state.assets::get)
-                    if (selected != null && asset != null) {
-                        GradeLabMenu(expanded = menu && enabled, onDismissRequest = { menu = false }) {
-                            if (onSelectionMode != null) {
-                                MenuAction(R.string.timeline_select_clips, WorkspaceGlyphKind.Check) {
-                                    menu = false
-                                    onSelectionMode()
-                                }
-                            }
-                            MenuAction(R.string.trim_clip, WorkspaceGlyphKind.Trim, editable) {
-                                menu = false
-                                trimClip = selectedId
-                            }
-                            GradeLabMenuDivider()
-                            TimelineClipActionItems(selected, asset, state.playheadMs, rows.sumOf { it.items.size }) { action ->
-                                menu = false
-                                onClipAction(selected, action)
-                            }
-                        }
+                if (!tablet) {
+                    Box(Modifier.weight(.7f)) {
+                        TimelineAction(stringResource(R.string.clip_options), WorkspaceGlyphKind.More, enabled && selectedId != null,
+                            Modifier.fillMaxWidth(), iconOnly = true) { menu = true }
+                        GradeLabMenu(expanded = menu && enabled && asset != null, onDismissRequest = { menu = false }) { commands() }
                     }
                 }
+            }
+            if (tablet) {
+                HorizontalDivider(color = Outline.copy(alpha = .6f))
+                commands()
             }
             Text(stringResource(R.string.timeline_gesture_hint), Modifier.padding(start = 14.dp, end = 14.dp, top = 7.dp, bottom = 10.dp),
                 style = MaterialTheme.typography.bodySmall, color = TextSecondary)
@@ -296,15 +359,6 @@ internal fun TimelinePanel(
                 model.trimClip(id, start, end)
             }
         }
-    }
-    timeline.markers.firstOrNull { it.id == editingMarker }?.let { marker ->
-        MarkerDialog(marker, { editingMarker = null }, go = {
-            editingMarker = null
-            model.goToMarker(marker.timeMs)
-        }, remove = {
-            editingMarker = null
-            model.removeMarker(marker.id)
-        }) { model.setMarkerColor(marker.id, it) }
     }
 }
 
@@ -399,7 +453,8 @@ private fun TimelineAction(
     enabled: Boolean,
     modifier: Modifier,
     active: Boolean = false,
-    iconOnly: Boolean = false,
+    docked: Boolean = false,
+    iconOnly: Boolean = docked,
     tint: Color? = null,
     action: () -> Unit,
 ) {
@@ -414,7 +469,7 @@ private fun TimelineAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        WorkspaceGlyph(glyph, iconTint, Modifier.size(if (iconOnly) 15.dp else 17.dp))
+        WorkspaceGlyph(glyph, iconTint, Modifier.size(if (docked) 19.dp else if (iconOnly) 15.dp else 17.dp))
         if (!iconOnly) Text(label, color = iconTint, style = MaterialTheme.typography.labelSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -445,7 +500,7 @@ private fun TimelineTrack(
     enabled: Boolean, snap: Boolean, compactAudio: Boolean, clipSelection: Set<String>?, labels: TimelinePreferences,
     onTrack: (String) -> Unit, onClip: (String, String) -> Unit,
     onClipAction: (LayerSelection, ClipAction) -> Unit, onMarker: (TimelineMarker) -> Unit,
-    selectedTransition: String?, onTransition: (TransitionCut) -> Unit,
+    selectedTransition: String?, onTransition: (TransitionCut) -> Unit, dockHeight: Dp?,
 ) {
     var pinchZoom by remember { mutableStateOf<Double?>(null) }
     val currentZoom by rememberUpdatedState(zoom)
@@ -507,7 +562,7 @@ private fun TimelineTrack(
         rows.map { row -> y.also { y += row.settings.height.dp + 4 } }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
-        val header = if (maxWidth >= 350.dp) 115.dp else 99.dp
+        val header = if (dockHeight != null && maxWidth >= 600.dp) 148.dp else if (maxWidth >= 350.dp) 115.dp else 99.dp
         val earlier = stringResource(R.string.move_clip_earlier)
         val later = stringResource(R.string.move_clip_later)
         val width = (maxWidth - header).value
@@ -515,7 +570,7 @@ private fun TimelineTrack(
         val windowStart = visibleTime - center / scale
         val windowEnd = visibleTime + (width - center) / scale
         val height = rows.sumOf { it.settings.height.dp + 4 }.dp
-        val viewport = if (compactAudio) height.coerceIn(82.dp, 148.dp) else height.coerceIn(98.dp, 212.dp)
+        val viewport = dockHeight ?: if (compactAudio) height.coerceIn(82.dp, 148.dp) else height.coerceIn(98.dp, 212.dp)
         fun proposal(event: DragCursor): ClipDrag {
             val dx = event.delta.x / scale + panMs
             val group = clipSelection
@@ -537,7 +592,7 @@ private fun TimelineTrack(
             )
         }
         val recalculate by rememberUpdatedState<(DragCursor) -> ClipDrag> { proposal(it) }
-        LaunchedEffect(focused) {
+        LaunchedEffect(focused, dockHeight) {
             val index = rows.indexOfFirst { it.id == focused }
             if (index >= 0) {
                 val top = (starts[index] * density).roundToInt()

@@ -130,8 +130,7 @@ internal fun TimelineActionsMenu(
                         model.splitAtPlayhead()
                     }
                     MenuAction(R.string.timeline_add_transition, WorkspaceGlyphKind.Transition,
-                        canEdit && !selectingClips && trackRows.any { it.kind in setOf(TimelineMedia.Footage, TimelineMedia.Overlay) &&
-                            !it.settings.hidden && !it.settings.locked && it.items.any { item -> !item.clip.locked } }) {
+                        canEdit && !selectingClips && trackRows.canAddTransition()) {
                         dismiss()
                         addTransition()
                     }
@@ -405,6 +404,11 @@ private fun <T> TimelineChoiceItems(
             onClick = { choose(item) },
         )
     }
+}
+
+internal fun List<TimelineTrackLayer>.canAddTransition() = any { row ->
+    (row.kind == TimelineMedia.Footage || row.kind == TimelineMedia.Overlay) &&
+        !row.settings.hidden && !row.settings.locked && row.items.any { !it.clip.locked }
 }
 
 internal enum class ClipAction(val label: Int, val icon: WorkspaceGlyphKind) {

@@ -90,6 +90,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -118,11 +119,12 @@ internal fun EditorScreen(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     timelinePreferences: TimelinePreferences = TimelinePreferences(),
+    initialTool: GradeTool? = null,
 ) {
     val state = model.state
     val hasVideo = source.kind == MediaKind.Video
     state.cubeExport?.let { CubeExportDialog(it, model.looks, hasVideo, model::closeCubeExport) }
-    var mode by rememberSaveable(source.uri) { mutableStateOf(WorkspaceMode.Timeline) }
+    var mode by rememberSaveable(source.uri) { mutableStateOf(if (initialTool == null) WorkspaceMode.Timeline else WorkspaceMode.Color) }
     var clipSelection by remember(source.uri, mode) { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(state.timeline) {
         clipSelection = clipSelection?.filterTo(linkedSetOf()) { state.timeline?.findClip(it) != null }
@@ -167,7 +169,7 @@ internal fun EditorScreen(
         mode = WorkspaceMode.Text
         typingClip = id
     }
-    var tool by rememberSaveable(source.uri) { mutableStateOf(GradeTool.Light) }
+    var tool by rememberSaveable(source.uri) { mutableStateOf(initialTool ?: GradeTool.Light) }
     var light by rememberSaveable(source.uri) { mutableStateOf(Adjustment.Exposure) }
     var color by rememberSaveable(source.uri) { mutableStateOf(Adjustment.Temperature) }
     val gradeStates = key(source.uri) { rememberSaveableStateHolder() }
@@ -268,24 +270,61 @@ internal fun EditorScreen(
     val selectAdjustment: (Adjustment) -> Unit = {
         if (it.tool == GradeTool.Light) light = it else color = it
     }
-    val inspector: @Composable (Boolean, Modifier, Boolean) -> Unit = { compact, layout, scrollable ->
+    var focusedTrack by rememberSaveable(source.uri) { mutableStateOf(MainTrackId) }
+    val timelinePanel: @Composable (Dp?) -> Unit = { dockHeight ->
+        val media = requireNotNull(timelineMedia)
+        val transition = mode == WorkspaceMode.Transition
+        TimelinePanel(model, media, timelineZoom, { timelineZoom = it }, timelineSnap, { timelineSnap = it },
+            compactAudio = dockHeight == null && mode != WorkspaceMode.Timeline,
+            showTransitionZoom = dockHeight == null && transition,
+            labels = timelinePreferences, clipSelection = clipSelection,
+            onSelectClip = { id ->
+                clipSelection = clipSelection?.let { if (id in it) it - id else it + id }
+            },
+            focusedTrack = focusedTrack, onFocus = { focusedTrack = it },
+            dockHeight = dockHeight, addTransition = openTransitionsFromTransport,
+            onAddText = addText, onAddShape = addShape, onClipAction = clipAction,
+            selectedTransition = transitionCut.takeIf { transition }, onTransition = openTransition,
+            clearTransitionSelection = { transitionCut = null })
+    }
+    val preview: @Composable (Modifier) -> Unit = { bounds ->
+        ClipPreview(model, onImport, editingMask, adjustingFrame, hasVideo && mode == WorkspaceMode.Text && typing == null,
+            bounds, showCanvasEdge = editingCanvas || timelinePreferences.showCanvasOutline,
+            showCameraFrame = editingSceneCamera,
+            editingShape = editingShape || transformingShape, editingLayerMask = editingLayerMask,
+            editingCutout = editingCutout, relight = relightCanvas,
+            showingReframeSource = editingReframe && showsReframeSource,
+            graphicTracking = graphicTracking.takeIf { editingReframe },
+            showReframeResult = { showsReframeSource = false },
+            pickingReframeFocus = pickingReframeFocus, finishReframeFocus = {
+                pickingReframeFocus = false
+                showsReframeSource = false
+            })
+        ViewerOptions(model, showScopes = colorMode, maskDrawing = editingMask || editingLayerMask)
+    }
+    val transport: @Composable (Boolean) -> Unit = { scrubber ->
+        if (timelineMedia != null) Transport(model, scrubber, timelineMedia, timelineSnap,
+            addText, addShape, openTransitionsFromTransport, clipAction,
+            timelinePreferences.frameStep, clipSelection != null, toggleClipSelection,
+            collapseScrubber = maskWorkspace || editingLayerMask)
+    }
+    val scopes: @Composable (Boolean) -> Unit = { docked ->
+        gradeStates.SaveableStateProvider("scopes") {
+            ScopePanel(state.scopeFrame, state.scopeDisplay, model::updateViewerAssist, docked)
+        }
+    }
+    @Composable
+    fun Inspector(layout: Modifier, panes: TabletPanes? = null, compact: Boolean = false, scrollable: Boolean = true) {
+        val inlineScopes = panes?.scope == null
         if (maskWorkspace) {
             gradeStates.SaveableStateProvider(GradeTool.Masks.name) {
                 MaskGradeWorkspace(model, layout, scrollable, { tool = it }) {
-                    if (state.scopes) {
-                        gradeStates.SaveableStateProvider("scopes") {
-                            ScopePanel(state.scopeFrame, state.scopeDisplay, model::updateViewerAssist)
-                        }
-                    }
+                    if (state.scopes && inlineScopes) scopes(false)
                 }
             }
         } else if (colorMode) {
             GradeToolPage(gradeStates, tool, layout, scrollable) {
-                if (state.scopes) {
-                    gradeStates.SaveableStateProvider("scopes") {
-                        ScopePanel(state.scopeFrame, state.scopeDisplay, model::updateViewerAssist)
-                    }
-                }
+                if (state.scopes && inlineScopes) scopes(false)
                 GradePanel(model, tool, parameter, { tool = it }, selectAdjustment, chooseLut, compact, relight)
             }
         } else {
@@ -307,16 +346,11 @@ internal fun EditorScreen(
                         val transition = mode == WorkspaceMode.Transition
                         val speed = mode == WorkspaceMode.Speed
                         val media = requireNotNull(timelineMedia)
-                        TimelinePanel(model, media, timelineZoom, { timelineZoom = it }, timelineSnap, { timelineSnap = it },
-                            compactAudio = audio || transition || speed || editingComposite, showTransitionZoom = transition,
-                            labels = timelinePreferences, clipSelection = clipSelection,
-                            onSelectClip = { id ->
-                                clipSelection = clipSelection?.let { if (id in it) it - id else it + id }
-                            },
-                            onSelectionMode = toggleClipSelection,
-                            onAddText = addText, onAddShape = addShape, onClipAction = clipAction,
-                            selectedTransition = transitionCut.takeIf { transition }, onTransition = openTransition,
-                            clearTransitionSelection = { transitionCut = null })
+                        if (panes == null) timelinePanel(null)
+                        if (mode == WorkspaceMode.Timeline) {
+                            TimelineClipTools(model, media, timelineSnap, focusedTrack, clipSelection,
+                                toggleClipSelection, addText, addShape, clipAction, tablet = panes != null)
+                        }
                         if (audio) AudioWorkspace(model, media) { mode = WorkspaceMode.Timeline }
                         if (transition) TransitionPanel(model, transitionCut) { transitionCut = it }
                         if (speed) SpeedPanel(model)
@@ -336,6 +370,32 @@ internal fun EditorScreen(
             delay(50)
         }
     }
+    val footer: @Composable () -> Unit = {
+        val retiming = state.retimingProgress
+        if (retiming != null) RetimingProgress(retiming, model::cancelRetiming)
+        if (hasVideo) {
+            WorkspaceModeBar(mode) {
+                if (mode != it) {
+                    model.commitGrade()
+                    model.finishActiveScrub()
+                    if (it in setOf(WorkspaceMode.Transform, WorkspaceMode.Reframe, WorkspaceMode.SceneCamera, WorkspaceMode.Speed, WorkspaceMode.Transition, WorkspaceMode.Canvas, WorkspaceMode.Stabilize,
+                            WorkspaceMode.Shape, WorkspaceMode.LayerMask, WorkspaceMode.Matte, WorkspaceMode.BackgroundRemoval)) {
+                        model.holdTimelinePlayback()
+                    }
+                    if (it == WorkspaceMode.Transition) transitionCut = null
+                }
+                mode = it
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
+                TextSelector(listOf(false, true), photoCutout,
+                    { stringResource(if (it) R.string.cutout_title else R.string.color) }, true) {
+                    model.commitGrade()
+                    photoCutout = it
+                }
+            }
+        }
+    }
     Box(modifier.background(Background)) {
         Column(Modifier.fillMaxSize().then(if (editingCanvas) Modifier.imePadding() else Modifier)) {
             EditorHeader(source, model, onSettings, openCanvas = if (hasVideo) {
@@ -344,33 +404,32 @@ internal fun EditorScreen(
                     mode = WorkspaceMode.Canvas
                 }
             } else null)
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            EditorBody(Modifier.weight(1f).fillMaxWidth(), footer) { tablet ->
                 val sideBySide = maxWidth >= 640.dp && maxWidth > maxHeight
                 val compact = compactColor && maxWidth < 600.dp
-                if (sideBySide) {
+                if (tablet != null) {
+                    val rowsHeight = remember(state.timeline) {
+                        state.timeline?.trackRows()?.filter { it.items.isNotEmpty() }
+                            ?.sumOf { it.settings.height.dp + 4 }?.toFloat() ?: 0f
+                    }
+                    TabletWorkspace(
+                        tablet, maxWidth, maxHeight, video = hasVideo,
+                        showTimelineInPortrait = (showsTimeline && mode != WorkspaceMode.Speed) ||
+                            mode == WorkspaceMode.Text || editingLayerMask || editingSceneCamera,
+                        rowsHeight = rowsHeight, scopes = colorMode && state.scopes,
+                        preview = preview, transport = transport, timeline = { timelinePanel(it) },
+                        scope = { scopes(true) },
+                        inspector = { bounds, panes -> Inspector(bounds, panes) }, footer = footer,
+                    )
+                } else if (sideBySide) {
                     val inspectorWidth = (maxWidth * .42f).coerceIn(264.dp, 440.dp)
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            ClipPreview(model, onImport, editingMask, adjustingFrame, hasVideo && mode == WorkspaceMode.Text && typing == null,
-                                Modifier.weight(1f).fillMaxWidth(), showCanvasEdge = editingCanvas || timelinePreferences.showCanvasOutline,
-                                showCameraFrame = editingSceneCamera,
-                                editingShape = editingShape || transformingShape, editingLayerMask = editingLayerMask,
-                                editingCutout = editingCutout, relight = relightCanvas,
-                                showingReframeSource = editingReframe && showsReframeSource,
-                                graphicTracking = graphicTracking.takeIf { editingReframe },
-                                showReframeResult = { showsReframeSource = false },
-                                pickingReframeFocus = pickingReframeFocus, finishReframeFocus = {
-                                    pickingReframeFocus = false
-                                    showsReframeSource = false
-                                })
-                            ViewerOptions(model, showScopes = colorMode, maskDrawing = editingMask || editingLayerMask)
+                            preview(Modifier.weight(1f).fillMaxWidth())
                             HorizontalDivider(color = Outline)
-                            if (timelineMedia != null) Transport(model, !showsTimeline, timelineMedia, timelineSnap,
-                                addText, addShape, openTransitionsFromTransport, clipAction,
-                                timelinePreferences.frameStep, clipSelection != null, toggleClipSelection,
-                                collapseScrubber = maskWorkspace || editingLayerMask)
+                            transport(!showsTimeline)
                         }
-                        inspector(false, Modifier.width(inspectorWidth).fillMaxHeight(), true)
+                        Inspector(Modifier.width(inspectorWidth).fillMaxHeight())
                     }
                 } else {
                     var previewFraction by rememberSaveable(source.uri) { mutableFloatStateOf(.34f) }
@@ -390,19 +449,7 @@ internal fun EditorScreen(
                     }
                     val layout = if (shortWindow) Modifier.fillMaxSize().verticalScroll(shortScroll) else Modifier.fillMaxSize()
                     Column(layout) {
-                        ClipPreview(model, onImport, editingMask, adjustingFrame, hasVideo && mode == WorkspaceMode.Text && typing == null,
-                            Modifier.fillMaxWidth().height(previewHeight), showCanvasEdge = editingCanvas || timelinePreferences.showCanvasOutline,
-                            showCameraFrame = editingSceneCamera,
-                                editingShape = editingShape || transformingShape, editingLayerMask = editingLayerMask,
-                                editingCutout = editingCutout, relight = relightCanvas,
-                                showingReframeSource = editingReframe && showsReframeSource,
-                                graphicTracking = graphicTracking.takeIf { editingReframe },
-                                showReframeResult = { showsReframeSource = false },
-                                pickingReframeFocus = pickingReframeFocus, finishReframeFocus = {
-                                    pickingReframeFocus = false
-                                    showsReframeSource = false
-                                })
-                        ViewerOptions(model, showScopes = colorMode, maskDrawing = editingMask || editingLayerMask)
+                        preview(Modifier.fillMaxWidth().height(previewHeight))
                         Box(
                             Modifier.fillMaxWidth().height(14.dp)
                                 .draggable(
@@ -423,36 +470,9 @@ internal fun EditorScreen(
                             HorizontalDivider(color = Outline.copy(alpha = .55f))
                             Spacer(Modifier.size(36.dp, 4.dp).background(Outline, RoundedCornerShape(2.dp)))
                         }
-                        if (timelineMedia != null) Transport(model, !showsTimeline, timelineMedia, timelineSnap,
-                            addText, addShape, openTransitionsFromTransport, clipAction,
-                            timelinePreferences.frameStep, clipSelection != null, toggleClipSelection,
-                            collapseScrubber = maskWorkspace || editingLayerMask)
+                        transport(!showsTimeline)
                         val controls = if (shortWindow) Modifier else Modifier.weight(1f)
-                        inspector(compact, controls.fillMaxWidth(), !shortWindow)
-                    }
-                }
-            }
-            val retiming = state.retimingProgress
-            if (retiming != null) RetimingProgress(retiming, model::cancelRetiming)
-            if (hasVideo) {
-                WorkspaceModeBar(mode) {
-                    if (mode != it) {
-                        model.commitGrade()
-                        model.finishActiveScrub()
-                        if (it in setOf(WorkspaceMode.Transform, WorkspaceMode.Reframe, WorkspaceMode.SceneCamera, WorkspaceMode.Speed, WorkspaceMode.Transition, WorkspaceMode.Canvas, WorkspaceMode.Stabilize,
-                                WorkspaceMode.Shape, WorkspaceMode.LayerMask, WorkspaceMode.Matte, WorkspaceMode.BackgroundRemoval)) {
-                            model.holdTimelinePlayback()
-                        }
-                        if (it == WorkspaceMode.Transition) transitionCut = null
-                    }
-                    mode = it
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
-                    TextSelector(listOf(false, true), photoCutout,
-                        { stringResource(if (it) R.string.cutout_title else R.string.color) }, true) {
-                        model.commitGrade()
-                        photoCutout = it
+                        Inspector(controls.fillMaxWidth(), compact = compact, scrollable = !shortWindow)
                     }
                 }
             }

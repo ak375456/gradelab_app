@@ -36,6 +36,7 @@ import com.aftab.gradelab.editor.TextLayer
 import com.aftab.gradelab.editor.TimelineMedia
 import com.aftab.gradelab.editor.TimelineTrackLayer
 import com.aftab.gradelab.editor.TrackMatte
+import com.aftab.gradelab.editor.TransitionStyle
 import com.aftab.gradelab.editor.VideoAsset
 import com.aftab.gradelab.editor.VideoTimeline
 import com.aftab.gradelab.ui.theme.GradeLabTheme
@@ -312,6 +313,46 @@ class VideoPreviewSurfaceTest {
             }
             compose.waitUntil(10_000) { model.state.playheadMs >= 3_150 }
             awaitFrame(model) { Color.green(it[6, 6]) > 150 }
+        } finally {
+            compose.runOnIdle { model.closeClip() }
+            store.remove(project)
+        }
+    }
+
+    @Test
+    fun slideLeftRendersAfterEditingAndReopening() {
+        val store = ProjectStore(compose.activity.application)
+        val id = UUID.randomUUID().toString()
+        val video = VideoAsset(id, "Transition", 3_000, 40, 192, 108, false)
+        val timeline = VideoTimeline(listOf(video.fullClip(id)))
+        val project = SavedProject(id, video.name, assets = mapOf(id to video), timeline = timeline)
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[EditorModel::class.java] }
+        try {
+            compose.waitUntil(10_000) { !model.loadingProjects }
+            InstrumentationRegistry.getInstrumentation().context.assets.open("track-matte-green.mp4").use { input ->
+                store.retimedFile(id).outputStream().use { input.copyTo(it) }
+            }
+            compose.setContent {
+                GradeLabTheme { model.state.source?.let { EditorScreen(it, model, {}, false, {}) } }
+            }
+            compose.runOnIdle { model.openProject(project) }
+            awaitFrame(model)
+            compose.runOnIdle {
+                model.selectClip(id)
+                model.seekClipSource(id, 1_440)
+            }
+            awaitFrame(model)
+            compose.runOnIdle { model.chooseTransition(TransitionStyle.SlideLeft, null) {} }
+            awaitFrame(model)
+            val edited = compose.runOnIdle {
+                assertFalse(model.state.playbackFailed)
+                val updated = requireNotNull(model.state.timeline)
+                assertEquals(TransitionStyle.SlideLeft, updated.transitionAfter(id)?.style)
+                model.closeClip()
+                project.copy(timeline = updated)
+            }
+            compose.runOnIdle { model.openProject(edited) }
+            awaitFrame(model)
         } finally {
             compose.runOnIdle { model.closeClip() }
             store.remove(project)

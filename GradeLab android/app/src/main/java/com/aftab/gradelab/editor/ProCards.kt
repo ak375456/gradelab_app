@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -56,22 +55,6 @@ private fun ProCard(enabled: Boolean, onClick: () -> Unit, content: @Composable 
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
     )
-}
-
-@Composable
-internal fun HomeProBanner(enabled: Boolean, onClick: () -> Unit) {
-    ProCard(enabled, onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            WorkspaceGlyph(WorkspaceGlyphKind.Effects, ProGold, Modifier.size(24.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(R.string.pro_home_title), color = TextPrimary,
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.pro_home_detail), color = TextSecondary,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            WorkspaceGlyph(WorkspaceGlyphKind.Back, ProGold, Modifier.size(18.dp).rotate(180f))
-        }
-    }
 }
 
 @Composable

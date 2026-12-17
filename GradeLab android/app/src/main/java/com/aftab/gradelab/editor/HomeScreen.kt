@@ -1,42 +1,35 @@
 package com.aftab.gradelab.editor
 
+import android.content.ClipData
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.text.format.DateUtils
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +38,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +51,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -67,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import com.aftab.gradelab.R
+import com.aftab.gradelab.feedback.FeedbackClient
+import com.aftab.gradelab.purchases.ProGold
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
@@ -75,6 +72,8 @@ import com.aftab.gradelab.ui.theme.Raised
 import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private val HomeCard = RoundedCornerShape(18.dp)
 
@@ -93,6 +92,11 @@ internal fun HomeScreen(
     onDeleteTake: (CameraTake) -> Unit,
     onSettings: () -> Unit,
     onExplorePro: (() -> Unit)?,
+    onChooseTool: (GradeTool?) -> Unit,
+    onSample: () -> Unit,
+    onFeedback: () -> Unit,
+    feedbackOpen: Boolean,
+    shareTake: suspend (CameraTake) -> Uri,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -103,6 +107,25 @@ internal fun HomeScreen(
     var screenGradeOpen by rememberSaveable { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SavedProject?>(null) }
     var pendingTakeDelete by remember { mutableStateOf<CameraTake?>(null) }
+    var tool by rememberSaveable { mutableStateOf<HomeTool?>(null) }
+    var library by rememberSaveable { mutableStateOf(false) }
+    val homeScroll = rememberLazyListState()
+    val toolScroll = rememberLazyListState()
+    val libraryScroll = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf<String?>(null) }
+    var dismissed by remember { mutableStateOf(preferences.getBoolean("feedback_dismissed", false)) }
+    val invite by produceState(false, dismissed, feedbackOpen) {
+        value = !dismissed && !feedbackOpen && try {
+            FeedbackClient(context).cachedReceipt() == null
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) { false }
+    }
+    fun back() {
+        if (library) library = false else tool = null
+    }
+    BackHandler(library || tool != null) { back() }
     val grade = HomeGrade(hue, vibrance, lift)
     val accent = grade.accent()
     val background = grade.surface(Background)
@@ -117,13 +140,24 @@ internal fun HomeScreen(
         primary = accent, onPrimary = Background, background = background, surface = panel,
         surfaceContainerLow = panel, surfaceContainer = raised,
     )) {
-        Box(modifier.background(background).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(modifier.background(background).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val columns = when {
+                LocalDensity.current.fontScale >= 1.5f || maxWidth < 330.dp -> 1
+                maxWidth >= 752.dp -> 4
+                else -> 2
+            }
             LazyColumn(
-                Modifier.widthIn(max = 800.dp).fillMaxSize().padding(horizontal = 16.dp),
+                Modifier.widthIn(max = 980.dp).fillMaxSize().padding(horizontal = 16.dp),
+                state = if (library) libraryScroll else if (tool != null) toolScroll else homeScroll,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 20.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                item {
+                if (library || tool != null) item {
+                    TextButton(onClick = ::back) {
+                        WorkspaceGlyph(WorkspaceGlyphKind.Back, accent, Modifier.size(18.dp))
+                        Text(stringResource(if (library) tool?.panel?.label ?: R.string.home_back else R.string.home_back))
+                    }
+                } else item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             if (screenGradeOpen) saveAppearance()
@@ -136,16 +170,26 @@ internal fun HomeScreen(
                         Column(Modifier.weight(1f).padding(start = 6.dp)) {
                             Text(stringResource(R.string.app_name), color = TextPrimary,
                                 style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
+                                maxLines = 1, softWrap = false,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 32.sp, stepSize = 1.sp),
                                 modifier = Modifier.semantics { heading() })
-                            Text(stringResource(R.string.home_tagline), color = TextSecondary,
-                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (onExplorePro != null) {
+                            val unlock = stringResource(R.string.pro_home_title)
+                            TextButton(onClick = onExplorePro, enabled = !busy, modifier = Modifier.semantics {
+                                contentDescription = unlock
+                            }) {
+                                Text(stringResource(R.string.home_pro_badge), Modifier.border(1.dp, ProGold, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp), color = ProGold,
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
                         }
                         IconButton(onClick = onSettings) {
                             Icon(Icons.Default.Settings, stringResource(R.string.settings))
                         }
                     }
                 }
-                if (screenGradeOpen) item {
+                if (!library && tool == null && screenGradeOpen) item {
                     Column(
                         Modifier.fillMaxWidth().clip(HomeCard).background(panel).border(1.dp, accent.copy(alpha = .30f), HomeCard)
                             .padding(16.dp),
@@ -176,33 +220,74 @@ internal fun HomeScreen(
                             ::saveAppearance, resetValue = 0f)
                     }
                 }
-                if (onExplorePro != null) item {
-                    HomeProBanner(enabled = !importing, onClick = onExplorePro)
+                if (!library) item {
+                    HomeShowcase(tool, busy, onExplorePro != null, onCamera, sample = {
+                        onChooseTool(tool?.panel ?: GradeTool.Looks)
+                        onSample()
+                    }, choose = { selected ->
+                        tool = selected
+                        scope.launch { toolScroll.scrollToItem(0) }
+                    }, pick = { kind, files ->
+                        onChooseTool(tool?.panel)
+                        onImport(kind, files)
+                    })
                 }
-                item { ImportHero(panel, raised, busy, importing, onImport, onCamera) }
-                if (cameraTakes.isNotEmpty()) item {
-                    Text(stringResource(R.string.camera_pending), Modifier.semantics { heading() },
-                        color = TextPrimary, style = MaterialTheme.typography.titleMedium)
-                }
-                items(cameraTakes, key = { "camera-${it.id}" }) { take ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(HomeCard).background(panel).border(1.dp, Outline, HomeCard)
-                            .clickable(enabled = !busy) { onOpenTake(take) }.padding(start = 16.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(take.name, Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
-                        IconButton(enabled = !busy, onClick = { pendingTakeDelete = take }) {
-                            Icon(Icons.Default.Delete, stringResource(R.string.camera_delete_action), tint = TextSecondary)
+                if (!library && cameraTakes.isNotEmpty()) item {
+                    Column(Modifier.fillMaxWidth().background(panel, HomeCard).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.camera_pending), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.home_take_hint), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                        for (take in cameraTakes) {
+                            val available = !busy && sharing == null
+                            Row(Modifier.fillMaxWidth().background(raised, RoundedCornerShape(12.dp)),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f).clickable(enabled = available) {
+                                    onChooseTool(tool?.panel)
+                                    onOpenTake(take)
+                                }.heightIn(min = 52.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                    Text(take.name, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                val title = stringResource(R.string.share_export)
+                                IconButton(enabled = available, modifier = Modifier.semantics { contentDescription = title },
+                                    onClick = {
+                                        sharing = take.id
+                                        scope.launch {
+                                            try {
+                                                val uri = shareTake(take)
+                                                val send = Intent(Intent.ACTION_SEND).apply {
+                                                    type = take.type.mime
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    clipData = ClipData.newRawUri(title, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(send, title))
+                                            } catch (cancel: CancellationException) {
+                                                throw cancel
+                                            } catch (_: Exception) {
+                                                Toast.makeText(context, R.string.share_unavailable, Toast.LENGTH_SHORT).show()
+                                            } finally {
+                                                sharing = null
+                                            }
+                                        }
+                                    }) {
+                                    if (sharing == take.id) CircularProgressIndicator(Modifier.size(19.dp))
+                                    else WorkspaceGlyph(WorkspaceGlyphKind.Share, accent, Modifier.size(20.dp))
+                                }
+                                IconButton(enabled = available, onClick = { pendingTakeDelete = take }) {
+                                    Icon(Icons.Default.Delete, stringResource(R.string.camera_delete_action), tint = TextSecondary)
+                                }
+                            }
                         }
                     }
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.home_recents), Modifier.weight(1f).semantics { heading() },
-                            color = TextPrimary, style = MaterialTheme.typography.titleMedium)
-                        if (projects.isNotEmpty()) {
-                            Text(stringResource(R.string.project_count, projects.size), color = TextSecondary,
-                                style = MaterialTheme.typography.labelMedium)
+                        HomeSectionTitle(stringResource(if (library) R.string.home_library else R.string.home_recents), Modifier.weight(1f))
+                        if (!library && projects.isNotEmpty()) TextButton(onClick = {
+                            library = true
+                            scope.launch { libraryScroll.scrollToItem(0) }
+                        }) {
+                            Text(stringResource(R.string.home_view_all))
                         }
                     }
                 }
@@ -218,9 +303,40 @@ internal fun HomeScreen(
                         }
                     }
                 }
-                items(projects, key = { it.id }) { project ->
-                    ProjectCard(project, panel, busy, thumbnail, { onOpen(project) }, { pendingDelete = project })
+                if (library) items(projects, key = { it.id }) { project ->
+                    ProjectCard(project, panel, busy, thumbnail, {
+                        onChooseTool(tool?.panel)
+                        onOpen(project)
+                    }, { pendingDelete = project })
+                } else items(projects.take(4).chunked(columns)) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (project in row) androidx.compose.runtime.key(project.id) {
+                            ProjectTile(project, raised, busy, thumbnail, {
+                                onChooseTool(tool?.panel)
+                                onOpen(project)
+                            }, { pendingDelete = project }, Modifier.weight(1f))
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
+                if (invite && !library && tool == null) item {
+                    Row(Modifier.fillMaxWidth().clip(HomeCard).background(panel), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable(onClick = onFeedback).padding(16.dp)) {
+                            Text(stringResource(R.string.home_feedback), fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.home_feedback_hint), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        IconButton(onClick = {
+                            dismissed = true
+                            preferences.edit { putBoolean("feedback_dismissed", true) }
+                        }) { Icon(Icons.Default.Close, stringResource(R.string.home_feedback_dismiss), tint = TextSecondary) }
+                    }
+                }
+            }
+            if (importing) Row(Modifier.align(Alignment.BottomCenter).padding(20.dp)
+                .background(raised, HomeCard).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.opening_media))
             }
         }
         pendingDelete?.let { project ->
@@ -252,81 +368,45 @@ internal fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ImportHero(
-    panel: Color,
-    raised: Color,
-    busy: Boolean,
-    importing: Boolean,
-    onImport: (MediaKind, Boolean) -> Unit,
-    onCamera: (() -> Unit)?,
+private fun ProjectTile(
+    project: SavedProject, surface: Color, busy: Boolean, thumbnail: suspend (SavedProject) -> Bitmap?,
+    open: () -> Unit, delete: () -> Unit, modifier: Modifier,
 ) {
-    var files by remember { mutableStateOf(false) }
-    val controlShape = RoundedCornerShape(10.dp)
-    Box(Modifier.fillMaxWidth().clip(HomeCard).background(panel).border(1.dp, Outline, HomeCard)) {
-        Canvas(Modifier.matchParentSize()) {
-            val step = 23.dp.toPx()
-            val rule = Color.White.copy(alpha = .035f)
-            var x = step
-            while (x < size.width) {
-                drawLine(rule, Offset(x, 0f), Offset(x, size.height))
-                x += step
-            }
-            var y = step
-            while (y < size.height) {
-                drawLine(rule, Offset(0f, y), Offset(size.width, y))
-                y += step
+    val preview by produceState<Bitmap?>(null, project.id) { value = thumbnail(project) }
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = !busy, onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.65f).clip(RoundedCornerShape(12.dp)).background(surface),
+            contentAlignment = Alignment.Center) {
+            val image = preview
+            if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else WorkspaceGlyph(if (project.kind == MediaKind.Video) WorkspaceGlyphKind.Timeline else WorkspaceGlyphKind.Photo,
+                TextSecondary, Modifier.size(24.dp))
+            Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(.65f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp)) {
+                val timeline = project.timeline
+                if (timeline != null) Text(LocalDurationFormat.current.format(timeline.durationMs, project.canvasFor(timeline).exportFps),
+                    style = MaterialTheme.typography.labelSmall, color = Color.White)
+                else WorkspaceGlyph(WorkspaceGlyphKind.Photo, Color.White, Modifier.size(14.dp))
             }
         }
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.home_hero_label), color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp))
-            Text(stringResource(R.string.home_hero_title), color = TextPrimary,
-                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.home_hero_detail), color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
-            if (onCamera != null) OutlinedButton(
-                onClick = onCamera, enabled = !busy, shape = controlShape,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = raised, contentColor = TextPrimary),
-            ) { Text(stringResource(R.string.camera_open)) }
-            Button(
-                onClick = { onImport(MediaKind.Video, false) }, enabled = !busy,
-                shape = controlShape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.home_import_videos), Modifier.padding(start = 8.dp))
-            }
-            OutlinedButton(
-                onClick = { onImport(MediaKind.Photo, false) }, enabled = !busy,
-                shape = controlShape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = raised, contentColor = TextPrimary),
-            ) {
-                WorkspaceGlyph(WorkspaceGlyphKind.Photo, TextPrimary, Modifier.size(17.dp))
-                Text(stringResource(R.string.import_photo), Modifier.padding(start = 8.dp))
-            }
-            Box(Modifier.align(Alignment.CenterHorizontally)) {
-                TextButton(onClick = { files = true }, enabled = !busy) {
-                    WorkspaceGlyph(WorkspaceGlyphKind.Folder, TextSecondary, Modifier.size(16.dp))
-                    Text(stringResource(R.string.home_import_files), Modifier.padding(start = 8.dp), color = TextSecondary)
-                }
-                GradeLabMenu(expanded = files, onDismissRequest = { files = false }) {
-                    GradeLabMenuItem(
-                        text = { Text(stringResource(R.string.home_import_videos)) },
-                        onClick = { files = false; onImport(MediaKind.Video, true) },
-                    )
-                    GradeLabMenuItem(
-                        text = { Text(stringResource(R.string.import_photo)) },
-                        onClick = { files = false; onImport(MediaKind.Photo, true) },
-                    )
-                }
-            }
-            if (importing) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LoadingIndicator(Modifier.size(28.dp))
-                    Text(stringResource(R.string.opening_media), color = TextSecondary)
-                }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(project.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall)
+            ProjectOptions(busy, open, delete)
+        }
+    }
+}
+
+@Composable
+private fun ProjectOptions(busy: Boolean, open: () -> Unit, delete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }, enabled = !busy) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.project_options), tint = TextSecondary)
+        }
+        GradeLabMenu(menu, { menu = false }) {
+            MenuAction(R.string.home_open, WorkspaceGlyphKind.Folder) { menu = false; open() }
+            MenuAction(R.string.delete_project, WorkspaceGlyphKind.Delete, destructive = true) { menu = false; delete() }
         }
     }
 }
@@ -341,7 +421,6 @@ private fun ProjectCard(
     delete: () -> Unit,
 ) {
     val preview by produceState<Bitmap?>(null, project.id) { value = thumbnail(project) }
-    var menu by remember { mutableStateOf(false) }
     val video = project.kind == MediaKind.Video
     val timeline = project.timeline
     val canvas = timeline?.let(project::canvasFor)
@@ -370,17 +449,7 @@ private fun ProjectCard(
                 Text(DateUtils.getRelativeTimeSpanString(project.updatedAt).toString(), maxLines = 1, color = TextSecondary,
                     style = MaterialTheme.typography.labelSmall)
             }
-            Box {
-                IconButton(onClick = { menu = true }, enabled = !busy) {
-                    Icon(Icons.Default.MoreVert, stringResource(R.string.project_options), tint = TextSecondary)
-                }
-                GradeLabMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    MenuAction(R.string.delete_project, WorkspaceGlyphKind.Delete, destructive = true) {
-                        menu = false
-                        delete()
-                    }
-                }
-            }
+            ProjectOptions(busy, open, delete)
         }
     }
 }

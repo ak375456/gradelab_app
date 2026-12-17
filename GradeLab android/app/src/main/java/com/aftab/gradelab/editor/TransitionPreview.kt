@@ -96,6 +96,13 @@ private class TransitionPreviewShader(
         TimelineTransitionShader.replace("TRANSITION_SAMPLER", EDGE_SAMPLER))).apply {
         setBufferAttribute("aPosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
     }
+    // Render the opposite clip once. Inlining mask and blur into every transition
+    // sample can overwhelm mobile GL compilers even for a simple slide.
+    private val edgeProgram = GlProgram(VERTEX, EDGE_FRAGMENT).apply {
+        setBufferAttribute("aPosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+    }
+    private val placedEdge = MaskPassTargets(hdr = false)
+    private lateinit var edgeSize: ExportDimensions
     private val target = MaskPassTargets(hdr = false)
     private val polygons = MaskDistanceTexture()
     private var grader: StillGradeRenderer? = null
@@ -104,6 +111,7 @@ private class TransitionPreviewShader(
     private var aspect = 1f
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
+        edgeSize = previewDimensions(inputWidth, inputHeight, 720)
         aspect = inputWidth.toFloat() / inputHeight
         return Size(inputWidth, inputHeight)
     }
@@ -116,12 +124,7 @@ private class TransitionPreviewShader(
             val bitmap = span?.cut?.previewEdge(incoming, assets)?.let { frames[it] }
             val enabled = span != null && opposite != null && bitmap != null
             var edgeTexture = inputTexId
-            var placement = ClipPlacement.Identity
             var alpha = 1f
-            var camera = CameraCorrection(0f, 0f, 0f, 1f)
-            var projection = CameraProjection.Identity
-            var edgeAspect = 1f
-            val edgeReframe = opposite?.reframe(presentationTimeUs)
             if (span != null && opposite != null && bitmap != null) {
                 if (uploaded !== bitmap) {
                     if (bitmapTexture != 0) GlUtil.deleteTexture(bitmapTexture)
@@ -135,30 +138,38 @@ private class TransitionPreviewShader(
                 target.use(0) {
                     opposite.drawStill(grading, bitmapTexture, bitmap.width, bitmap.height, presentationTimeUs)
                 }
-                edgeTexture = target.texture(0)
                 val framing = opposite.framing(presentationTimeUs)
-                projection = framing.camera
-                edgeAspect = bitmap.width.toFloat() / bitmap.height
-                placement = framing.placement(if (edgeReframe == null) edgeAspect else aspect, aspect)
-                camera = opposite.stabilization(presentationTimeUs) ?: camera
+                val reframe = opposite.reframe(presentationTimeUs)
+                val edgeAspect = bitmap.width.toFloat() / bitmap.height
+                val placement = framing.placement(if (reframe == null) edgeAspect else aspect, aspect)
+                val zero = placement.toSource(MaskUv(0f, 0f))
+                val right = placement.toSource(MaskUv(1f, 0f)) - zero
+                val down = placement.toSource(MaskUv(0f, 1f)) - zero
+                val camera = opposite.stabilization(presentationTimeUs) ?: CameraCorrection(0f, 0f, 0f, 1f)
                 alpha = if (opposite.matteVisible()) 1f else framing.opacity
+                placedEdge.prepare(edgeSize.width, edgeSize.height, 1)
+                placedEdge.use(0) {
+                    edgeProgram.use()
+                    edgeProgram.setSamplerTexIdUniform("uEdge", target.texture(0), 0)
+                    edgeProgram.setFloatsUniform("uEdgePose", floatArrayOf(camera.x, camera.y, cos(camera.roll), sin(camera.roll)))
+                    edgeProgram.setFloatsUniform("uEdgeAperture", floatArrayOf(framing.camera.frameWidth, framing.camera.frameHeight))
+                    edgeProgram.setFloatsUniform("uEdgeCamera", floatArrayOf(edgeAspect, camera.zoom))
+                    edgeProgram.setLayerMask(opposite.layerMask(presentationTimeUs), polygons, target.texture(0), 1)
+                    edgeProgram.setReframe(reframe, edgeAspect, aspect)
+                    edgeProgram.setFloatsUniform("uSourceOrigin", floatArrayOf(zero.x, zero.y))
+                    edgeProgram.setFloatsUniform("uSourceAxes", floatArrayOf(right.x, right.y, down.x, down.y))
+                    edgeProgram.bindAttributesAndUniforms()
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                    GlUtil.checkGlError()
+                }
+                edgeTexture = placedEdge.texture(0)
             }
-            val zero = placement.toSource(MaskUv(0f, 0f))
-            val right = placement.toSource(MaskUv(1f, 0f)) - zero
-            val down = placement.toSource(MaskUv(0f, 1f)) - zero
             val liveGrade = if (!opacityBaked && span != null) grade(clipId) else null
             val liveAlpha = if (liveGrade == null || liveGrade.matteVisible()) 1f else liveGrade.framing(presentationTimeUs).opacity
             program.use()
             program.setSamplerTexIdUniform("uLive", inputTexId, 0)
             program.setSamplerTexIdUniform("uEdge", edgeTexture, 1)
-            program.setFloatsUniform("uEdgePose", floatArrayOf(camera.x, camera.y, cos(camera.roll), sin(camera.roll)))
-            program.setFloatsUniform("uEdgeAperture", floatArrayOf(projection.frameWidth, projection.frameHeight))
-            program.setFloatsUniform("uEdgeCamera", floatArrayOf(edgeAspect, camera.zoom))
-            program.setLayerMask(opposite?.layerMask(presentationTimeUs), polygons, edgeTexture, 2)
-            program.setReframe(edgeReframe, edgeAspect, aspect)
             program.setFloatsUniform("uFrame", floatArrayOf(aspect, if (incoming) 1f else 0f, liveAlpha, alpha))
-            program.setFloatsUniform("uSourceOrigin", floatArrayOf(zero.x, zero.y))
-            program.setFloatsUniform("uSourceAxes", floatArrayOf(right.x, right.y, down.x, down.y))
             program.setFloatUniform("uTransitionWhite", 1f)
             program.setFloatsUniform("uEffect", floatArrayOf(
                 if (enabled) span.transition.style.shaderId.toFloat() else -1f,
@@ -179,6 +190,8 @@ private class TransitionPreviewShader(
         } finally {
             grader?.close()
             target.close()
+            placedEdge.close()
+            edgeProgram.delete()
             polygons.close()
             if (bitmapTexture != 0) GlUtil.deleteTexture(bitmapTexture)
             uploaded = null
@@ -196,7 +209,16 @@ private class TransitionPreviewShader(
             }
         """
 
-        const val EDGE_SAMPLER = """
+        const val EDGE_FRAGMENT = """
+            precision highp float;
+            varying vec2 vUv;
+            uniform sampler2D uEdge;
+            uniform vec2 uSourceOrigin;
+            uniform vec4 uSourceAxes, uEdgePose;
+            uniform vec2 uEdgeCamera, uEdgeAperture;
+            $LayerMaskGlsl
+            $ReframeUniforms
+
             vec4 reframeSource(vec2 scene) {
                 vec2 aspect = vec2(uEdgeCamera.x, 1.0);
                 vec2 offset = (scene - 0.5) * aspect / uEdgeCamera.y - uEdgePose.xy;
@@ -205,17 +227,24 @@ private class TransitionPreviewShader(
                 return vec4(edge.rgb, edge.a * layerCoverage(source));
             }
             $ReframeSampling
+            void main() {
+                vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+                if (any(greaterThan(abs(uv - 0.5) * 2.0, uEdgeAperture))) { gl_FragColor = vec4(0.0); return; }
+                vec2 scene = uSourceOrigin + uSourceAxes.xy * uv.x + uSourceAxes.zw * uv.y;
+                if (scene.x < 0.0 || scene.x > 1.0 || scene.y < 0.0 || scene.y > 1.0) { gl_FragColor = vec4(0.0); return; }
+                vec4 edge = reframePixel(scene);
+                gl_FragColor = vec4(edge.rgb * edge.a, edge.a);
+            }
+        """
+
+        const val EDGE_SAMPLER = """
             vec4 transitionSample(vec4 tile, vec2 uv) {
                 if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
                 if (tile.x == uFrame.y) {
                     vec4 live = texture2D(uLive, vec2(uv.x, 1.0 - uv.y));
                     return vec4(live.rgb * live.a, live.a) * uFrame.z;
                 }
-                if (any(greaterThan(abs(uv - 0.5) * 2.0, uEdgeAperture))) return vec4(0.0);
-                vec2 scene = uSourceOrigin + uSourceAxes.xy * uv.x + uSourceAxes.zw * uv.y;
-                if (scene.x < 0.0 || scene.x > 1.0 || scene.y < 0.0 || scene.y > 1.0) return vec4(0.0);
-                vec4 edge = reframePixel(scene);
-                return vec4(edge.rgb * edge.a, edge.a) * uFrame.w;
+                return texture2D(uEdge, vec2(uv.x, 1.0 - uv.y)) * uFrame.w;
             }
         """
 
@@ -226,11 +255,6 @@ private class TransitionPreviewShader(
             uniform sampler2D uEdge;
             uniform vec4 uFrame;
             uniform vec3 uEffect;
-            uniform vec2 uSourceOrigin;
-            uniform vec4 uSourceAxes, uEdgePose;
-            uniform vec2 uEdgeCamera, uEdgeAperture;
-            $LayerMaskGlsl
-            $ReframeUniforms
             $HdrWorkingShader
             const vec4 uTile = vec4(0.0);
             const vec4 uNextTile = vec4(1.0);

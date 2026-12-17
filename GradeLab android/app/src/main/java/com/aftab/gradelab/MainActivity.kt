@@ -51,6 +51,7 @@ import com.aftab.gradelab.editor.LocalDurationFrameRate
 import com.aftab.gradelab.editor.EditorSettingsDialog
 import com.aftab.gradelab.editor.ExportDialog
 import com.aftab.gradelab.editor.FrameStepRange
+import com.aftab.gradelab.editor.GradeTool
 import com.aftab.gradelab.editor.HomeScreen
 import com.aftab.gradelab.editor.MediaKind
 import com.aftab.gradelab.editor.MaskTrackingDialog
@@ -134,8 +135,11 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
             else -> videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
         }
     }
+    var launchTool by rememberSaveable { mutableStateOf<GradeTool?>(null) }
     val source = state.source
-    LaunchedEffect(source) { if (source != null) cameraOpen = false }
+    LaunchedEffect(source) {
+        if (source != null) cameraOpen = false else if (!state.importing) launchTool = null
+    }
     BackHandler(enabled = source != null && state.export == null && state.maskTracking == null && !settings) { model.closeClip() }
 
     val message = state.message?.let { stringResource(it) }
@@ -172,15 +176,20 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
                     },
                     onOpen = model::openProject,
                     onDelete = model::deleteProject,
-                    onCamera = { cameraOpen = true }.takeIf { hasCamera },
+                    onCamera = { launchTool = null; cameraOpen = true }.takeIf { hasCamera },
                     onOpenTake = model::openCameraTake,
                     onDeleteTake = model::deleteCameraTake,
                     onSettings = { settings = true },
+                    onChooseTool = { launchTool = it },
+                    onSample = { model.openSampleClip() },
+                    onFeedback = { feedback = true },
+                    feedbackOpen = feedback,
+                    shareTake = model::shareableTake,
                     modifier = screen,
                 )
             } else {
                 EditorScreen(source, model, { chooseMedia(source.kind, false) }, compactColor, { settings = true },
-                    screen.consumeWindowInsets(padding), timelinePreferences)
+                    screen.consumeWindowInsets(padding), timelinePreferences, initialTool = launchTool)
             }
         }
 

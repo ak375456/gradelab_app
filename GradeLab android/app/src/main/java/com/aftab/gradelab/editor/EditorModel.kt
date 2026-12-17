@@ -520,6 +520,31 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun openSampleClip() {
+        val sample = Uri.parse("android.resource://${context.packageName}/${R.raw.onboarding_before}")
+        importMedia(listOf(sample), MediaKind.Video)
+    }
+
+    // Share only the selected movie via the same temporary directory as finished exports.
+    // A hard link keeps a large recording readable even after it moves into a project.
+    suspend fun shareableTake(take: CameraTake): Uri = withContext(cameraTakeDispatcher) {
+        check(take.file.isFile && take.file.length() > 0)
+        check(exportDirectory.isDirectory || exportDirectory.mkdirs())
+        val target = File(exportDirectory, "${UUID.randomUUID()}.${take.type.extension}")
+        try {
+            try {
+                android.system.Os.link(take.file.path, target.path)
+            } catch (_: android.system.ErrnoException) {
+                take.file.copyTo(target)
+            }
+            FileProvider.getUriForFile(context, "${context.packageName}.exports", target,
+                "${take.name}.${take.type.extension}")
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+    }
+
     fun importMedia(uris: List<Uri>, kind: MediaKind) {
         val sources = if (kind == MediaKind.Photo) uris.take(1) else uris.distinct()
         if (sources.isEmpty() || loadingProjects || state.importing || state.export != null) return
@@ -864,7 +889,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     private suspend fun importVideoAsset(uri: Uri, id: String): VideoAsset {
-        val name = sourceName(context, uri, context.getString(R.string.untitled_clip))
+        val name = if (uri.scheme == "android.resource") context.getString(R.string.home_sample_title)
+        else sourceName(context, uri, context.getString(R.string.untitled_clip))
         store.copySource(id, MediaKind.Video, uri)
         val original = store.originalVideoFile(id)
         val originalUri = Uri.fromFile(original)

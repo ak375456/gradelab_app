@@ -2,6 +2,9 @@ package com.aftab.gradelab.editor
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,7 +42,7 @@ private val Channels = listOf(Color(0xFFFF7380), Color(0xFF64D890), Color(0xFF68
 private const val DefaultScopeIntensity = .8f
 
 @Composable
-internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay: (ScopeDisplay) -> Unit) {
+internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay: (ScopeDisplay) -> Unit, docked: Boolean = false) {
     val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
     var mode by rememberSaveable { mutableStateOf(ScopeMode.Histogram) }
     androidx.compose.runtime.LaunchedEffect(pro.hasPro) {
@@ -48,7 +51,12 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
     var expanded by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var intensity by rememberSaveable { mutableFloatStateOf(DefaultScopeIntensity) }
-    Column(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 14.dp, vertical = 4.dp)) {
+    val panel = when {
+        !docked -> Modifier.fillMaxWidth()
+        settings -> Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        else -> Modifier.fillMaxSize()
+    }
+    Column(panel.background(Panel).padding(horizontal = 14.dp, vertical = 4.dp)) {
         if (frame?.videoColor?.isHdr == true) Text(stringResource(frame.videoColor.label),
             color = TextSecondary, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -56,7 +64,7 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
                 if (it == ScopeMode.Histogram || pro.requirePro("Monitor your grade with Pro waveform, RGB parade and vectorscope.")) mode = it
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { expanded = !expanded }) {
+                if (!docked) TextButton(onClick = { expanded = !expanded }) {
                     Text(stringResource(if (expanded) R.string.scope_collapse else R.string.scope_expand))
                 }
                 EditorIconButton(WorkspaceGlyphKind.More, stringResource(R.string.scope_settings), true) { settings = !settings }
@@ -78,7 +86,8 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
             Text(stringResource(R.string.sampling_scope), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             return
         }
-        ScopePlot(frame, mode, intensity, Modifier.fillMaxWidth().height(if (expanded) 155.dp else 66.dp))
+        val trace = if (docked && !settings) Modifier.weight(1f) else Modifier.height(if (expanded) 155.dp else 66.dp)
+        ScopePlot(frame, mode, intensity, trace.fillMaxWidth())
     }
 }
 
