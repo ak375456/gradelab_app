@@ -243,7 +243,7 @@ private fun parseTransformValue(text: String): Float? {
 @UnstableApi
 @Composable
 internal fun FramingDragOverlay(
-    model: EditorModel, clipId: String, canvasAspect: Float, sourceAspect: Float, framing: ClipFraming, inspectionZoom: Int,
+    model: EditorModel, clipId: String, canvasAspect: Float, sourceAspect: Float, framing: ClipFraming, inspectionZoom: PreviewViewport,
 ) {
     val current by rememberUpdatedState(framing)
     fun frame(width: Float, height: Float) = MaskRect(0f, 0f, width, height).fit(canvasAspect)
@@ -274,7 +274,7 @@ internal fun FramingDragOverlay(
                         token = model.beginFramingDrag(clipId) ?: break
                     }
                     token?.let { drag ->
-                        val units = 10_000f / inspectionZoom
+                        val units = 100f / inspectionZoom.scale
                         val authored = camera.authoredDelta(MaskUv(delta.x * units / canvas.width,
                             delta.y * units / canvas.height), canvasAspect)
                         model.dragFraming(drag, authored.x.roundToInt(), authored.y.roundToInt(), factor, rotation)

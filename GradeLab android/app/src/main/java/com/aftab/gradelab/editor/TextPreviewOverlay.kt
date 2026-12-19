@@ -42,7 +42,7 @@ private data class TextOutline(
 @UnstableApi
 @Composable
 internal fun TextPreviewOverlay(
-    model: EditorModel, item: PlacedClip, canvas: VideoAsset, zoom: Int,
+    model: EditorModel, item: PlacedClip, canvas: VideoAsset, zoom: PreviewViewport,
     camera: CameraProjection = CameraProjection.Identity,
 ) {
     if (camera.opacity <= 0f) return
@@ -63,15 +63,15 @@ internal fun TextPreviewOverlay(
     val latest by rememberUpdatedState(layer)
     val latestPose by rememberUpdatedState(pose)
     val latestPivot by rememberUpdatedState(pivot)
-    val inspection = zoom / 100f
+    val inspection = zoom.scale
     fun fitted(width: Float, height: Float) = MaskRect(0f, 0f, width, height).fit(canvas.width.toFloat() / canvas.height)
     val latestCamera by rememberUpdatedState(camera)
     fun outline(frame: MaskRect, bounds: RectF, layer: TextLayer, pose: TextPose, projection: CameraProjection): TextOutline {
         val at = projection.position(MaskUv(layer[TextField.X] + pose.x, layer[TextField.Y] + pose.y), aspect)
         val sx = frame.width / canvas.width * inspection * projection.scale
         val sy = frame.height / canvas.height * inspection * projection.scale
-        val x = frame.left + frame.width * (.5f + (at.x - .5f) * inspection)
-        val y = frame.top + frame.height * (.5f + (at.y - .5f) * inspection)
+        val x = frame.left + frame.width * (.5f + zoom.x + (at.x - .5f) * inspection)
+        val y = frame.top + frame.height * (.5f + zoom.y + (at.y - .5f) * inspection)
         val w = bounds.width() * sx * layer[TextField.Scale] * layer[TextField.ScaleX] * pose.scale
         val h = bounds.height() * sy * layer[TextField.Scale] * layer[TextField.ScaleY] * pose.scale
         val pivotX = layer[TextField.PivotX]

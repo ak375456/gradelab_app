@@ -102,3 +102,9 @@ internal fun VideoClip.resetGradeTool(tool: GradeTool, maskId: String? = null): 
         else -> copy(grade = reset)
     }
 }
+
+// Applying a saved preset changes the base, leaving the clip's animation and local edits intact.
+internal fun VideoClip.applyingPreset(preset: GradeSettings): VideoClip = copy(
+    grade = preset.copy(localMask = grade.localMask, masks = grade.masks, cutout = grade.cutout,
+        relight = if (preset.relight.analysis == null) grade.relight else preset.relight),
+)

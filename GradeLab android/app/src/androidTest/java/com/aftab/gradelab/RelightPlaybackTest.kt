@@ -47,6 +47,46 @@ class RelightPlaybackTest {
 
     @Test fun highQualityExport() = checkVideo(play = false)
 
+    @Test fun trimmedAnalysisSurvivesCancellationAndReopen() = runBlocking {
+        val input = File.createTempFile("depth-trim-", ".mp4", context.cacheDir)
+        val asset = VideoAsset(UUID.randomUUID().toString(), "Trim", 2400, 40, 320, 180, false)
+        val clip = asset.fullClip("test").copy(startMs = 400, endMs = 1800)
+        val store = RelightStore(context)
+        try {
+            instrumentation.context.assets.open("graphic-track-motion.mp4").use { data ->
+                input.outputStream().use { data.copyTo(it) }
+            }
+            suspend fun run(maps: RelightStore, high: Boolean, report: (Int) -> Unit) =
+                maps.analyze(context, Uri.fromFile(input), asset.durationMs, depthSize(320, 180, high), high,
+                    asset.id, clip.depthWindow(asset, high), 1200, paused = {}, progress = report)
+            val job = launch { run(store, false) { if (it > 10) cancel() } }
+            job.join()
+            assertTrue(job.isCancelled)
+            val reopened = RelightStore(context)
+            assertTrue(reopened.coverage(asset, clip, false) in 1..99)
+            assertEquals(0, reopened.coverage(asset, clip, true))
+            val key = depthKey(asset.id, false)
+            val first = requireNotNull(reopened.frame(key, 1200))
+            assertNull(reopened.frame(key, 400))
+            assertEquals(key, run(reopened, false) {})
+            assertEquals(100, reopened.coverage(asset, clip, false))
+            assertArrayEquals(first.data, requireNotNull(RelightStore(context).frame(key, 1200)).data)
+            assertNull(reopened.frame(key, 2300))
+            val high = run(reopened, true) {}
+            assertEquals(100, reopened.coverage(asset, clip, true))
+            assertEquals(384, requireNotNull(reopened.frame(high, 1200)).width)
+            val reused = mutableListOf<Int>()
+            run(reopened, true) { reused.add(it) }
+            assertEquals(listOf(100), reused)
+            reopened.clear(asset.id)
+            assertNull(reopened.frame(high, 1200))
+            assertEquals(0, reopened.coverage(asset, clip, false))
+        } finally {
+            store.clear(asset.id)
+            input.delete()
+        }
+    }
+
     @Test fun cancelledAnalysisCanRestartWithoutPartialDepth() = runBlocking {
         val root = File(context.cacheDir, "relight-${UUID.randomUUID()}")
         check(root.mkdir())

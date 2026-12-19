@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,7 +103,7 @@ internal fun ReframePanel(
         val canvasAspect = canvas.width.toFloat() / canvas.height
         val enabled = canEdit && inside
         val keyTime = clip.sourceFrameAt(localMs, asset.frameMs)
-        val hasFrame = ReframeField.framing.all { field -> clip.animation.frames(field).any { it.sourceMs == keyTime } }
+        val hasFrame = ReframeField.framing(reframe.cropFit).all { field -> clip.animation.frames(field).any { it.sourceMs == keyTime } }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -161,10 +162,17 @@ internal fun ReframePanel(
                 }
             }
         }
+        GradeSegmentedSelector(listOf(false, true), reframe.cropFit,
+            { if (it) R.string.reframe_fit else R.string.reframe_fill }, enabled) { fit ->
+            model.adjustReframe(clip.id) { it.copy(cropFit = fit) }
+            model.commitGrade()
+            if (fit) showFrame(true)
+        }
         if (inside && showsFrame) {
             val hint = when {
                 graphic.picking != null -> R.string.graphic_tracking_pick
                 pickingFocus -> R.string.reframe_focus_hint
+                reframe.cropFit -> R.string.reframe_resize_hint
                 else -> R.string.reframe_drag_hint
             }
             Text(stringResource(hint), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
@@ -185,7 +193,8 @@ internal fun ReframePanel(
             Text(stringResource(if (hasFrame) R.string.reframe_remove_keyframe else R.string.reframe_add_keyframe))
         }
         KeyframeSection(model, canEdit, compact = true, propertyFilter = { it is ReframeField })
-        val fields = listOf(ReframeField.Zoom, ReframeField.PanX, ReframeField.PanY)
+        val fields = listOf(ReframeField.Zoom, ReframeField.PanX, ReframeField.PanY, ReframeField.Roll) +
+            if (reframe.cropFit) listOf(ReframeField.Width, ReframeField.Height) else emptyList()
         fun set(field: ReframeField, target: Float) = model.adjustReframe(clip.id) {
             it.adjusting(field, target, sourceAspect, canvasAspect)
         }
@@ -230,6 +239,7 @@ private fun ReframeSlider(
                 Text(label, Modifier.fillMaxWidth(), color = TextPrimary)
             }
             Text(if (field == ReframeField.Zoom) stringResource(R.string.reframe_zoom_value, value)
+                else if (field == ReframeField.Roll) stringResource(R.string.reframe_angle, value)
                 else stringResource(R.string.reframe_percent, (value * 100).roundToInt()),
                 color = if (value == field.default) TextSecondary else Accent,
                 fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge)
@@ -271,6 +281,8 @@ internal fun ReframeViewfinder(
         val onSubject by rememberUpdatedState(trackSubject)
         val tracking = trackSubject != null
         val pickingPoint = tracking || pickingFocus
+        val grips = remember { listOf(MaskUv(0f, .5f), MaskUv(1f, .5f), MaskUv(.5f, 0f), MaskUv(.5f, 1f),
+            MaskUv(0f, 0f), MaskUv(1f, 0f), MaskUv(0f, 1f), MaskUv(1f, 1f)) }
         val previewLabel = stringResource(R.string.reframe_source)
         fun apply(target: ClipReframe) {
             model.holdTimelinePlayback()
@@ -284,19 +296,23 @@ internal fun ReframeViewfinder(
                     val down = awaitFirstDown()
                     val bounds = MaskRect(0f, 0f, size.width.toFloat(), size.height.toFloat()).fit(sourceAspect)
                     val start = current
-                    val rect = start.crop(sourceAspect, canvasAspect)
+                    val map = start.frame(sourceAspect, canvasAspect).map
                     val gestureStart = bounds.toSource(MaskUv(down.position.x, down.position.y))
-                    val corner = bounds.toScreen(rect.toScreen(MaskUv(1f, 1f)))
+                    fun distance(grip: MaskUv): Float {
+                        val at = bounds.toScreen(map.toCanvas(grip))
+                        return hypot(at.x - down.position.x, at.y - down.position.y)
+                    }
+                    fun inside(point: MaskUv) = map.toSource(point).let { it.x in 0f..1f && it.y in 0f..1f }
                     val hit = 22.dp.toPx()
-                    val cornerDrag = hypot(corner.x - down.position.x, corner.y - down.position.y) <= hit
-                    val touchRect = MaskRect(rect.left - hit / bounds.width, rect.top - hit / bounds.height,
-                        rect.width + 2 * hit / bounds.width, rect.height + 2 * hit / bounds.height)
+                    val grip = (if (start.cropFit) grips else listOf(grips.last()))
+                        .minByOrNull(::distance)?.takeIf { distance(it) <= hit }
                     if (tracking && !bounds.contains(MaskUv(down.position.x, down.position.y))) return@awaitEachGesture
-                    if (pickingFocus && !rect.contains(gestureStart)) return@awaitEachGesture
-                    if (!pickingPoint && !touchRect.contains(gestureStart)) return@awaitEachGesture
+                    if (pickingFocus && !inside(gestureStart)) return@awaitEachGesture
+                    if (!pickingPoint && grip == null && !inside(gestureStart)) return@awaitEachGesture
                     down.consume()
                     var pan = Offset.Zero
                     var pinch = 1f
+                    var twist = 0f
                     var moved = false
                     var pinched = false
                     try {
@@ -308,7 +324,7 @@ internal fun ReframeViewfinder(
                                     val up = event.changes.firstOrNull { it.id == down.id }?.position ?: down.position
                                     val point = bounds.toSource(MaskUv(up.x, up.y))
                                     if (tracking && bounds.contains(MaskUv(up.x, up.y))) onSubject?.invoke(point)
-                                    else if (pickingFocus && rect.contains(point)) {
+                                    else if (pickingFocus && inside(point)) {
                                         apply(start.focusing(point, sourceAspect, canvasAspect))
                                         didPick()
                                     }
@@ -318,16 +334,20 @@ internal fun ReframeViewfinder(
                             }
                             pan += event.calculatePan()
                             pinch *= event.calculateZoom()
+                            twist += event.calculateRotation()
                             pinched = pinched || event.changes.count { it.pressed } > 1
                             moved = moved || pan.getDistance() > viewConfiguration.touchSlop || pinched
                             event.changes.forEach { it.consume() }
                             if (moved && !pickingPoint) {
                                 val delta = MaskUv(pan.x / bounds.width, pan.y / bounds.height)
-                                draft = if (cornerDrag && !pinched) {
+                                draft = if (grip != null && !pinched && start.cropFit) {
+                                    start.resized(grip, delta, sourceAspect, canvasAspect)
+                                } else if (grip != null && !pinched) {
+                                    val rect = start.crop(sourceAspect, canvasAspect)
                                     val rectPixels = Offset(rect.width * bounds.width / 2, rect.height * bounds.height / 2)
                                     val factor = rectPixels.getDistance() / (rectPixels + pan).getDistance().coerceAtLeast(hit)
                                     start.moved(MaskUv(0f, 0f), factor, sourceAspect, canvasAspect)
-                                } else start.moved(delta, pinch, sourceAspect, canvasAspect)
+                                } else start.moved(delta, pinch, sourceAspect, canvasAspect, twist)
                             }
                         }
                     } finally {
@@ -353,36 +373,43 @@ internal fun ReframeViewfinder(
             }
             val editing = draft ?: reframe
             val rect = editing.crop(sourceAspect, canvasAspect)
+            val pivot = bounds.toScreen(rect.toScreen(MaskUv(.5f, .5f))).offset()
             val topLeft = bounds.toScreen(rect.toScreen(MaskUv(0f, 0f))).offset()
             val bottomRight = bounds.toScreen(rect.toScreen(MaskUv(1f, 1f))).offset()
             val frameSize = Size(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y)
-            val shade = Color.Black.copy(alpha = .55f)
             clipRect(bounds.left, bounds.top, bounds.left + bounds.width, bounds.top + bounds.height) {
-                drawRect(shade, Offset(bounds.left, bounds.top), Size(bounds.width, topLeft.y - bounds.top))
-                drawRect(shade, Offset(bounds.left, bottomRight.y), Size(bounds.width, bounds.top + bounds.height - bottomRight.y))
-                drawRect(shade, Offset(bounds.left, topLeft.y), Size(topLeft.x - bounds.left, frameSize.height))
-                drawRect(shade, Offset(bottomRight.x, topLeft.y), Size(bounds.left + bounds.width - bottomRight.x, frameSize.height))
-            }
-            drawRect(Color.Black.copy(alpha = .65f), topLeft, frameSize, style = Stroke(3.dp.toPx()))
-            drawRect(Accent, topLeft, frameSize, style = Stroke(1.5.dp.toPx()))
-            for (fraction in listOf(1f / 3f, 2f / 3f)) {
-                val grid = Color.White.copy(alpha = .27f)
-                val x = topLeft.x + fraction * frameSize.width
-                val y = topLeft.y + fraction * frameSize.height
-                drawLine(grid, Offset(x, topLeft.y), Offset(x, bottomRight.y))
-                drawLine(grid, Offset(topLeft.x, y), Offset(bottomRight.x, y))
-            }
-            if (editing.blur > 0f || pickingFocus) {
-                val focus = bounds.toScreen(rect.toScreen(MaskUv(editing.focusX, editing.focusY))).offset()
-                clipRect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y) {
-                    drawCircle(Color.White, minOf(frameSize.width, frameSize.height) * editing.radius, focus,
-                        style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
-                    drawCircle(Accent, 3.dp.toPx(), focus)
+                withTransform({ rotate(editing.roll, pivot) }) {
+                    clipRect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y, androidx.compose.ui.graphics.ClipOp.Difference) {
+                        val extent = size.maxDimension * 2
+                        drawRect(Color.Black.copy(alpha = .55f), Offset(-extent, -extent), Size(extent * 2, extent * 2))
+                    }
                 }
             }
-            if (!pickingPoint) {
-                drawCircle(Color.Black, 7.dp.toPx(), bottomRight)
-                drawCircle(Accent, 5.dp.toPx(), bottomRight)
+            withTransform({ rotate(editing.roll, pivot) }) {
+                drawRect(Color.Black.copy(alpha = .65f), topLeft, frameSize, style = Stroke(3.dp.toPx()))
+                drawRect(Accent, topLeft, frameSize, style = Stroke(1.5.dp.toPx()))
+                for (fraction in listOf(1f / 3f, 2f / 3f)) {
+                    val grid = Color.White.copy(alpha = .27f)
+                    val x = topLeft.x + fraction * frameSize.width
+                    val y = topLeft.y + fraction * frameSize.height
+                    drawLine(grid, Offset(x, topLeft.y), Offset(x, bottomRight.y))
+                    drawLine(grid, Offset(topLeft.x, y), Offset(bottomRight.x, y))
+                }
+                if (editing.blur > 0f || pickingFocus) {
+                    val focus = bounds.toScreen(rect.toScreen(MaskUv(editing.focusX, editing.focusY))).offset()
+                    clipRect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y) {
+                        drawCircle(Color.White, minOf(frameSize.width, frameSize.height) * editing.radius, focus,
+                            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
+                        drawCircle(Accent, 3.dp.toPx(), focus)
+                    }
+                }
+                if (!pickingPoint) {
+                    for (grip in if (editing.cropFit) grips else listOf(grips.last())) {
+                        val at = bounds.toScreen(rect.toScreen(grip)).offset()
+                        drawCircle(Color.Black, 7.dp.toPx(), at)
+                        drawCircle(Accent, 5.dp.toPx(), at)
+                    }
+                }
             }
         }
     }

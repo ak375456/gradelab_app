@@ -44,7 +44,7 @@ internal fun closestDepthTime(times: LongArray, target: Long): Long {
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal suspend fun decodeRelightFrames(
-    context: Context, uri: Uri, size: DepthSize, count: Int, stepMs: Long,
+    context: Context, uri: Uri, size: DepthSize, count: Int, stepMs: Long, startMs: Long = 0,
     beforeSample: suspend () -> Unit, consume: suspend (Bitmap) -> Unit,
 ) {
     if (count < 3 || stepMs > 500L) return
@@ -52,7 +52,7 @@ internal suspend fun decodeRelightFrames(
     Executors.newSingleThreadExecutor { Thread(it, "Relight decode") }.asCoroutineDispatcher().use { dispatcher ->
         withContext(dispatcher) {
             val decoder = try {
-                val times = frameTimestamps(context, uri, (count - 1) * stepMs * 1000)
+                val times = frameTimestamps(context, uri, (startMs + (count - 1) * stepMs) * 1000, startMs * 1000)
                 if (times.size > count * 16) return@withContext
                 DepthDecoder(context, uri, size, times)
             } catch (error: CancellationException) {
@@ -65,7 +65,7 @@ internal suspend fun decodeRelightFrames(
                 repeat(count) { index ->
                     beforeSample()
                     val frame = try {
-                        decoder.read(index * stepMs * 1000)
+                        decoder.read((startMs + index * stepMs) * 1000)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -108,6 +108,7 @@ private class DepthDecoder(
             val transfer = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER, 0)
             require(transfer != MediaFormat.COLOR_TRANSFER_HLG && transfer != MediaFormat.COLOR_TRANSFER_ST2084)
             extractor.selectTrack(track)
+            if (times.first() > 0) extractor.seekTo(times.first(), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             egl = PhotoContext(maxOf(size.width, size.height))
             val id = GlUtil.createExternalTexture()
             texture = SurfaceTexture(id).apply {

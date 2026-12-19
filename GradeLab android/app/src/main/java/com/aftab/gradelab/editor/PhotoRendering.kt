@@ -99,9 +99,9 @@ internal class PhotoPreviewView(
     private val feed: ScopeFeed,
     private val frame: (Boolean) -> Unit,
 ) : GLSurfaceView(context) {
-    private data class PreviewGrade(val grade: GradeSettings, val maskMatte: Boolean, val zoom: Int, val display: ScopeDisplay, val maskMatteId: String? = null)
+    private data class PreviewGrade(val grade: GradeSettings, val maskMatte: Boolean, val zoom: PreviewViewport, val display: ScopeDisplay, val maskMatteId: String? = null)
 
-    @Volatile private var grade = PreviewGrade(GradeSettings(), false, 100, ScopeDisplay())
+    @Volatile private var grade = PreviewGrade(GradeSettings(), false, PreviewViewport(), ScopeDisplay())
     private var lastGrade: PreviewGrade? = null
     private var lastScope = false
 
@@ -149,11 +149,12 @@ internal class PhotoPreviewView(
                     val w = (source.width * scale).roundToInt()
                     val h = (source.height * scale).roundToInt()
                     val snapshot = grade
-                    val zoom = snapshot.zoom / 100f
+                    val zoom = snapshot.zoom.scale
                     val zoomWidth = (w * zoom).roundToInt()
                     val zoomHeight = (h * zoom).roundToInt()
-                    GLES20.glViewport((width - zoomWidth) / 2, (height - zoomHeight) / 2, zoomWidth, zoomHeight)
-                    if (snapshot.zoom != 100) {
+                    GLES20.glViewport((width - zoomWidth) / 2 + (snapshot.zoom.x * w).roundToInt(),
+                        (height - zoomHeight) / 2 - (snapshot.zoom.y * h).roundToInt(), zoomWidth, zoomHeight)
+                    if (zoom != 1f) {
                         GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
                         GLES20.glScissor((width - w) / 2, (height - h) / 2, w, h)
                     }
@@ -161,7 +162,7 @@ internal class PhotoPreviewView(
                         pipeline.draw(texture, snapshot.grade, source.width, source.height,
                             photo = true, flip = true, maskMatte = snapshot.maskMatte, display = snapshot.display, maskMatteId = snapshot.maskMatteId)
                     } finally {
-                        if (snapshot.zoom != 100) GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+                        if (zoom != 1f) GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
                     }
                     sampler?.sample(force = true) { pipeline.draw(texture, snapshot.grade, source.width, source.height, photo = true) }
                     if (!reported) {
@@ -178,7 +179,7 @@ internal class PhotoPreviewView(
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
-    fun show(settings: GradeSettings, scopes: Boolean, maskMatte: Boolean, zoom: Int, assist: ScopeDisplay, maskMatteId: String? = null) {
+    fun show(settings: GradeSettings, scopes: Boolean, maskMatte: Boolean, zoom: PreviewViewport, assist: ScopeDisplay, maskMatteId: String? = null) {
         val display = PreviewGrade(settings, maskMatte, zoom, assist, maskMatteId)
         if (display == lastGrade && scopes == lastScope) return
         grade = display

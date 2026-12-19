@@ -3,12 +3,17 @@ package com.aftab.gradelab.editor
 import kotlin.math.roundToLong
 
 internal const val NormalClipSpeed = 1_000
-internal val ClipSpeedRange = 125..8_000
+internal val ClipSpeedRange = 62..16_000
+
+// Existing projects store thousandths. Reserve the previously invalid 62 for exactly 1/16.
+internal val Int.clipRate: Double get() = if (this == ClipSpeedRange.first) 1.0 / 16 else this / 1_000.0
+internal fun encodedSpeed(rate: Double) = if (rate <= 1.0 / 16) ClipSpeedRange.first
+    else (rate * 1_000).roundToLong().coerceIn(63L, 16_000L).toInt()
 internal const val DefaultFreezeMs = 2_000L
 internal val FreezeDurationRange = 250L..10_000L
 
 internal fun clipPlaybackDuration(sourceMs: Long, speed: Int): Long =
-    (sourceMs.toDouble() * NormalClipSpeed / speed).roundToLong().coerceAtLeast(1)
+    (sourceMs / speed.clipRate).roundToLong().coerceAtLeast(1)
 
 internal fun VideoClip.withConstantSpeed(speed: Int): VideoClip =
     copy(speed = speed.coerceIn(ClipSpeedRange), speedPoints = emptyList())

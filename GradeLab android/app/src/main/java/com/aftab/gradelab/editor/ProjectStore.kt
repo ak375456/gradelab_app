@@ -336,6 +336,9 @@ internal class ProjectStore(private val context: Context) {
         val ids = project.assets.keys + project.id
         ids.forEach { id ->
             mediaFile(id, project.kind).delete()
+            for (high in listOf(false, true)) {
+                File(context.noBackupFilesDir, "relight/${depthKey(id, high)}.depth").delete()
+            }
             if (project.kind == MediaKind.Video) preparedLogFile(id).delete()
         }
     }

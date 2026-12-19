@@ -1373,4 +1373,18 @@
     <string name="home_feedback_dismiss">Dismiss feedback banner</string>
     <string name="home_take_hint">Your originals are kept here until a project is saved.</string>
     <string name="home_pro_badge">PRO</string>
+    <string name="relight_export_paused">Cooling down before analysis resumes</string>
+    <string name="relight_export_preparing">Preparing High quality lighting</string>
+    <string name="relight_cached">Analyzed · %1$d%%</string>
+    <string name="relight_continue">Continue analysis</string>
+    <string name="relight_clear">Clear analysis</string>
+    <string name="relight_clear_confirm">Clear both qualities for this source? Clips using it keep their lights. Analyze again to see the lighting.</string>
+    <string name="relight_use_quality">Use this quality</string>
+    <string name="reframe_fill">Fill</string>
+    <string name="reframe_fit">Crop &amp; Fit</string>
+    <string name="reframe_width">Crop width</string>
+    <string name="reframe_height">Crop height</string>
+    <string name="reframe_roll">Roll</string>
+    <string name="reframe_angle">%1$.1f°</string>
+    <string name="reframe_resize_hint">Drag the edges to crop. Pinch to zoom or twist to rotate.</string>
 </resources>

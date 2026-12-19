@@ -38,7 +38,7 @@ internal fun timelineComposition(
     timeline: VideoTimeline,
     videoUri: (VideoAsset) -> Uri,
     outputSize: ExportDimensions? = null,
-    inspectionFraming: (() -> ClipFraming)? = null,
+    inspectionFraming: (() -> PreviewViewport)? = null,
     clockUri: (() -> Uri)? = null,
     duckingTimeline: VideoTimeline = timeline,
     voicePeaks: (VoiceKey) -> FloatArray? = { null },
@@ -379,7 +379,7 @@ internal fun timelineComposition(
             }
         }
         if (previewScopes != null) add(ScopePreview(previewScopes, colorMode.native))
-        if (inspectionFraming != null) add(ClipFramingEffect(canvas) { inspectionFraming() })
+        if (inspectionFraming != null) add(InspectionEffect(inspectionFraming))
         else if (!composite && (main.settings.hidden || timeline.footageDurationMs < timeline.durationMs)) {
             add(ClipFramingEffect(canvas) { ClipFraming.Default })
         }

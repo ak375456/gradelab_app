@@ -230,7 +230,12 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
                     change = { updateLight(light.id, it) }, finished = model::commitGrade)
             }
             RelightSection.Scene -> {
-                RelightScenePanel(settings, editable, workspace, progress == null, analyze = {
+                var coverage by remember(clip.id, workspace.highQuality) { mutableStateOf(0) }
+                LaunchedEffect(clip.id, clip.startMs, clip.endMs, workspace.highQuality, model.depthRevision, state.export == null) {
+                    coverage = model.relightCoverage(clip, workspace.highQuality)
+                }
+                RelightScenePanel(settings, editable, workspace, progress == null, coverage,
+                    clear = { model.clearRelightAnalysis(clip) }, analyze = {
                     model.analyzeRelight(workspace.highQuality)
                 }, change = model::editRelight, finished = model::commitGrade)
             }
@@ -509,20 +514,36 @@ private fun RelightLightSlider(
 
 @Composable
 private fun RelightScenePanel(
-    settings: RelightSettings, enabled: Boolean, workspace: RelightWorkspace, idle: Boolean, analyze: () -> Unit,
+    settings: RelightSettings, enabled: Boolean, workspace: RelightWorkspace, idle: Boolean, coverage: Int, clear: () -> Unit, analyze: () -> Unit,
     change: ((RelightSettings) -> RelightSettings) -> Unit, finished: () -> Unit,
 ) {
     val defaults = RelightSettings()
     if (idle) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(stringResource(if (settings.analysis == null) R.string.relight_scene_waiting else R.string.relight_scene_ready),
+            var confirm by remember { mutableStateOf(false) }
+            if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                title = { Text(stringResource(R.string.relight_clear)) },
+                text = { Text(stringResource(R.string.relight_clear_confirm)) },
+                confirmButton = { TextButton(onClick = { confirm = false; clear() }) { Text(stringResource(R.string.relight_clear)) } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } })
+            Text(if (coverage == 0) stringResource(R.string.relight_scene_waiting)
+                else stringResource(R.string.relight_cached, coverage),
                 color = TextPrimary, style = MaterialTheme.typography.titleSmall)
             GradeSegmentedSelector(listOf(false, true), workspace.highQuality,
                 { if (it) R.string.relight_high_size else R.string.relight_fast_size }, enabled) {
                 workspace.highQuality = it
             }
-            TextButton(onClick = analyze, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(if (settings.analysis == null) R.string.relight_analyze else R.string.relight_reanalyze))
+            if (coverage < 100 || settings.analysis == null || settings.highQuality != workspace.highQuality) {
+                TextButton(onClick = analyze, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(when (coverage) {
+                        0 -> R.string.relight_analyze
+                        100 -> R.string.relight_use_quality
+                        else -> R.string.relight_continue
+                    }))
+                }
+            }
+            if (coverage > 0) TextButton(onClick = { confirm = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.relight_clear), color = MaterialTheme.colorScheme.error)
             }
         }
     }

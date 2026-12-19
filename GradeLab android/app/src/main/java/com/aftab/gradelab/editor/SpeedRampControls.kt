@@ -92,7 +92,7 @@ internal fun SpeedRampControls(model: EditorModel, item: PlacedClip, enabled: Bo
             EditorIconButton(WorkspaceGlyphKind.Plus, stringResource(R.string.speed_add_point),
                 enabled && item.contains(playhead) && points.size < MaxSpeedPoints) {
                 val source = clip.sourceTimeAt(playhead - item.timeMs)
-                add(source, (points.rateAt(source.toDouble(), clip.speed) * 1_000).roundToInt())
+                add(source, encodedSpeed(points.rateAt(source.toDouble(), clip.speed)))
             }
             TextButton(enabled = enabled && points.isNotEmpty(), onClick = { chosen = null; apply(emptyList()) }) {
                 Text(stringResource(R.string.reset))
@@ -136,7 +136,7 @@ internal fun SpeedRampControls(model: EditorModel, item: PlacedClip, enabled: Bo
     }
 }
 
-internal fun speedFraction(rate: Double) = ((log2(rate) + 3) / 6).toFloat().coerceIn(0f, 1f)
+internal fun speedFraction(rate: Double) = ((log2(rate) + 4) / 8).toFloat().coerceIn(0f, 1f)
 
 private data class RampTangent(val point: SpeedPoint, val neighbor: SpeedPoint, val outgoing: Boolean) {
     val source: Double get() {
@@ -149,7 +149,7 @@ private data class RampTangent(val point: SpeedPoint, val neighbor: SpeedPoint, 
 
     fun moved(source: Double, octave: Double): SpeedPoint {
         val handle = SpeedHandle((source - point.sourceMs) / (neighbor.sourceMs - point.sourceMs),
-            octave - log2(point.rate / 1_000.0)).normalized()
+            octave - log2(point.rate.clipRate)).normalized()
         return if (outgoing) point.copy(outgoing = handle) else point.copy(incoming = handle)
     }
 }
@@ -197,10 +197,10 @@ private fun RampGraph(
             val w = (size.width - 2 * inset).coerceAtLeast(1f)
             val h = (size.height - 2 * inset).coerceAtLeast(1f)
             fun point(p: SpeedPoint) = Offset(inset + w * ((p.sourceMs - clip.startMs).toFloat() / clip.sourceDurationMs),
-                inset + h * (1 - speedFraction(p.rate / 1_000.0)))
+                inset + h * (1 - speedFraction(p.rate.clipRate)))
             fun sourceAt(x: Float) = clip.startMs + clip.sourceDurationMs * ((x - inset) / w).coerceIn(0f, 1f).toDouble()
-            fun octaveAt(y: Float) = ((1 - ((y - inset) / h).coerceIn(0f, 1f)) * 6 - 3).toDouble()
-            fun rate(y: Float) = (2.0.pow(octaveAt(y)) * 1_000).roundToInt().coerceIn(ClipSpeedRange)
+            fun octaveAt(y: Float) = ((1 - ((y - inset) / h).coerceIn(0f, 1f)) * 8 - 4).toDouble()
+            fun rate(y: Float) = encodedSpeed(2.0.pow(octaveAt(y)))
             fun tangentPosition(tangent: RampTangent) = Offset(
                 inset + w * ((tangent.source - clip.startMs) / clip.sourceDurationMs).toFloat(),
                 inset + h * ((3 - tangent.octave) / 6).toFloat(),
@@ -266,9 +266,9 @@ private fun RampGraph(
         fun x(source: Double) = inset + width * ((source - clip.startMs) / clip.sourceDurationMs).toFloat()
         fun y(rate: Double) = inset + height * (1 - speedFraction(rate))
 
-        for (tick in 0..6) {
-            val row = inset + height * tick / 6
-            drawLine(Outline.copy(alpha = if (tick == 3) .9f else .4f), Offset(inset, row), Offset(inset + width, row), 1.dp.toPx())
+        for (tick in 0..8) {
+            val row = inset + height * tick / 8
+            drawLine(Outline.copy(alpha = if (tick == 4) .9f else .4f), Offset(inset, row), Offset(inset + width, row), 1.dp.toPx())
         }
         for (tick in 0..4) {
             val col = inset + width * tick / 4
@@ -289,14 +289,14 @@ private fun RampGraph(
         drawPath(curve, Accent, style = Stroke(2.dp.toPx()))
         for (tangent in rampTangents(points, selected)) {
             if (tangent.source !in clip.startMs.toDouble()..clip.endMs.toDouble()) continue
-            val anchor = Offset(x(tangent.point.sourceMs.toDouble()), y(tangent.point.rate / 1_000.0))
+            val anchor = Offset(x(tangent.point.sourceMs.toDouble()), y(tangent.point.rate.clipRate))
             val end = Offset(x(tangent.source), y(2.0.pow(tangent.octave)))
             drawLine(Accent.copy(alpha = .8f), anchor, end, 1.dp.toPx())
             drawCircle(Accent, 5.dp.toPx(), end, style = Stroke(1.5.dp.toPx()))
         }
         for (point in points) {
             if (point.sourceMs !in clip.startMs..clip.endMs) continue
-            val at = Offset(x(point.sourceMs.toDouble()), y(point.rate / 1_000.0))
+            val at = Offset(x(point.sourceMs.toDouble()), y(point.rate.clipRate))
             drawCircle(TextPrimary, (if (point.sourceMs == selected) 7 else 5).dp.toPx(), at)
             drawCircle(if (point.sourceMs == selected) Accent else Viewer, 3.dp.toPx(), at)
         }

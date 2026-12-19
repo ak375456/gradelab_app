@@ -32,17 +32,17 @@ internal enum class SpeedEase(val label: Int) {
 internal data class SpeedHandle(val dx: Double = 1.0 / 3, val dy: Double = 0.0) {
     fun normalized() = SpeedHandle(
         if (dx.isFinite()) dx.coerceIn(.02, .98) else 1.0 / 3,
-        if (dy.isFinite()) dy.coerceIn(-6.0, 6.0) else 0.0,
+        if (dy.isFinite()) dy.coerceIn(-8.0, 8.0) else 0.0,
     )
 }
 
 internal class SpeedBezier(left: SpeedPoint, right: SpeedPoint) {
     private val outgoing = left.outgoing.normalized()
     private val incoming = right.incoming.normalized()
-    private val y0 = log2(left.rate / 1_000.0)
-    private val y3 = log2(right.rate / 1_000.0)
-    private val y1 = (y0 + outgoing.dy).coerceIn(-3.0, 3.0)
-    private val y2 = (y3 + incoming.dy).coerceIn(-3.0, 3.0)
+    private val y0 = log2(left.rate.clipRate)
+    private val y3 = log2(right.rate.clipRate)
+    private val y1 = (y0 + outgoing.dy).coerceIn(-4.0, 4.0)
+    private val y2 = (y3 + incoming.dy).coerceIn(-4.0, 4.0)
     val outgoingOctave get() = y1
     val incomingOctave get() = y2
 
@@ -120,7 +120,7 @@ internal enum class SpeedRampPreset(val title: Int, val description: Int, privat
         }
         // If a short trim puts several stops at the same time, preserve the strongest speed change.
         for (coincident in interior.groupBy(SpeedPoint::sourceMs).values) {
-            add(coincident.maxBy { maxOf(it.rate / 1_000.0, 1_000.0 / it.rate) })
+            add(coincident.maxBy { maxOf(it.rate.clipRate, 1.0 / it.rate.clipRate) })
         }
         add(SpeedPoint(clip.endMs, stops.last().second))
     }
@@ -140,15 +140,15 @@ internal fun VideoClip.matchingSpeedRampPreset(): SpeedRampPreset? =
     if (speedPoints.isEmpty()) null else SpeedRampPreset.entries.filter { it.points(this) == speedPoints }.singleOrNull()
 
 internal fun List<SpeedPoint>.rateAt(sourceMs: Double, fallback: Int): Double {
-    if (isEmpty()) return fallback / 1_000.0
+    if (isEmpty()) return fallback.clipRate
     val next = indexOfFirst { it.sourceMs > sourceMs }
-    if (next < 0) return last().rate / 1_000.0
-    if (next == 0) return first().rate / 1_000.0
+    if (next < 0) return last().rate.clipRate
+    if (next == 0) return first().rate.clipRate
     val left = this[next - 1]
     val right = this[next]
     val t = (sourceMs - left.sourceMs) / (right.sourceMs - left.sourceMs)
     if (left.ease == SpeedEase.Bezier) return SpeedBezier(left, right).speed(t)
-    return (left.rate + (right.rate - left.rate) * left.ease.fraction(t)) / 1_000.0
+    return left.rate.clipRate + (right.rate.clipRate - left.rate.clipRate) * left.ease.fraction(t)
 }
 
 internal fun VideoClip.minimumRampRate(): Double {
@@ -159,7 +159,7 @@ internal fun VideoClip.minimumRampRate(): Double {
         if (start >= end) continue
         // A held speed may still apply just before the trim endpoint.
         val local = when (left.ease) {
-            SpeedEase.Hold -> left.rate / 1_000.0
+            SpeedEase.Hold -> left.rate.clipRate
             SpeedEase.Bezier -> {
                 val span = (right.sourceMs - left.sourceMs).toDouble()
                 SpeedBezier(left, right).minimum((start - left.sourceMs) / span, (end - left.sourceMs) / span)

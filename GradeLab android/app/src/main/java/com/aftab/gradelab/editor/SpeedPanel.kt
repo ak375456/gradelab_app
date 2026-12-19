@@ -44,12 +44,11 @@ import com.aftab.gradelab.ui.theme.TextSecondary
 import java.text.DecimalFormat
 import kotlin.math.log2
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-internal val SpeedPresets = listOf(125, 250, 500, 750, 1_000, 1_500, 2_000, 4_000, 8_000)
+internal val SpeedPresets = listOf(100, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000)
 
-internal fun clipSpeedLabel(speed: Int): String = DecimalFormat("0.###").format(speed / 1_000.0) + "×"
+internal fun clipSpeedLabel(speed: Int): String = DecimalFormat("0.####").format(speed.clipRate) + "×"
 
 @UnstableApi
 @Composable
@@ -163,14 +162,14 @@ internal fun RetimingProgress(progress: Int, cancel: () -> Unit) {
 @Composable
 private fun ConstantSpeedControls(model: EditorModel, clip: VideoClip, enabled: Boolean) {
     val rateLabel = stringResource(R.string.clip_speed)
-    var slider by rememberSaveable(clip.id, clip.speed) { mutableFloatStateOf(log2(clip.speed / 1_000f)) }
-    fun draftRate() = (2f.pow(slider) * 1_000).roundToInt().coerceIn(ClipSpeedRange)
+    var slider by rememberSaveable(clip.id, clip.speed) { mutableFloatStateOf(log2(clip.speed.clipRate.toFloat())) }
+    fun draftRate() = encodedSpeed(2.0.pow(slider.toDouble()))
     val rate = draftRate()
     val duration = clip.withConstantSpeed(rate).durationMs
     fun apply(speed: Int) {
         model.setClipSpeed(clip.id, speed)
         val saved = model.state.timeline?.findClip(clip.id)?.item?.clip?.speed ?: clip.speed
-        slider = log2(saved / 1_000f)
+        slider = log2(saved.clipRate.toFloat())
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(rateLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
@@ -206,7 +205,7 @@ private fun ConstantSpeedControls(model: EditorModel, clip: VideoClip, enabled: 
             )
         }
     }
-    EditorSlider(slider, { slider = it }, -3f..3f, Modifier.semantics { contentDescription = rateLabel }, enabled,
+    EditorSlider(slider, { slider = it }, -4f..4f, Modifier.semantics { contentDescription = rateLabel }, enabled,
         onValueChangeFinished = { apply(draftRate()) }, resetValue = 0f)
     SpeedDuration(stringResource(R.string.clip_speed_duration), duration)
 }

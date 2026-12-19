@@ -9,7 +9,8 @@ import android.os.PowerManager
 import android.util.LruCache
 import androidx.core.graphics.scale
 import com.aftab.gradelab.R
-import java.io.DataOutputStream
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -145,6 +146,35 @@ internal const val DepthWidth = 96
 internal const val DepthHeight = 56
 private const val MaxDepthFrames = 720
 private const val SizedDepthHeader = -2L
+private const val ProgressiveHeader = -3L
+private const val CoverageOffset = 28L
+
+internal fun depthKey(assetId: String, high: Boolean) =
+    UUID.nameUUIDFromBytes("depth-v3:$assetId:$high".toByteArray()).toString()
+
+internal data class DepthWindow(val duration: Long, val high: Boolean, val start: Long, val end: Long) {
+    val interval = if (high) 67L else 125L
+    val count = ((duration - 1).coerceAtLeast(0) / interval + 1).coerceAtMost(2_000_000).toInt()
+    fun index(ms: Long) = (ms.toDouble() / interval).roundToInt().coerceIn(0, count - 1)
+    val range = index(start)..index(maxOf(start, end - 1))
+    fun missing(done: ByteArray, playhead: Long): List<IntRange> = buildList {
+        val cursor = index(playhead).coerceIn(range)
+        fun collect(span: IntRange) {
+            var first = span.first
+            for (i in span) if (done[i].toInt() != 0) {
+                if (first < i) add(first until i)
+                first = i + 1
+            }
+            if (first <= span.last) add(first..span.last)
+        }
+        collect(cursor..range.last)
+        collect(range.first until cursor)
+    }
+}
+
+internal fun VideoClip.depthWindow(asset: VideoAsset, high: Boolean) = DepthWindow(
+    asset.durationMs, high, freezeSourceMs ?: startMs, freezeSourceMs?.plus(1) ?: endMs,
+)
 
 internal data class DepthSize(val width: Int, val height: Int) {
     val bytes get() = width * height * 2
@@ -164,12 +194,13 @@ internal data class DepthFrame(
 
 internal data class DepthArchive(
     val file: File, val start: Long, val interval: Long, val count: Int, val size: DepthSize, val header: Long,
+    val coverage: ByteArray? = null,
 ) {
     fun indexAt(sourceMs: Long) = ((sourceMs - start).toDouble() / interval).roundToLong()
         .coerceIn(0L, count - 1L).toInt()
 
     fun frame(index: Int): DepthFrame = RandomAccessFile(file, "r").use { stream ->
-        require(index in 0 until count)
+        require(index in 0 until count && coverage?.get(index)?.toInt() != 0)
         stream.seek(header + index.toLong() * size.bytes)
         val bytes = ByteArray(size.bytes)
         stream.readFully(bytes)
@@ -181,13 +212,16 @@ internal fun readDepthArchive(file: File): DepthArchive = RandomAccessFile(file,
     val marker = stream.readLong()
     val interval = stream.readLong()
     val count = stream.readInt()
-    require((marker >= 0 || marker == SizedDepthHeader) && interval > 0 && count in 1..MaxDepthFrames)
-    val size = if (marker == SizedDepthHeader) DepthSize(stream.readInt(), stream.readInt())
+    val progressive = marker == ProgressiveHeader
+    require((marker >= 0 || marker == SizedDepthHeader || progressive) && interval > 0)
+    require(count in 1..(if (progressive) 2_000_000 else MaxDepthFrames))
+    val size = if (marker < 0) DepthSize(stream.readInt(), stream.readInt())
         else DepthSize(DepthWidth, DepthHeight)
     require(size.width in 16..384 && size.height in 16..384)
+    val coverage = if (progressive) ByteArray(count).also { stream.readFully(it) } else null
     val header = stream.filePointer
     require(stream.length() == header + count.toLong() * size.bytes)
-    DepthArchive(file, marker.coerceAtLeast(0), interval, count, size, header)
+    DepthArchive(file, marker.coerceAtLeast(0), interval, count, size, header, coverage)
 }
 
 internal suspend fun awaitRelightTemperature(
@@ -225,65 +259,107 @@ internal class RelightStore(context: Context) {
         frames.get(key) ?: archive.frame(key.second).also { frames.put(key, it) }
     }.getOrNull()
 
+    private val writer = Mutex()
+
+    fun coverage(asset: VideoAsset, clip: VideoClip, high: Boolean): Int {
+        val window = clip.depthWindow(asset, high)
+        val archive = runCatching { readDepthArchive(File(directory, "${depthKey(asset.id, high)}.depth")) }.getOrNull()
+        val done = archive?.coverage ?: return 0
+        if (done.size != window.count) return 0
+        val filled = window.range.count { done[it].toInt() != 0 }
+        return if (filled == 0) 0 else (filled * 100 / window.range.count()).coerceAtLeast(1)
+    }
+
+    suspend fun clear(assetId: String) = writer.withLock {
+        for (high in listOf(false, true)) {
+            val id = depthKey(assetId, high)
+            val file = File(directory, "$id.depth")
+            check(!file.exists() || file.delete())
+            archives.remove(id)
+            frames.snapshot().keys.filter { it.first == id }.forEach { frames.remove(it) }
+        }
+    }
+
     suspend fun analyze(
         context: Context, uri: Uri, duration: Long, size: DepthSize, high: Boolean,
-        paused: (Boolean) -> Unit, progress: (Int) -> Unit,
-    ): String {
-        val step = maxOf(if (high) 67L else 125L, (duration + MaxDepthFrames - 1) / MaxDepthFrames)
-        val count = ((duration + step - 1) / step).toInt().coerceIn(1, MaxDepthFrames)
+        assetId: String? = null, window: DepthWindow = DepthWindow(duration, high, 0, duration),
+        playhead: Long = window.start, paused: (Boolean) -> Unit, progress: (Int) -> Unit,
+    ): String = writer.withLock {
         check(directory.isDirectory || directory.mkdirs())
-        val id = UUID.randomUUID().toString()
-        val pending = File(directory, "$id.partial")
-        var decoded = 0
+        val id = assetId?.let { depthKey(it, high) } ?: UUID.randomUUID().toString()
+        val file = File(directory, "$id.depth")
+        val step = window.interval
+        val count = window.count
+        var complete = false
         try {
+            val existing = runCatching { readDepthArchive(file) }.getOrNull()
+            if (existing?.coverage == null || existing.count != count || existing.size != size || existing.interval != step) {
+                RandomAccessFile(file, "rw").use { out ->
+                    out.setLength(0)
+                    out.writeLong(ProgressiveHeader)
+                    out.writeLong(step)
+                    out.writeInt(count)
+                    out.writeInt(size.width)
+                    out.writeInt(size.height)
+                    // Sparse sample slots allow disjoint trims to share a source without decoding gaps.
+                    out.setLength(CoverageOffset + count + count.toLong() * size.bytes)
+                }
+            }
+            val archive = readDepthArchive(file)
+            val done = requireNotNull(archive.coverage)
+            archives.put(id, archive)
             val power = context.getSystemService(PowerManager::class.java)
-            val estimator = SceneGeometry(size.width, size.height)
-            val bytes = ByteArray(size.bytes)
-            DataOutputStream(pending.outputStream().buffered()).use { stream ->
-                stream.writeLong(SizedDepthHeader)
-                stream.writeLong(step)
-                stream.writeInt(count)
-                stream.writeInt(size.width)
-                stream.writeInt(size.height)
-                var index = 0
-                suspend fun beforeSample() {
-                    currentCoroutineContext().ensureActive()
-                    awaitRelightTemperature({ power?.currentThermalStatus ?: 0 }, paused)
-                }
-                suspend fun writeSample(frame: Bitmap?) {
-                    if (frame != null) {
-                        estimator.estimate(frame, bytes)
-                        decoded++
-                    } else {
-                        estimator.clearHistory()
-                        bytes.fill(0)
+            val total = window.range.count()
+            var filled = window.range.count { done[it].toInt() != 0 }
+            var percent = -1
+            fun report() {
+                val value = filled * 100 / total
+                if (value != percent) { progress(value); percent = value }
+            }
+            if (filled > 0) report()
+            RandomAccessFile(file, "rw").use { out ->
+                val estimator = SceneGeometry(size.width, size.height)
+                val bytes = ByteArray(size.bytes)
+                for (span in window.missing(done, playhead)) {
+                    estimator.clearHistory()
+                    var index = span.first
+                    suspend fun beforeSample() {
+                        currentCoroutineContext().ensureActive()
+                        awaitRelightTemperature({ power?.currentThermalStatus ?: 0 }, paused)
                     }
-                    stream.write(bytes)
-                    index++
-                    progress(index * 100 / count)
-                }
-                decodeRelightFrames(context, uri, size, count, step, ::beforeSample, ::writeSample)
-                if (index < count) MediaMetadataRetriever().use { retriever ->
-                    retriever.setDataSource(context, uri)
-                    val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
-                    while (index < count) {
-                        beforeSample()
-                        val frame = retriever.getScaledFrameAtTime(index * step * 1000,
-                            MediaMetadataRetriever.OPTION_CLOSEST, size.width, size.height, params)
-                        try {
-                            writeSample(frame)
-                        } finally {
-                            frame?.recycle()
+                    suspend fun writeSample(frame: Bitmap) {
+                        estimator.estimate(frame, bytes)
+                        out.seek(archive.header + index.toLong() * size.bytes)
+                        out.write(bytes)
+                        // Publish only complete frames. Cancellation leaves a resumable archive.
+                        out.seek(CoverageOffset + index)
+                        out.writeByte(1)
+                        done[index] = 1
+                        index++
+                        filled++
+                        report()
+                    }
+                    decodeRelightFrames(context, uri, size, span.count(), step, index * step, ::beforeSample) { writeSample(it) }
+                    if (index <= span.last) MediaMetadataRetriever().use { retriever ->
+                        retriever.setDataSource(context, uri)
+                        val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
+                        while (index <= span.last) {
+                            beforeSample()
+                            val frame = requireNotNull(retriever.getScaledFrameAtTime(index * step * 1000,
+                                MediaMetadataRetriever.OPTION_CLOSEST, size.width, size.height, params))
+                            try { writeSample(frame) } finally { frame.recycle() }
                         }
                     }
                 }
             }
             currentCoroutineContext().ensureActive()
-            check(decoded > 0)
-            check(pending.renameTo(File(directory, "$id.depth")))
-            return id
+            complete = true
+            id
         } finally {
-            pending.delete()
+            if (!complete && assetId == null) {
+                archives.remove(id)
+                file.delete()
+            }
         }
     }
 }

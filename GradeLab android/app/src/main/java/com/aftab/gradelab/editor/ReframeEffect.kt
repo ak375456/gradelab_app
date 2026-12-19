@@ -62,28 +62,34 @@ internal class ReframeEffect(private val canvas: VideoAsset, private val current
 
 @UnstableApi
 internal fun GlProgram.setReframe(reframe: ClipReframe?, sourceAspect: Float, canvasAspect: Float) {
-    val rect = reframe?.crop(sourceAspect, canvasAspect) ?: MaskRect(0f, 0f, 1f, 1f)
-    setFloatsUniform("uReframeRect", floatArrayOf(rect.left, rect.top, rect.width, rect.height))
+    val frame = reframe?.frame(sourceAspect, canvasAspect)
+    val map = frame?.map ?: ClipPlacement.Identity
+    setFloatsUniform("uReframeRect", floatArrayOf(map.center.x, map.center.y, frame?.fit?.x ?: 1f, frame?.fit?.y ?: 1f))
+    setFloatsUniform("uReframeAxes", floatArrayOf(map.right.x, map.right.y, map.down.x, map.down.y))
     setFloatsUniform("uReframeFocus", floatArrayOf(reframe?.focusX ?: .5f, reframe?.focusY ?: .5f,
         reframe?.radius ?: .24f, reframe?.blur ?: 0f))
-    setFloatsUniform("uReframeMetric", floatArrayOf(maxOf(1f, canvasAspect), maxOf(1f, 1f / canvasAspect)))
+    val aspect = if (frame == null) canvasAspect else frame.width / frame.height
+    setFloatsUniform("uReframeMetric", floatArrayOf(maxOf(1f, aspect), maxOf(1f, 1f / aspect)))
 }
 
 internal const val ReframeUniforms = """
-    uniform vec4 uReframeRect, uReframeFocus;
+    uniform vec4 uReframeRect, uReframeFocus, uReframeAxes;
     uniform vec2 uReframeMetric;
 """
 
 // Samples are clamped to the viewfinder. Keep the original alpha so blur preserves mask coverage.
 internal const val ReframeSampling = """
     vec4 reframeTap(vec2 p) {
-        return reframeSource(uReframeRect.xy + clamp(p, 0.0, 1.0) * uReframeRect.zw);
+        vec2 uv = clamp(p, 0.0, 1.0) - 0.5;
+        return reframeSource(uReframeRect.xy + uv.x * uReframeAxes.xy + uv.y * uReframeAxes.zw);
     }
     vec4 weightedTap(vec2 p) {
         vec4 c = reframeTap(p);
         return vec4(c.rgb * c.a, c.a);
     }
-    vec4 reframePixel(vec2 p) {
+    vec4 reframePixel(vec2 canvasPoint) {
+        vec2 p = (canvasPoint - 0.5) / uReframeRect.zw + 0.5;
+        if (any(greaterThan(abs(p - 0.5), vec2(0.5)))) return vec4(0.0);
         vec4 sharp = reframeTap(p);
         if (uReframeFocus.w <= 0.0 || sharp.a <= 0.0) return sharp;
         float distanceToFocus = length((p - uReframeFocus.xy) * uReframeMetric);

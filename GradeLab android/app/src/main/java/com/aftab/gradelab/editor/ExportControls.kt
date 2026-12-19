@@ -387,6 +387,8 @@ private fun ExportProgressPage(state: ExportState.Rendering, cancel: () -> Unit)
         }
         Text(stringResource(when {
             state.cancelling -> R.string.export_cancelling
+            state.depthPaused -> R.string.relight_export_paused
+            state.preparingDepth -> R.string.relight_export_preparing
             progress == null -> R.string.export_preparing
             progress >= 99 -> R.string.saving_export
             state.configuration?.kind == MediaKind.Photo -> R.string.exporting_photo
@@ -399,7 +401,7 @@ private fun ExportProgressPage(state: ExportState.Rendering, cancel: () -> Unit)
             }
             Text(details, color = TextSecondary)
         }
-        if (progress != null && progress in 5..95 && !state.cancelling) {
+        if (progress != null && progress in 5..95 && !state.cancelling && !state.preparingDepth) {
             val elapsed = SystemClock.elapsedRealtime() - state.startedAt
             if (elapsed >= 2_000) Text(stringResource(R.string.export_remain, editTime(
                 (elapsed * (100 - progress) / progress).coerceAtLeast(1000))), color = TextSecondary)

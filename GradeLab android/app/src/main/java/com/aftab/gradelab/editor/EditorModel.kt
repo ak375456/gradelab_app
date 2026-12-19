@@ -86,7 +86,7 @@ internal data class EditorState(
     val clipboardReady: Boolean = false,
     val grade: GradeSettings = GradeSettings(),
     val comparing: Boolean = false,
-    val inspectionZoom: Int = 100,
+    val viewport: PreviewViewport = PreviewViewport(),
     val maskMatte: Boolean = false,
     val maskTracking: MaskTrackingProgress? = null,
     val retimingProgress: Int? = null,
@@ -152,6 +152,8 @@ internal sealed interface ExportState {
         val settings: ExportSettings? = null,
         val startedAt: Long = SystemClock.elapsedRealtime(),
         val cancelling: Boolean = false,
+        val preparingDepth: Boolean = false,
+        val depthPaused: Boolean = false,
     ) : ExportState
 
     data class Problem(val configuration: Configuring?, val message: Int?) : ExportState
@@ -315,7 +317,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         private set
     private val timelineMediaIdle by derivedStateOf { scrubPosition == null }
     private var lastPreviewSeekMs: Long? = null
-    @Volatile private var inspectionFraming = ClipFraming.Default
+    @Volatile private var inspectionFraming = PreviewViewport()
     private var comparePinned = false
     private var compareHeld = false
     private var copiedClip: LayerSelection? = null
@@ -375,6 +377,24 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     var player by mutableStateOf<Player?>(null)
         private set
     private val preview get() = player as? CompositionPlayer
+
+    // A secondary decoder can stall without reporting a player error. Bound each
+    // attempt, dropping to the existing single-decoder preview and finally cuts.
+    private val transitionTimeout = Runnable {
+        val current = preview ?: return@Runnable
+        if (state.timeline?.hasCenteredTransitions() != true || state.playbackFailed ||
+            current.playerError != null || previewRetryPending || state.export != null ||
+            (state.frameVisible && current.playbackState != Player.STATE_BUFFERING)) return@Runnable
+        val next = transitionPreviewMode.next()
+        if (next == null) {
+            current.pause()
+            state = state.copy(ready = false, playing = false, playbackFailed = true, frameVisible = false)
+            return@Runnable
+        }
+        transitionPreviewMode = next
+        recoverVideoPreview(state.playheadMs, current.playWhenReady)
+        if (next == TransitionPreviewMode.Cuts) state = state.copy(message = R.string.transition_preview_fallback)
+    }
 
     private val playbackListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -850,7 +870,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     private fun showProject(media: OpenMedia) {
         releasePlayer()
-        inspectionFraming = ClipFraming.Default
+        inspectionFraming = PreviewViewport()
         comparePinned = false
         compareHeld = false
         copiedClip = null
@@ -1153,10 +1173,12 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun setInspectionZoom(percent: Int) {
-        if (!state.ready || state.importing || percent !in PreviewZoomLevels || percent == state.inspectionZoom) return
-        inspectionFraming = ClipFraming(zoom = percent)
-        state = state.copy(inspectionZoom = percent)
+    fun setInspectionZoom(percent: Int) = inspect(PreviewViewport(percent.coerceIn(50, 800) / 100f))
+
+    fun inspect(view: PreviewViewport) {
+        if (!state.ready || state.importing || view == state.viewport) return
+        inspectionFraming = view
+        state = state.copy(viewport = view)
         refreshVideoFrame()
     }
 
@@ -1193,22 +1215,26 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     private fun prepareTransitionFrames(timeline: VideoTimeline, project: SavedProject, position: Long) {
         transitionFrameWindow = position / 2_500L
-        val liveHdrTransitions = state.timelineVideoColor?.native?.isHdr == true &&
+        val liveTransitions = state.timelineVideoColor?.native?.isHdr == true &&
             !hdrPreviewUsesDecoder && transitionPreviewMode == TransitionPreviewMode.Normal
-        val edges = if (timeline.transitions.isEmpty() || liveHdrTransitions ||
+        val spans = if (timeline.transitions.isEmpty() || liveTransitions ||
             transitionPreviewMode == TransitionPreviewMode.Cuts) emptyList() else timeline.trackRows()
             .flatMap(timeline::transitionSpans)
             .sortedBy { kotlin.math.abs(it.cut.timeMs - position) }
-            .asSequence()
+        val motion = if (transitionPreviewMode == TransitionPreviewMode.Normal) {
+            spans.take(2).flatMap { it.motionPlan(project.assets) }.distinct()
+        } else emptyList()
+        val edges = spans.asSequence()
             .flatMap { span -> sequenceOf(span.cut.previewEdge(position >= span.cut.timeMs, project.assets),
                 span.cut.previewEdge(position < span.cut.timeMs, project.assets)) }
             .distinct()
             .take(8)
             .toList()
-        if (edges == transitionFrameRequest) return
-        transitionFrameRequest = edges
+        val request = edges + motion
+        if (request == transitionFrameRequest) return
+        transitionFrameRequest = request
         transitionFrameJob?.cancel()
-        if (edges.all { transitionPreviewFrames[it] != null }) return
+        if (request.all { transitionPreviewFrames[it] != null }) return
         transitionFrameJob = viewModelScope.launch {
             withContext(transitionFrameDispatcher) {
                 for (edge in edges) {
@@ -1222,7 +1248,20 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
             }
-            if (edges.any { transitionPreviewFrames[it] == null }) transitionFrameRequest = emptyList()
+            if (activeProject?.id == project.id && !state.playing) refreshVideoFrame()
+            if (motion.isEmpty()) return@launch
+            withContext(transitionFrameDispatcher) {
+                for ((id, samples) in motion.groupBy { it.assetId }) {
+                    try {
+                        transitionPreviewFrames.loadMotion(samples, project.assets.getValue(id))
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (error: Exception) {
+                        Log.d(TAG, "Transition handle unavailable", error)
+                    }
+                }
+            }
+            if (request.any { transitionPreviewFrames[it] == null }) transitionFrameRequest = emptyList()
             if (activeProject?.id == project.id && !state.playing) refreshVideoFrame()
         }
     }
@@ -2675,7 +2714,9 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         if (next == current) return
         if (state.playing) pause()
         updateAnimatedClip(id) { clip ->
-            ReframeField.entries.fold(clip) { result, field ->
+            val base = if (current.cropFit == next.cropFit) clip
+                else clip.copy(reframe = clip.reframe?.copy(cropFit = next.cropFit))
+            ReframeField.entries.fold(base) { result, field ->
                 if (current[field] == next[field]) result
                 else withAnimationValue(result, local, field, next[field])
             }
@@ -2684,8 +2725,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleReframeKeyframe(id: String, sourceMs: Long) = editKeyframes(id) { clip ->
         if (clip.reframe == null || sourceMs !in clip.startMs until clip.endMs) return@editKeyframes clip
-        val removing = ReframeField.framing.all { field -> clip.animation.frames(field).any { it.sourceMs == sourceMs } }
-        ReframeField.framing.fold(clip) { result, field ->
+        val removing = ReframeField.framing(clip.reframe.cropFit).all { field -> clip.animation.frames(field).any { it.sourceMs == sourceMs } }
+        ReframeField.framing(clip.reframe.cropFit).fold(clip) { result, field ->
             if (removing) removeFrame(result, field, sourceMs)
             else if (result.animation.frames(field).any { it.sourceMs == sourceMs }) result
             else result.copy(animation = result.animation.put(field, sourceMs,
@@ -2928,6 +2969,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val replacesLayeredEffects = if (colorMode.composite) {
             colorMode.native.isHdr || timeline.usesGraphicsCompositor() || previousTimeline?.usesGraphicsCompositor() == true ||
                 previousTimeline?.needsTextClock() != timeline.needsTextClock() ||
+                previousTimeline?.transitions != timeline.transitions ||
                 picturePlacements(timeline) != picturePlacements(previousTimeline)
         } else hadMattes != timeline.hasTrackMattes()
         val previousCanvas = state.videoCanvas
@@ -3001,6 +3043,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             if (resume) player.play()
             if (!centered) transitionPreviewMode = TransitionPreviewMode.Normal
             publishPosition(time)
+            main.removeCallbacks(transitionTimeout)
+            if (centered) main.postDelayed(transitionTimeout, 6000L)
             prepareTransitionFrames(timeline, project, time)
             analyzeVoices(timeline, project)
         } catch (error: Exception) {
@@ -3557,6 +3601,29 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         cutoutProgress = null
     }
 
+    var depthRevision by mutableStateOf(0)
+        private set
+
+    suspend fun relightCoverage(clip: VideoClip, high: Boolean): Int {
+        val asset = state.assets[clip.assetId] ?: return 0
+        return withContext(Dispatchers.IO) { relightMaps.coverage(asset, clip, high) }
+    }
+
+    fun clearRelightAnalysis(clip: VideoClip) {
+        if (relightProgress != null || state.export != null) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { relightMaps.clear(clip.assetId) }
+                depthRevision++
+                refreshVideoFrame()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                state = state.copy(message = R.string.relight_failed)
+            }
+        }
+    }
+
     fun analyzeRelight(high: Boolean, setup: ((RelightSettings) -> RelightSettings)? = null) {
         if (relightJob?.isActive == true || !state.ready || state.export != null || !canEditSelectedVisual()) return
         val projectId = activeProject?.id ?: return
@@ -3564,13 +3631,16 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val clip = state.timeline?.findClip(clipId)?.item?.clip ?: return
         val asset = state.assets[clip.assetId]?.takeIf { it.type == TimelineMedia.Footage || it.type == TimelineMedia.Overlay } ?: return
         pause()
+        val item = state.timeline?.findClip(clipId)?.item ?: return
+        val cursor = clip.freezeSourceMs ?: clip.sourceTimeAt((state.playheadMs - item.timeMs).coerceIn(0L, clip.durationMs))
         val run = ++relightRun
         relightProgress = 0
         relightJob = viewModelScope.launch {
             try {
                 val analysis = withContext(Dispatchers.IO) {
                     val size = depthSize(asset.width, asset.height, high)
-                    relightMaps.analyze(context, store.videoUri(asset), asset.durationMs, size, high, paused = { paused ->
+                    relightMaps.analyze(context, store.videoUri(asset), asset.durationMs, size, high,
+                        asset.id, clip.depthWindow(asset, high), cursor, paused = { paused ->
                         main.post { if (relightRun == run && relightProgress != null) relightPaused = paused }
                     }) { value ->
                         main.post { if (relightRun == run && relightProgress != null) relightProgress = value }
@@ -3595,6 +3665,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 Log.w(TAG, "Relight analysis failed", error)
                 state = state.copy(message = R.string.relight_failed)
             } finally {
+                depthRevision++
                 if (relightRun == run) {
                     relightProgress = null
                     relightPaused = false
@@ -3763,12 +3834,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             editGrade { grade.copy(localMask = it.localMask, masks = it.masks, cutout = it.cutout, relight = if (grade.relight.analysis == null) it.relight else grade.relight) }
             commitGrade()
         } else editKeyframes(clipId) { clip ->
-            clip.copy(grade = grade.copy(localMask = clip.grade.localMask, masks = clip.grade.masks, cutout = clip.grade.cutout, relight = if (grade.relight.analysis == null) clip.grade.relight else grade.relight), animation = clip.animation.copy(
-                tracks = clip.animation.tracks.filterKeys {
-                    it is FramingControl || it is ReframeField || it is MaskProperty || it.maskLayerId != null ||
-                        (it.relightId != null && grade.relight.analysis == null)
-                },
-            ))
+            clip.applyingPreset(grade)
         }
     }
 
@@ -3796,7 +3862,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         measuringNoise = true
         measuredNoise = null
         noiseJob = viewModelScope.launch {
-            val operation = coroutineContext[Job]
+            val operation = kotlin.coroutines.coroutineContext[Job]
             try {
                 val estimate = withContext(Dispatchers.IO) {
                     fun sample(bitmap: Bitmap): NoiseMeasurement? {
@@ -4486,8 +4552,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         refreshVideoFrame()
     }
 
-    fun reattachLayeredPreview(surfacePlayer: Player) {
-        if (surfacePlayer !== player || previewVideoColor?.composite != true || !state.frameVisible ||
+    fun reattachVideoPreview(surfacePlayer: Player) {
+        if (surfacePlayer !== player || !state.frameVisible ||
             state.importing || state.export != null || state.playbackFailed || scrubPosition != null) return
         recoverVideoPreview(state.playheadMs, resume = state.playing)
     }
@@ -4707,12 +4773,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                     state = state.copy(export = ExportState.Problem(configuration, R.string.look_export_unavailable))
                     return@launch
                 }
-                val depthMaps = visibleClips.orEmpty().mapNotNull(VideoClip::usedRelightAnalysis).distinct()
-                if (depthMaps.isNotEmpty() && withContext(Dispatchers.IO) { depthMaps.any { relightMaps.frame(it, 0L) == null } }) {
-                    state = state.copy(export = ExportState.Problem(configuration, R.string.relight_export_missing))
-                    return@launch
-                }
-                val operation = coroutineContext[Job]
+                val operation = kotlin.coroutines.coroutineContext[Job]
                 val report = when (settings) {
                     is ExportSettings.Photo -> withContext(Dispatchers.IO) {
                         if (settings.size.pixels > photoExportPixelBudget(context)) throw PhotoTooLarge()
@@ -4722,7 +4783,9 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                         ExportVideoReport(size, null, null)
                     }
                     is ExportSettings.Video -> {
-                        renderVideo(project, requireNotNull(exportTimeline), output, settings, requireNotNull(edit.timeline))
+                        val timeline = requireNotNull(exportTimeline)
+                        val depth = prepareExportDepth(project, visibleClips.orEmpty())
+                        renderVideo(project, timeline, output, settings, requireNotNull(edit.timeline), depth)
                         withContext(Dispatchers.IO) {
                             if (settings.codec.isProRes) ProResEncoder.inspect(output, expectedColor = settings.color).also { encoded ->
                                 check(encoded.codec == settings.codec.title) { "Unexpected encoded video codec" }
@@ -4767,9 +4830,37 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             color, report?.fps, report?.codec)
     }
 
+    private suspend fun prepareExportDepth(project: SavedProject, clips: List<VideoClip>): Map<String, String> {
+        val jobs = clips.filter { it.usedRelightAnalysis() != null }
+        if (jobs.isEmpty()) return emptyMap()
+        val operation = kotlin.coroutines.coroutineContext[Job]
+        val results = mutableMapOf<String, String>()
+        val rendering = state.export as ExportState.Rendering
+        state = state.copy(export = rendering.copy(preparingDepth = true, progress = 0))
+        fun report(value: Int? = null, paused: Boolean = false) {
+            main.post {
+                val current = state.export as? ExportState.Rendering ?: return@post
+                if (operation?.isActive == true && current.preparingDepth && !current.cancelling) {
+                    state = state.copy(export = current.copy(progress = value ?: current.progress, depthPaused = paused))
+                }
+            }
+        }
+        for ((index, clip) in jobs.withIndex()) {
+            val asset = project.assets.getValue(clip.assetId)
+            results[clip.id] = withContext(Dispatchers.IO) {
+                relightMaps.analyze(context, store.videoUri(asset), asset.durationMs,
+                    depthSize(asset.width, asset.height, true), true, asset.id, clip.depthWindow(asset, true),
+                    paused = { report(paused = it) }) { report((index * 100 + it) / jobs.size) }
+            }
+        }
+        depthRevision++
+        state = state.copy(export = rendering.copy(startedAt = SystemClock.elapsedRealtime()))
+        return results
+    }
+
     private suspend fun renderVideo(
         project: SavedProject, timeline: VideoTimeline, output: File, settings: ExportSettings.Video,
-        duckingTimeline: VideoTimeline,
+        duckingTimeline: VideoTimeline, exportDepth: Map<String, String>,
     ) {
         val decoded = prepareVoicePeaks(voiceKeys(duckingTimeline), project)
         val colorMode = timeline.videoColor(project.assets, canvasClock = project.canvas.needsBackgroundClock(timeline))
@@ -4777,7 +4868,9 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             clockUri = store::timelineClockUri, duckingTimeline = duckingTimeline, voicePeaks = decoded::get,
             colorMode = colorMode, outputColor = settings.color, decoderToneMapping = decoderToneMap,
             exportFps = settings.fps, textFonts = textFonts) { clip, startMs ->
-            GradeEffect(looks, clip.copy(grade = clip.grade.forNoiseExport()), startMs, relight = relightMaps, cutouts = cutouts,
+            val base = clip.grade.forNoiseExport()
+            val grade = exportDepth[clip.id]?.let { base.copy(relight = base.relight.copy(analysis = it, highQuality = true)) } ?: base
+            GradeEffect(looks, clip.copy(grade = grade), startMs, relight = relightMaps, cutouts = cutouts,
                 centeredNoise = clip.mayUseCenteredNoise())
         }
         val intermediate = if (settings.type == ExportFileType.Mov && !settings.codec.isProRes)
@@ -4799,7 +4892,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             updateExportProgress(99)
             withContext(Dispatchers.IO) {
                 if (output != intermediate) {
-                    val operation = coroutineContext[Job]
+                    val operation = kotlin.coroutines.coroutineContext[Job]
                     writeQuickTime(intermediate, output, settings.fastStart) { operation?.ensureActive() }
                 }
                 if (settings.color.isHdr && !settings.codec.isProRes &&
@@ -4954,6 +5047,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         transitionFrameJob = null
         transitionFrameRequest = emptyList()
         transitionFrameWindow = -1L
+        main.removeCallbacks(transitionTimeout)
         transitionPreviewFrames.clear()
         previewRetryPending = false
         previewRetryAttempted = false

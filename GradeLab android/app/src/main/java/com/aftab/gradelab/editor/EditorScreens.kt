@@ -680,6 +680,9 @@ private fun ClipPreview(
     val camera = state.timeline?.sceneCameraAt(state.playheadMs) ?: SceneCamera.Default
     BoxWithConstraints(
         modifier.background(PreviewSurround)
+            .inspectPicture(model, canvasAspect ?: photo?.let { it.width.toFloat() / it.height },
+                state.ready && !adjustingFrame && !editingText && !editingShape && !showingReframeSource &&
+                    !editingLayerMask && !showCameraFrame && state.export == null)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -695,11 +698,14 @@ private fun ClipPreview(
                 previewDimensions(canvas.width, canvas.height, limit)
             } else null
             key(canvas?.width, canvas?.height, buffer) {
-                // The multi-input player cannot replay a cached frame onto a replacement
-                // surface. Only recover a retained player, never one preparing its first frame.
-                val reattaching = remember(player) { state.frameVisible && state.timelineVideoColor?.composite == true }
+                // An ended player and a layered player both lack a frame to replay
+                // on the replacement surface. Never restart a fresh player here.
+                val reattaching = remember(player) {
+                    state.frameVisible && (state.timelineVideoColor?.composite == true ||
+                        (state.durationMs > 0 && state.playheadMs >= state.durationMs - 1))
+                }
                 if (reattaching) {
-                    LaunchedEffect(player) { model.reattachLayeredPreview(player) }
+                    LaunchedEffect(player) { model.reattachVideoPreview(player) }
                 } else if (buffer == null) {
                     // A fresh multi-input player is already rendering its first frame.
                     // Seeking again during startup can leave a secondary input buffering.
@@ -750,7 +756,7 @@ private fun ClipPreview(
                             if (state.comparing) GradeSettings() else state.grade,
                             state.scopes,
                             editingMask && state.maskMatte && !state.comparing,
-                            state.inspectionZoom,
+                            state.viewport,
                             state.scopeDisplay,
                             model.stackMaskId,
                         )
@@ -771,7 +777,7 @@ private fun ClipPreview(
             val layout = when {
                 photo != null -> MaskPreviewLayout(
                     photo.width.toFloat() / photo.height,
-                    placement = ClipPlacement.Identity.zoomed(state.inspectionZoom),
+                    placement = ClipPlacement.Identity.zoomed(state.viewport),
                 )
                 canvasAspect != null && clip != null && asset != null -> {
                     val aspect = asset.width.toFloat() / asset.height
@@ -780,7 +786,7 @@ private fun ClipPreview(
                     val stabilization = clip.stabilization?.takeIf { it.enabled && it.covers(clip) && model.stabilizationBefore != clip.id }
                     val correction = stabilization?.at(position.sourceMs)
                     val placement = correction?.let { framing.relightPlacement(it, aspect) } ?: framing
-                    MaskPreviewLayout(canvasAspect, placement = placement.zoomed(state.inspectionZoom))
+                    MaskPreviewLayout(canvasAspect, placement = placement.zoomed(state.viewport))
                 }
                 else -> null
             }
@@ -821,7 +827,7 @@ private fun ClipPreview(
                         .placement(clip.picturePlacement(position.localMs, aspect, canvasAspect), canvasAspect)
                 val correction = clip.stabilization?.takeIf { it.enabled && it.covers(clip) }?.at(position.sourceMs)
                 val placement = (correction?.let { framing.relightPlacement(it, aspect) } ?: framing)
-                    .zoomed(state.inspectionZoom)
+                    .zoomed(state.viewport)
                 RelightOverlay(model, clip.id, MaskPreviewLayout(canvasAspect, placement = placement),
                     state.grade.relight.lights, relight.selected(state.grade.relight),
                     enabled = state.export == null && state.maskTracking == null && model.relightProgress == null &&
@@ -836,7 +842,7 @@ private fun ClipPreview(
                 val framing = position.clip.framingAt(position.localMs).copy(camera = projection)
                 val inputAspect = if (position.clip.reframe == null) asset.width.toFloat() / asset.height else canvasAspect
                 if (projection.opacity > 0f) {
-                    FramingDragOverlay(model, position.clip.id, canvasAspect, inputAspect, framing, state.inspectionZoom)
+                    FramingDragOverlay(model, position.clip.id, canvasAspect, inputAspect, framing, state.viewport)
                 }
             }
         }
@@ -844,7 +850,7 @@ private fun ClipPreview(
             val selected = state.selectedClip?.let { state.timeline?.findClip(it)?.item }
             if (selected?.clip?.textLayer != null && selected.contains(state.playheadMs) &&
                 canvas != null && model.canEditText(selected.clip.id)) {
-                TextPreviewOverlay(model, selected, canvas, state.inspectionZoom, camera.project(selected.clip.cameraDepth))
+                TextPreviewOverlay(model, selected, canvas, state.viewport, camera.project(selected.clip.cameraDepth))
             }
         }
         if ((editingShape || editingLayerMask) && state.ready && state.frameVisible &&
@@ -856,7 +862,7 @@ private fun ClipPreview(
                 if (editingShape) selectedClip.shapeAt(local)?.let { shape ->
                     val projection = camera.project(selectedClip.cameraDepth)
                     val layout = MaskPreviewLayout(canvasAspect,
-                        placement = projection.placement(ClipPlacement.Identity, canvasAspect).zoomed(state.inspectionZoom))
+                        placement = projection.placement(ClipPlacement.Identity, canvasAspect).zoomed(state.viewport))
                     if (projection.opacity > 0f) ShapeInteractionOverlay(model, selectedClip.id, shape, layout)
                 }
                 if (editingLayerMask) {
@@ -871,7 +877,7 @@ private fun ClipPreview(
                             ?.at(selectedClip.sourceTimeAt(local))
                         val layout = MaskPreviewLayout(canvasAspect,
                             placement = (correction?.let { framing.relightPlacement(it, aspect) } ?: framing)
-                                .zoomed(state.inspectionZoom))
+                                .zoomed(state.viewport))
                         if (draft != null) MaskOutlineOverlay(model, draft, layout)
                         else if (layerMask?.kind == LayerMaskKind.Freehand) MaskPreviewOverlay(
                             model, layerMask.geometry(), layout, selectedClip.id, layerMask.lockAspect,
@@ -901,7 +907,7 @@ private fun ClipPreview(
             val sourceId = state.selectedClip
             val targetId = graphicTracking?.offsetTarget
             if (sourceId != null && targetId != null) {
-                TrackedGraphicOverlay(model, sourceId, targetId, canvasAspect, state.inspectionZoom)
+                TrackedGraphicOverlay(model, sourceId, targetId, canvasAspect, state.viewport)
             }
         }
         when {
@@ -1070,7 +1076,7 @@ private fun ViewerOptions(
     var zoomMenu by remember { mutableStateOf(false) }
     val compareLabel = stringResource(if (state.comparing) R.string.original else R.string.compare)
     val compareStatus = stringResource(if (state.comparing) R.string.original else R.string.graded_preview)
-    val zoomLabel = stringResource(R.string.workspace_preview_zoom, state.inspectionZoom)
+    val zoomLabel = stringResource(R.string.workspace_preview_zoom, state.viewport.percent)
     val zoomDescription = stringResource(R.string.workspace_preview_zoom_description, zoomLabel)
     val comparePress = remember { MutableInteractionSource() }
     val comparePressed by comparePress.collectIsPressedAsState()
@@ -1098,7 +1104,7 @@ private fun ViewerOptions(
                         GradeLabMenuItem(
                             text = { Text(stringResource(if (percent == 100) R.string.workspace_preview_fit
                                 else R.string.workspace_preview_zoom, percent)) },
-                            checked = percent == state.inspectionZoom,
+                            checked = percent == state.viewport.percent,
                             onClick = {
                                 zoomMenu = false
                                 model.setInspectionZoom(percent)

@@ -149,7 +149,7 @@ internal suspend fun renderRetimedPicture(
 }
 
 /** Use real presentation times for variable-rate footage and B-frames. */
-internal suspend fun frameTimestamps(context: Context, uri: Uri, throughUs: Long): LongArray {
+internal suspend fun frameTimestamps(context: Context, uri: Uri, throughUs: Long, fromUs: Long = 0): LongArray {
     val extractor = MediaExtractor()
     try {
         extractor.setDataSource(context, uri, null)
@@ -157,6 +157,7 @@ internal suspend fun frameTimestamps(context: Context, uri: Uri, throughUs: Long
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
         }
         extractor.selectTrack(track)
+        if (fromUs > 0) extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val times = mutableListOf<Long>()
         while (extractor.sampleTrackIndex >= 0) {
             currentCoroutineContext().ensureActive()

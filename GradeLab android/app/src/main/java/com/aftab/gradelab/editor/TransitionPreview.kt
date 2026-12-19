@@ -2,6 +2,9 @@ package com.aftab.gradelab.editor
 
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.roundToLong
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -17,7 +20,36 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 
-internal data class TransitionEdge(val assetId: String, val sourceMs: Long)
+internal data class TransitionEdge(val assetId: String, val sourceMs: Long, val motion: Boolean = false)
+
+// Keep the playback clock and audio on the live track. Decode the opposite handle
+// off the render thread. Both planning and rendering use the same sampling grid.
+internal fun TransitionSpan.motionStep() = maxOf(33L, (half + 11) / 12)
+
+internal fun TransitionSpan.motionEdge(incoming: Boolean, timeMs: Long, assets: Map<String, VideoAsset>): TransitionEdge {
+    val clip = if (incoming) cut.outgoing.clip else cut.incoming.clip
+    val asset = assets.getValue(clip.assetId)
+    val edge = cut.previewEdge(incoming, assets)
+    if (asset.type == TimelineMedia.Image || clip.freezeSourceMs != null || clip.usesTimeMap ||
+        clip.retimedPicture != null || clip.reversed) return edge
+    val distance = kotlin.math.abs(timeMs - cut.timeMs).coerceAtMost(half)
+    val offset = ((distance + motionStep() / 2) / motionStep() * motionStep()).coerceAtMost(half)
+    if (offset == 0L) return edge
+    val source = if (incoming) clip.endMs + (offset * clip.playbackRate).roundToLong()
+        else clip.startMs - (offset * clip.playbackRate).roundToLong()
+    val clamped = source.coerceIn(0L, (asset.durationMs - asset.frameMs).coerceAtLeast(0L))
+    return if (clamped == edge.sourceMs || (incoming && clip.endMs >= asset.durationMs)) edge
+        else TransitionEdge(asset.id, clamped, motion = true)
+}
+
+internal fun TransitionSpan.motionPlan(assets: Map<String, VideoAsset>): List<TransitionEdge> = buildList {
+    for (index in 1..12) {
+        val offset = minOf(half, index * motionStep())
+        add(motionEdge(false, cut.timeMs - offset, assets))
+        add(motionEdge(true, cut.timeMs + offset, assets))
+        if (offset == half) break
+    }
+}.filter { it.motion }.distinct()
 
 internal fun TransitionCut.previewEdge(forIncoming: Boolean, assets: Map<String, VideoAsset>): TransitionEdge {
     val clip = if (forIncoming) outgoing.clip else incoming.clip
@@ -41,7 +73,27 @@ internal class TransitionPreviewFrames(private val context: Context, private val
         override fun sizeOf(key: TransitionEdge, value: Bitmap) = value.allocationByteCount
     }
 
-    operator fun get(edge: TransitionEdge): Bitmap? = frames.get(edge)
+    private val motion = object : LruCache<TransitionEdge, Bitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: TransitionEdge, value: Bitmap) = value.allocationByteCount
+    }
+
+    operator fun get(edge: TransitionEdge): Bitmap? = if (edge.motion) motion.get(edge) else frames.get(edge)
+
+    suspend fun loadMotion(edges: List<TransitionEdge>, asset: VideoAsset) {
+        val missing = edges.filter { this[it] == null }
+        if (missing.isEmpty()) return
+        val size = previewDimensions(asset.width, asset.height, 400)
+        MediaMetadataRetriever().use { reader ->
+            reader.setDataSource(context, uri(asset))
+            val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
+            for (edge in missing.sortedBy { it.sourceMs }) {
+                currentCoroutineContext().ensureActive()
+                val bitmap = reader.getScaledFrameAtTime(edge.sourceMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST,
+                    size.width, size.height, params) ?: continue
+                motion.put(edge, bitmap)
+            }
+        }
+    }
 
     fun load(edge: TransitionEdge, asset: VideoAsset) {
         if (frames.get(edge) != null) return
@@ -62,10 +114,10 @@ internal class TransitionPreviewFrames(private val context: Context, private val
         }
     }
 
-    fun clear() = frames.evictAll()
+    fun clear() { frames.evictAll(); motion.evictAll() }
 }
 
-/** The live picture and its audio continue on the normal track while a captured edge supplies the other picture. */
+/** The live picture and its audio continue while the other side is prefetched. */
 @UnstableApi
 internal class TransitionPreviewEffect(
     private val clipId: String,
@@ -121,7 +173,10 @@ private class TransitionPreviewShader(
             val span = spans.firstOrNull { it.previewSource(clipId, presentationTimeUs) != null }
             val incoming = span?.previewSource(clipId, presentationTimeUs) == true
             val opposite = span?.cut?.let { if (incoming) it.outgoingId else it.incomingId }?.let(grade)
-            val bitmap = span?.cut?.previewEdge(incoming, assets)?.let { frames[it] }
+            val bitmap = span?.let {
+                frames[it.motionEdge(incoming, presentationTimeUs / 1000, assets)]
+                    ?: frames[it.cut.previewEdge(incoming, assets)]
+            }
             val enabled = span != null && opposite != null && bitmap != null
             var edgeTexture = inputTexId
             var alpha = 1f

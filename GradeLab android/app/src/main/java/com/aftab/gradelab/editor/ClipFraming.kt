@@ -4,7 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal val PreviewZoomLevels = listOf(50, 75, 100, 125, 150, 200)
+internal val PreviewZoomLevels = listOf(50, 75, 100, 125, 150, 200, 400, 800)
 
 /** Static framing in project canvas space. Source-space grades and masks stay with the clip. */
 internal data class ClipFraming(
@@ -89,10 +89,12 @@ internal data class ClipPlacement(val center: MaskUv, val right: MaskUv, val dow
         return MaskUv(center.x + right.x * x + down.x * y, center.y + right.y * x + down.y * y)
     }
 
-    fun zoomed(percent: Int): ClipPlacement {
-        val factor = percent / 100f
+    fun zoomed(percent: Int) = zoomed(PreviewViewport(percent / 100f))
+
+    fun zoomed(view: PreviewViewport): ClipPlacement {
+        val factor = view.scale
         return ClipPlacement(
-            MaskUv(.5f + (center.x - .5f) * factor, .5f + (center.y - .5f) * factor),
+            MaskUv(.5f + view.x + (center.x - .5f) * factor, .5f + view.y + (center.y - .5f) * factor),
             MaskUv(right.x * factor, right.y * factor),
             MaskUv(down.x * factor, down.y * factor),
         )

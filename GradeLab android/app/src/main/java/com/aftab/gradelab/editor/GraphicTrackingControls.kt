@@ -40,7 +40,7 @@ internal fun graphicTrackingTitle(selection: LayerSelection, asset: VideoAsset?)
 @UnstableApi
 @Composable
 internal fun TrackedGraphicOverlay(
-    model: EditorModel, sourceId: String, targetId: String, canvasAspect: Float, inspectionZoom: Int,
+    model: EditorModel, sourceId: String, targetId: String, canvasAspect: Float, inspectionZoom: PreviewViewport,
 ) {
     val state = model.state
     val selection = state.timeline?.graphicTrackingTargets(sourceId, state.playheadMs)
@@ -49,15 +49,15 @@ internal fun TrackedGraphicOverlay(
     val center = fields.center(selection.item, state.playheadMs)
     val current by rememberUpdatedState(center)
     val label = stringResource(R.string.graphic_tracking_offset_handle)
-    val zoom = inspectionZoom / 100f
+    val zoom = inspectionZoom.scale
     var draft by remember(targetId, state.playheadMs) { mutableStateOf(Offset.Zero) }
     fun handle(center: MaskUv, rect: MaskRect, inset: Float): Offset {
-        val screen = rect.toScreen(MaskUv(.5f + (center.x - .5f) * zoom, .5f + (center.y - .5f) * zoom))
+        val screen = rect.toScreen(ClipPlacement.Identity.zoomed(inspectionZoom).toCanvas(center))
         return Offset(screen.x.coerceIn(rect.left + inset, rect.left + rect.width - inset),
             screen.y.coerceIn(rect.top + inset, rect.top + rect.height - inset))
     }
     Canvas(Modifier.fillMaxSize().semantics { contentDescription = label }
-        .pointerInput(sourceId, targetId, state.playheadMs, canvasAspect, zoom) {
+        .pointerInput(sourceId, targetId, state.playheadMs, canvasAspect, inspectionZoom) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val rect = MaskRect(0f, 0f, size.width.toFloat(), size.height.toFloat()).fit(canvasAspect)
