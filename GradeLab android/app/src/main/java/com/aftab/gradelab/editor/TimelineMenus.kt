@@ -21,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -233,11 +232,7 @@ internal fun TrackHeader(
     val settings = row.settings
     val tint = Color(settings.color.argb)
     val shape = RoundedCornerShape(9.dp)
-    val peers = rows.filter { it.kind == row.kind }
-    val numbered = if (row.kind == TimelineMedia.Audio) peers else peers.asReversed()
-    val number = numbered.indexOfFirst { it.id == row.id } + 1
-    val base = stringResource(row.kind.trackLabel)
-    val defaultTitle = if (row.id == MainTrackId) base else stringResource(R.string.timeline_numbered_track, base, number)
+    val defaultTitle = row.defaultTitle(rows)
     val title = settings.name ?: defaultTitle
     val count = row.items.size
     val summary = stringResource(R.string.timeline_track_summary,
@@ -251,11 +246,15 @@ internal fun TrackHeader(
             .background(Raised, shape).border(1.dp, if (focused) tint.copy(alpha = .75f) else Outline, shape)
             .clickable(onClick = focus).padding(start = 4.dp, end = 4.dp, top = 3.dp),
     ) {
-        Text(title, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-        Text(summary, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val phone = LocalPhoneLandscape.current
+        if (!phone) {
+            Text(title, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+            Text(summary, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(if (phone) Modifier.fillMaxWidth().fillMaxHeight().semantics { contentDescription = "$title, $summary" }
+            else Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TrackButton(WorkspaceGlyphKind.Lock.takeIf { settings.locked } ?: WorkspaceGlyphKind.Unlock,
                 stringResource(if (settings.locked) R.string.timeline_unlock_track else R.string.timeline_lock_track),
                 settings.locked, enabled, Modifier.weight(1f)) {
@@ -264,13 +263,13 @@ internal fun TrackHeader(
             }
             TrackButton(if (settings.hidden) WorkspaceGlyphKind.EyeOff else WorkspaceGlyphKind.Eye,
                 stringResource(if (settings.hidden) R.string.timeline_show_track else R.string.timeline_hide_track),
-                settings.hidden, enabled, Modifier.weight(1f)) {
+                settings.hidden, enabled && !settings.locked, Modifier.weight(1f)) {
                 focus()
                 model.setTrack(row.id) { it.copy(hidden = !it.hidden) }
             }
             TrackButton(if (settings.muted) WorkspaceGlyphKind.VolumeOff else WorkspaceGlyphKind.Volume,
                 stringResource(if (settings.muted) R.string.timeline_unmute_track else R.string.timeline_mute_track),
-                settings.muted, enabled && canCarryAudio, Modifier.weight(1f)) {
+                settings.muted, enabled && !settings.locked && canCarryAudio, Modifier.weight(1f)) {
                 focus()
                 model.setTrack(row.id) { it.copy(muted = !it.muted) }
             }
@@ -317,25 +316,7 @@ internal fun TrackHeader(
             }
         }
     }
-    if (rename) {
-        var name by remember(row.id) { mutableStateOf(settings.name.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { rename = false },
-            title = { Text(stringResource(R.string.timeline_rename_track)) },
-            text = {
-                OutlinedTextField(name, { name = it.take(TrackNameLimit) }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.timeline_track_name)) }, placeholder = { Text(defaultTitle) },
-                    singleLine = true, supportingText = { Text(stringResource(R.string.timeline_track_name_hint)) })
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    rename = false
-                    model.renameTrack(row.id, name)
-                }) { Text(stringResource(R.string.timeline_save_track_name)) }
-            },
-            dismissButton = { TextButton(onClick = { rename = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
+    if (rename) RenameLayerDialog(row, defaultTitle, { rename = false }) { model.renameTrack(row.id, it) }
 }
 
 @Composable

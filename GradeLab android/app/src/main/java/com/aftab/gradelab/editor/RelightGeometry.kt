@@ -41,6 +41,7 @@ private val SceneLight.aimHeight get() = (distance - .15f).coerceAtLeast(.05f)
 
 /** Aim is drawn on the middle depth plane of the same cone the shader uses. */
 internal fun SceneLight.aimOnPicture(): MaskUv {
+    if (aimX != null && aimY != null) return MaskUv(aimX, aimY)
     val angle = azimuth / Degrees
     val reach = aimHeight / tan(elevation.coerceIn(.25f, 90f) / Degrees).coerceAtLeast(.001f)
     val dx = cos(angle)
@@ -51,22 +52,25 @@ internal fun SceneLight.aimOnPicture(): MaskUv {
     return MaskUv((x + dx * length).coerceIn(0f, 1f), (y + dy * length).coerceIn(0f, 1f))
 }
 
-internal fun SceneLight.aimAt(point: MaskUv): SceneLight {
-    val dx = point.x.coerceIn(0f, 1f) - x
-    val dy = point.y.coerceIn(0f, 1f) - y
+internal val RelightAimRange = -.5f..1.5f
+
+internal fun SceneLight.aimAt(point: MaskUv) =
+    copy(aimX = point.x.coerceIn(RelightAimRange), aimY = point.y.coerceIn(RelightAimRange))
+
+internal fun SceneLight.spotAngles(): MaskUv {
+    if (kind != LightKind.Spot || aimX == null || aimY == null) return MaskUv(azimuth, elevation)
+    val dx = aimX - x
+    val dy = aimY - y
     val length = hypot(dx, dy)
-    return copy(
-        azimuth = if (length < .0001f) azimuth else atan2(dy, dx) * Degrees,
-        elevation = atan2(aimHeight, length) * Degrees,
-    )
+    return MaskUv(if (length < .0001f) azimuth else atan2(dy, dx) * Degrees, atan2(aimHeight, length) * Degrees)
 }
 
-internal val SceneLight.halfReach get() = radius / sqrt(1.8f)
+internal val SceneLight.halfReach get() = radius / sqrt(.6f + 2.4f * falloff)
 
 internal fun SceneLight.dragReach(from: MaskUv, to: MaskUv): SceneLight {
     val before = hypot(from.x - x, from.y - y)
     val after = hypot(to.x - x, to.y - y)
-    return copy(radius = (radius + (after - before) * sqrt(1.8f)).coerceIn(RelightReachRange))
+    return copy(radius = (radius + (after - before) * sqrt(.6f + 2.4f * falloff)).coerceIn(RelightReachRange))
 }
 
 internal val SceneLight.coneSpread: Float

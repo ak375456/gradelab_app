@@ -109,6 +109,7 @@ internal data class GradeSettings(
     val palette: List<PaletteColor> = emptyList(),
     val adjustmentLayers: List<AdjustmentLayer> = emptyList(),
     val filmPrint: FilmPrint? = null,
+    val noiseQuality: NoiseQuality = NoiseQuality.Preview,
 ) {
     operator fun get(adjustment: Adjustment) = adjustments[adjustment] ?: 0f
 

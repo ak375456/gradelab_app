@@ -21,7 +21,7 @@ internal fun VideoTimeline.voiceFor(targetId: String, settings: AudioDucking): V
     val selection = settings.sourceId?.let(::findClip) ?: return null
     val (row, item) = selection
     val clip = item.clip
-    if (row.settings.muted || row.kind == TimelineMedia.Audio && row.settings.hidden ||
+    if (!row.settings.audioEnabled ||
         clip.reversed || clip.audioSeparated || clip.audio.gain <= 0) return null
     return VoiceSource(VoiceKey(clip.assetId, clip.startMs, clip.endMs), item.timeMs, clip.audio, clip.durationMs,
         clip.timing.takeIf { clip.speedPoints.isNotEmpty() })

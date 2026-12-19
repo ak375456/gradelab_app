@@ -6,6 +6,34 @@ import org.junit.Test
 
 class PreviewQualityTest {
     @Test
+    fun relightLimitsOnlyNonOriginalPreviewsWithVisibleActiveLights() {
+        val asset = VideoAsset("clip", "Portrait", 4_041, 42, 864, 1080, false)
+        val assets = mapOf(asset.id to asset)
+        val scene = RelightSettings("depth", listOf(SceneLight(kind = LightKind.Spot)))
+        fun limit(settings: RelightSettings, quality: PreviewQuality = PreviewQuality.Medium): Int? {
+            val timeline = VideoTimeline(listOf(asset.fullClip("main").withRelight(settings)))
+            return quality.playbackLimit(asset, timeline, assets)
+        }
+        assertEquals(768, limit(scene))
+        assertEquals(540, limit(scene.copy(highQuality = true), PreviewQuality.Low))
+        assertNull(limit(scene, PreviewQuality.Original))
+        assertNull(limit(scene.copy(enabled = false)))
+        assertNull(limit(scene.copy(analysis = null)))
+        assertNull(limit(scene.copy(strength = 0f)))
+        assertNull(limit(scene.copy(lights = listOf(SceneLight(enabled = false)))))
+        val paused = VideoTimeline(listOf(asset.fullClip("main").withRelight(scene)))
+        assertNull(PreviewQuality.Medium.playbackLimit(asset, paused, assets, playing = false))
+        assertEquals(960, PreviewQuality.Low.playbackLimit(asset, paused, assets, playing = false))
+        val overlay = TimelineTrackLayer("lights", TimelineMedia.Overlay,
+            items = listOf(PlacedClip(asset.fullClip("lit").withRelight(scene), 0)))
+        val base = VideoTimeline(listOf(asset.fullClip("base")))
+        fun overlayLimit(layer: TimelineTrackLayer) =
+            PreviewQuality.Medium.playbackLimit(asset, base.copy(layers = listOf(layer)), assets)
+        assertEquals(768, overlayLimit(overlay))
+        assertNull(overlayLimit(overlay.copy(settings = overlay.settings.copy(hidden = true))))
+    }
+
+    @Test
     fun previewSizeCapsTheLongEdgeWithoutUpscaling() {
         assertEquals(ExportDimensions(3840, 2160), previewDimensions(3840, 2160, PreviewQuality.Original.longEdge))
         assertEquals(ExportDimensions(1920, 1080), previewDimensions(3840, 2160, PreviewQuality.Medium.longEdge))

@@ -5,19 +5,24 @@ import android.graphics.Bitmap
 import android.media.FaceDetector
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.PowerManager
 import android.util.LruCache
 import androidx.core.graphics.scale
 import com.aftab.gradelab.R
-import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 internal enum class LightKind(val label: Int) {
@@ -38,14 +43,37 @@ internal data class SceneLight(
     val radius: Float = .45f,
     val softness: Float = .5f,
     val exposure: Float = 1f,
+    val name: String = "",
+    val maskId: String? = null,
+    val filter: Int = -1,
+    val tint: Float = 0f,
+    val spotReach: Float = radius,
+    val falloff: Float = .5f,
+    val feather: Float = .5f,
+    val aimX: Float? = null,
+    val aimY: Float? = null,
+    val shadowResponse: Float = 0f,
+    val specular: Float = 0f,
+    val roughness: Float = .6f,
+    val lightWrap: Float = 0f,
 ) {
     val contributesLight get() = enabled && intensity != 0f && exposure > 0f
 
     // One stop preserves the original lighting response for existing projects.
     fun uniform() = floatArrayOf(kind.ordinal.toFloat(),
         if (contributesLight) intensity * (2f.pow(exposure) - 1f) else 0f, x, y)
-    fun geometry() = floatArrayOf(azimuth, elevation, distance, radius)
-    fun tone() = floatArrayOf(warmth, softness)
+    fun geometry() = spotAngles().let { floatArrayOf(it.x, it.y, distance, radius) }
+    fun tone() = floatArrayOf(softness, falloff, feather, lightWrap)
+
+    fun colorGain(): FloatArray {
+        fun channel(shift: Int) = ((filter ushr shift and 255) / 255f).pow(2.2f)
+        return floatArrayOf(
+            channel(16) * (1f + .25f * warmth) * (1f + .16f * tint),
+            channel(8) * (1f + .03f * warmth) * (1f - .22f * tint),
+            channel(0) * (1f - .27f * warmth) * (1f + .16f * tint),
+            if (kind == LightKind.Spot) spotReach else radius,
+        )
+    }
 }
 
 internal data class RelightSettings(
@@ -56,6 +84,7 @@ internal data class RelightSettings(
     val blackProtection: Float = 1f,
     val form: Float = .65f,
     val enabled: Boolean = true,
+    val highQuality: Boolean = false,
 ) {
     val isLightingActive get() = enabled && strength > 0f && lights.any(SceneLight::contributesLight)
 }
@@ -63,12 +92,31 @@ internal data class RelightSettings(
 internal val RelightExposureRange = 0f..4f
 
 internal fun VideoClip.withRelight(settings: RelightSettings): VideoClip {
-    val updated = copy(grade = grade.copy(relight = settings))
-    val removed = grade.relight.lights.map(SceneLight::id).toSet() - settings.lights.map(SceneLight::id).toSet()
+    val bounded = settings.copy(lights = settings.lights.take(MaxSceneLights))
+    val updated = copy(grade = grade.copy(relight = bounded))
+    val removed = grade.relight.lights.map(SceneLight::id).toSet() - bounded.lights.map(SceneLight::id).toSet()
     if (removed.isEmpty()) return updated
     return updated.copy(animation = animation.copy(tracks = animation.tracks.filterKeys {
-        it !is RelightLightProperty || it.lightId !in removed
+        it.relightId !in removed
     }))
+}
+
+internal fun VideoClip.duplicateRelightLight(id: String, copyId: String): VideoClip {
+    val scene = grade.relight
+    if (scene.lights.size >= MaxSceneLights || scene.lights.any { it.id == copyId }) return this
+    val light = scene.lights.find { it.id == id } ?: return this
+    val duplicate = light.copy(id = copyId, name = "",
+        x = (light.x + .04f).coerceAtMost(1f), y = (light.y + .04f).coerceAtMost(1f),
+        azimuth = if (light.kind == LightKind.Directional) (light.azimuth + 12f).coerceAtMost(180f) else light.azimuth)
+    val tracks = animation.tracks.filterKeys { it.relightId == id }.mapKeys { (key, _) ->
+        when (key) {
+            is RelightLightProperty -> key.copy(lightId = copyId)
+            is RelightFilter -> key.copy(lightId = copyId)
+            else -> key
+        }
+    }
+    return withRelight(scene.copy(lights = scene.lights + duplicate))
+        .copy(animation = animation.copy(tracks = animation.tracks + tracks))
 }
 
 internal fun VideoClip.usedRelightAnalysis(): String? {
@@ -91,41 +139,95 @@ internal fun VideoClip.usedRelightAnalysis(): String? {
     }
 }
 
-internal const val MaxSceneLights = 4
+internal const val MaxSceneLights = 6
+// Original archives had a fixed grid and no dimensions in the header.
 internal const val DepthWidth = 96
 internal const val DepthHeight = 56
-internal const val DepthBytes = DepthWidth * DepthHeight * 2
 private const val MaxDepthFrames = 720
+private const val SizedDepthHeader = -2L
 
-internal data class DepthFrame(val id: String, val index: Int, val data: ByteArray, val offset: Int)
+internal data class DepthSize(val width: Int, val height: Int) {
+    val bytes get() = width * height * 2
+}
+
+internal fun depthSize(width: Int, height: Int, high: Boolean): DepthSize {
+    val edge = if (high) 384 else 224
+    val scale = edge.toFloat() / maxOf(width, height, 1)
+    fun dimension(value: Int) = ((value * scale / 2).roundToInt() * 2).coerceIn(16, edge)
+    return DepthSize(dimension(width), dimension(height))
+}
+
+internal data class DepthFrame(
+    val id: String, val index: Int, val data: ByteArray, val offset: Int,
+    val width: Int = DepthWidth, val height: Int = DepthHeight,
+)
+
+internal data class DepthArchive(
+    val file: File, val start: Long, val interval: Long, val count: Int, val size: DepthSize, val header: Long,
+) {
+    fun indexAt(sourceMs: Long) = ((sourceMs - start).toDouble() / interval).roundToLong()
+        .coerceIn(0L, count - 1L).toInt()
+
+    fun frame(index: Int): DepthFrame = RandomAccessFile(file, "r").use { stream ->
+        require(index in 0 until count)
+        stream.seek(header + index.toLong() * size.bytes)
+        val bytes = ByteArray(size.bytes)
+        stream.readFully(bytes)
+        DepthFrame(file.nameWithoutExtension, index, bytes, 0, size.width, size.height)
+    }
+}
+
+internal fun readDepthArchive(file: File): DepthArchive = RandomAccessFile(file, "r").use { stream ->
+    val marker = stream.readLong()
+    val interval = stream.readLong()
+    val count = stream.readInt()
+    require((marker >= 0 || marker == SizedDepthHeader) && interval > 0 && count in 1..MaxDepthFrames)
+    val size = if (marker == SizedDepthHeader) DepthSize(stream.readInt(), stream.readInt())
+        else DepthSize(DepthWidth, DepthHeight)
+    require(size.width in 16..384 && size.height in 16..384)
+    val header = stream.filePointer
+    require(stream.length() == header + count.toLong() * size.bytes)
+    DepthArchive(file, marker.coerceAtLeast(0), interval, count, size, header)
+}
+
+internal suspend fun awaitRelightTemperature(
+    status: () -> Int, paused: (Boolean) -> Unit, wait: suspend (Long) -> Unit = { delay(it) },
+) {
+    var level = status()
+    if (level >= PowerManager.THERMAL_STATUS_CRITICAL) {
+        paused(true)
+        try {
+            while (level >= PowerManager.THERMAL_STATUS_CRITICAL) {
+                wait(1000L)
+                level = status()
+            }
+        } finally {
+            paused(false)
+        }
+    }
+    if (level >= PowerManager.THERMAL_STATUS_SEVERE) wait(120L)
+}
 
 internal class RelightStore(context: Context) {
     private val directory = File(context.noBackupFilesDir, "relight")
-    private data class Archive(val start: Long, val interval: Long, val count: Int, val bytes: ByteArray)
-    private val archives = object : LruCache<String, Archive>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Archive) = value.bytes.size
+    private val archives = LruCache<String, DepthArchive>(32)
+    // Keep a playback window in memory even when the full analysis is hundreds of MB.
+    private val frames = object : LruCache<Pair<String, Int>, DepthFrame>(12 * 1024 * 1024) {
+        override fun sizeOf(key: Pair<String, Int>, value: DepthFrame) = value.data.size
     }
 
-    fun frame(id: String, sourceMs: Long): DepthFrame? {
-        val archive = archives.get(id) ?: read(id)?.also { archives.put(id, it) } ?: return null
-        val index = ((sourceMs - archive.start).toDouble() / archive.interval).roundToLong()
-            .coerceIn(0L, archive.count - 1L).toInt()
-        return DepthFrame(id, index, archive.bytes, index * DepthBytes)
-    }
-
-    private fun read(id: String): Archive? = runCatching {
-        UUID.fromString(id)
-        DataInputStream(File(directory, "$id.depth").inputStream().buffered()).use { stream ->
-            val start = stream.readLong()
-            val interval = stream.readLong()
-            val count = stream.readInt()
-            require(start >= 0 && interval > 0 && count in 1..MaxDepthFrames)
-            Archive(start, interval, count, ByteArray(count * DepthBytes).also { stream.readFully(it) })
+    fun frame(id: String, sourceMs: Long): DepthFrame? = runCatching {
+        val archive = archives.get(id) ?: run {
+            UUID.fromString(id)
+            readDepthArchive(File(directory, "$id.depth")).also { archives.put(id, it) }
         }
+        val key = id to archive.indexAt(sourceMs)
+        frames.get(key) ?: archive.frame(key.second).also { frames.put(key, it) }
     }.getOrNull()
 
     suspend fun analyze(
-        context: Context, uri: Uri, duration: Long, high: Boolean, progress: (Int) -> Unit,
+        context: Context, uri: Uri, duration: Long, size: DepthSize, high: Boolean,
+        paused: (Boolean) -> Unit, progress: (Int) -> Unit,
     ): String {
         val step = maxOf(if (high) 67L else 125L, (duration + MaxDepthFrames - 1) / MaxDepthFrames)
         val count = ((duration + step - 1) / step).toInt().coerceIn(1, MaxDepthFrames)
@@ -134,35 +236,51 @@ internal class RelightStore(context: Context) {
         val pending = File(directory, "$id.partial")
         var decoded = 0
         try {
-            val estimator = SceneGeometry()
-            val bytes = ByteArray(DepthBytes)
+            val power = context.getSystemService(PowerManager::class.java)
+            val estimator = SceneGeometry(size.width, size.height)
+            val bytes = ByteArray(size.bytes)
             DataOutputStream(pending.outputStream().buffered()).use { stream ->
-                stream.writeLong(0L)
+                stream.writeLong(SizedDepthHeader)
                 stream.writeLong(step)
                 stream.writeInt(count)
-                MediaMetadataRetriever().use { retriever ->
+                stream.writeInt(size.width)
+                stream.writeInt(size.height)
+                var index = 0
+                suspend fun beforeSample() {
+                    currentCoroutineContext().ensureActive()
+                    awaitRelightTemperature({ power?.currentThermalStatus ?: 0 }, paused)
+                }
+                suspend fun writeSample(frame: Bitmap?) {
+                    if (frame != null) {
+                        estimator.estimate(frame, bytes)
+                        decoded++
+                    } else {
+                        estimator.clearHistory()
+                        bytes.fill(0)
+                    }
+                    stream.write(bytes)
+                    index++
+                    progress(index * 100 / count)
+                }
+                decodeRelightFrames(context, uri, size, count, step, ::beforeSample, ::writeSample)
+                if (index < count) MediaMetadataRetriever().use { retriever ->
                     retriever.setDataSource(context, uri)
-                    val bitmapParams = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
-                    for (index in 0 until count) {
-                        currentCoroutineContext().ensureActive()
+                    val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
+                    while (index < count) {
+                        beforeSample()
                         val frame = retriever.getScaledFrameAtTime(index * step * 1000,
-                            MediaMetadataRetriever.OPTION_CLOSEST, 192, 192, bitmapParams)
-                        if (frame != null) {
-                            try {
-                                estimator.estimate(frame, bytes)
-                                decoded++
-                            } finally {
-                                frame.recycle()
-                            }
-                        } else estimator.clearHistory()
-                        stream.write(bytes)
-                        progress((index + 1) * 100 / count)
+                            MediaMetadataRetriever.OPTION_CLOSEST, size.width, size.height, params)
+                        try {
+                            writeSample(frame)
+                        } finally {
+                            frame?.recycle()
+                        }
                     }
                 }
             }
+            currentCoroutineContext().ensureActive()
             check(decoded > 0)
             check(pending.renameTo(File(directory, "$id.depth")))
-            read(id)?.also { archives.put(id, it) }
             return id
         } finally {
             pending.delete()
@@ -170,25 +288,32 @@ internal class RelightStore(context: Context) {
     }
 }
 
-private class SceneGeometry {
-    private val pixels = IntArray(DepthWidth * DepthHeight)
+private class SceneGeometry(private val width: Int, private val height: Int) {
+    private var pixels = IntArray(width * height)
+    private var previousPixels = IntArray(pixels.size)
+    private var luminance = FloatArray(pixels.size)
+    private var previousLuma = FloatArray(pixels.size)
+    private var hasHistory = false
+    private val borderSamples = FloatArray(width)
+    private val centerWeight = FloatArray(pixels.size) { at ->
+        val x = (at % width + .5f) / width - .5f
+        val y = (at / width + .5f) / height - .57f
+        exp(-(x * x * 8f + y * y * 6f))
+    }
     private val previous = FloatArray(pixels.size)
     private val depth = FloatArray(pixels.size)
-    private val detector = runCatching { FaceDetector(DepthWidth, DepthHeight, 3) }.getOrNull()
+    private val detector = runCatching { FaceDetector(width, height, 3) }.getOrNull()
     private val faces = arrayOfNulls<FaceDetector.Face>(3)
-    private var previousLuma: FloatArray? = null
-    private val previousPixels = IntArray(pixels.size)
 
-    fun clearHistory() { previousLuma = null }
+    fun clearHistory() { hasHistory = false }
 
-    fun estimate(bitmap: Bitmap, output: ByteArray) {
-        val scaled = bitmap.scale(DepthWidth, DepthHeight)
-        scaled.getPixels(pixels, 0, DepthWidth, 0, 0, DepthWidth, DepthHeight)
-        val hints = runCatching {
+    private fun faceHints(scaled: Bitmap): List<FloatArray> {
+        val finder = detector ?: return emptyList()
+        return runCatching {
             val rgb = requireNotNull(scaled.copy(Bitmap.Config.RGB_565, false))
             try {
                 faces.fill(null)
-                val found = detector?.findFaces(rgb, faces) ?: 0
+                val found = finder.findFaces(rgb, faces)
                 faces.take(found).filterNotNull().filter { it.confidence() >= .45f }.map { face ->
                     val center = android.graphics.PointF()
                     face.getMidPoint(center)
@@ -198,60 +323,94 @@ private class SceneGeometry {
                 rgb.recycle()
             }
         }.getOrDefault(emptyList())
-        if (scaled !== bitmap) scaled.recycle()
-        val luminance = FloatArray(pixels.size) { colorLuma(pixels[it]) }
-        val prior = previousLuma
-        val shift = prior?.let { registerDepthFrame(luminance, it) }
-        val flow = if (shift == null) null else OpticalFlow(pixels, previousPixels, DepthWidth, DepthHeight,
-            OpticalFlowQuality.High, localDepthGrid = true)
-        val displacements = flow?.consistentDisplacements()
-        previousLuma = luminance
-        pixels.copyInto(previousPixels)
-        val border = luminance.take(DepthWidth).sorted().let { it[it.size / 2] }
-        for (index in pixels.indices) {
-            val px = index % DepthWidth + .5f
-            val py = index / DepthWidth + .5f
-            val x = px / DepthWidth
-            val y = py / DepthHeight
-            val centerWeight = exp(-((x - .5f) * (x - .5f) * 8f + (y - .57f) * (y - .57f) * 6f))
-            val salience = abs(luminance[index] - border).coerceAtMost(.6f) * centerWeight
-            val faces = hints.maxOfOrNull { face ->
-                val dx = (px - face[0]) / (face[2] * 1.3f)
-                val dy = (py - face[1] - face[2] * .2f) / (face[2] * 1.65f)
-                exp(-1.7f * (dx * dx + dy * dy))
-            } ?: 0f
-            val estimate = (.18f + .26f * y + salience * .28f + faces * .57f).coerceIn(0f, 1f)
-            val local = if (flow == null || displacements == null) null else
-                displacements[(index / DepthWidth / flow.step) * flow.fieldWidth + index % DepthWidth / flow.step]
-            val priorX = index % DepthWidth + (local?.x?.roundToInt() ?: shift?.first ?: 0)
-            val priorY = index / DepthWidth + (local?.y?.roundToInt() ?: shift?.second ?: 0)
-            if (prior != null && shift != null && priorX in 0 until DepthWidth && priorY in 0 until DepthHeight) {
-                val sample = priorY * DepthWidth + priorX
-                val weight = (if (local != null) .65f else .32f) *
-                    (1f - abs(luminance[index] - prior[sample]) / .09f).coerceIn(0f, 1f)
-                depth[index] = estimate * (1f - weight) + previous[sample] * weight
-            } else depth[index] = estimate
-            val confidence = (.22f + .35f * salience + .70f * faces).coerceIn(0f, 1f)
-            output[index * 2 + 1] = (confidence * 255f).roundToInt().toByte()
-        }
-        for (y in 0 until DepthHeight) for (x in 0 until DepthWidth) {
-            val at = y * DepthWidth + x
-            var sum = depth[at]
-            var total = 1f
-            for (dy in -1..1) for (dx in -1..1) {
-                if (kotlin.math.abs(dx) + kotlin.math.abs(dy) != 1) continue
-                val nx = (x + dx).coerceIn(0, DepthWidth - 1)
-                val ny = (y + dy).coerceIn(0, DepthHeight - 1)
-                val neighbor = ny * DepthWidth + nx
-                val weight = .25f * (1f - abs(luminance[at] - luminance[neighbor]) / .15f).coerceIn(0f, 1f)
-                sum += depth[neighbor] * weight
-                total += weight
+    }
+
+    suspend fun estimate(bitmap: Bitmap, output: ByteArray) {
+        val scaled = if (bitmap.width == width && bitmap.height == height) bitmap else bitmap.scale(width, height)
+        try {
+            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+            // Face detection reads the bitmap. Motion estimation uses a separate pixel
+            // array, so they can overlap without queuing extra frames or sharing writes.
+            coroutineScope {
+                val hints = async(Dispatchers.Default) { faceHints(scaled) }
+                for (i in pixels.indices) luminance[i] = colorLuma(pixels[i])
+                val shift = if (hasHistory) registerDepthFrame(luminance, previousLuma, width, height) else null
+                val flow = if (shift == null) null else OpticalFlow(pixels, previousPixels, width, height,
+                    OpticalFlowQuality.High)
+                fuseDepth(hints.await(), shift, flow, output)
             }
-            val depth = (sum / total).coerceIn(0f, 1f)
-            previous[at] = depth
-            output[at * 2] = (depth * 255f).roundToInt().toByte()
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
         }
     }
+
+    private fun fuseDepth(
+        hints: List<FloatArray>, shift: Pair<Int, Int>?, flow: OpticalFlow?, output: ByteArray,
+    ) {
+        val displacements = flow?.consistentDisplacements()
+        val step = flow?.step ?: width
+        val columns = flow?.fieldWidth ?: 0
+        luminance.copyInto(borderSamples, endIndex = width)
+        borderSamples.sort()
+        val border = borderSamples[width / 2]
+        for (row in 0 until height) {
+            val py = row + .5f
+            val base = .18f + .26f * (py / height)
+            val motionRow = row / step * columns
+            for (col in 0 until width) {
+                val index = row * width + col
+                val salience = abs(luminance[index] - border).coerceAtMost(.6f) * centerWeight[index]
+                var faces = 0f
+                for (i in hints.indices) {
+                    val face = hints[i]
+                    val dx = (col + .5f - face[0]) / (face[2] * 1.3f)
+                    val dy = (py - face[1] - face[2] * .2f) / (face[2] * 1.65f)
+                    faces = maxOf(faces, exp(-1.7f * (dx * dx + dy * dy)))
+                }
+                val estimate = (base + salience * .28f + faces * .57f).coerceIn(0f, 1f)
+                val local = displacements?.get(motionRow + col / step)
+                val priorX = col + (local?.x?.roundToInt() ?: shift?.first ?: 0)
+                val priorY = row + (local?.y?.roundToInt() ?: shift?.second ?: 0)
+                depth[index] = if (shift != null && priorX in 0 until width && priorY in 0 until height) {
+                    val sample = priorY * width + priorX
+                    val weight = (if (local != null) .65f else .32f) *
+                        (1f - abs(luminance[index] - previousLuma[sample]) / .09f).coerceIn(0f, 1f)
+                    estimate * (1f - weight) + previous[sample] * weight
+                } else estimate
+                val confidence = (.22f + .35f * salience + .70f * faces).coerceIn(0f, 1f)
+                output[index * 2 + 1] = (confidence * 255f).roundToInt().toByte()
+            }
+        }
+        // The filter samples only the four axial neighbors. Preserve edge replication
+        // and the original order of accumulation without scanning a 3x3 window.
+        for (y in 0 until height) {
+            val up = if (y == 0) 0 else -width
+            val down = if (y == height - 1) 0 else width
+            for (x in 0 until width) {
+                val at = y * width + x
+                val left = if (x == 0) at else at - 1
+                val right = if (x == width - 1) at else at + 1
+                val luma = luminance[at]
+                val a = edgeWeight(luma, luminance[at + up])
+                val b = edgeWeight(luma, luminance[left])
+                val c = edgeWeight(luma, luminance[right])
+                val d = edgeWeight(luma, luminance[at + down])
+                val sum = depth[at] + depth[at + up] * a + depth[left] * b + depth[right] * c + depth[at + down] * d
+                val value = (sum / (1f + a + b + c + d)).coerceIn(0f, 1f)
+                previous[at] = value
+                output[at * 2] = (value * 255f).roundToInt().toByte()
+            }
+        }
+        val oldLuma = previousLuma
+        previousLuma = luminance
+        luminance = oldLuma
+        val oldPixels = previousPixels
+        previousPixels = pixels
+        pixels = oldPixels
+        hasHistory = true
+    }
+
+    private fun edgeWeight(a: Float, b: Float) = .25f * (1f - abs(a - b) / .15f).coerceIn(0f, 1f)
 
     private fun colorLuma(color: Int): Float =
         (.2126f * (color ushr 16 and 255) + .7152f * (color ushr 8 and 255) + .0722f * (color and 255)) / 255f
@@ -259,14 +418,16 @@ private class SceneGeometry {
 
 
 /** Align the previous depth estimates using the image itself. Reject scene cuts and large jumps. */
-internal fun registerDepthFrame(current: FloatArray, previous: FloatArray): Pair<Int, Int>? {
+internal fun registerDepthFrame(
+    current: FloatArray, previous: FloatArray, width: Int = DepthWidth, height: Int = DepthHeight,
+): Pair<Int, Int>? {
     var best = .12f
     var shift: Pair<Int, Int>? = null
     for (dy in -4..4) for (dx in -6..6) {
         var error = 0f
         var samples = 0
-        for (y in 5 until DepthHeight - 5 step 4) for (x in 7 until DepthWidth - 7 step 4) {
-            error += abs(current[y * DepthWidth + x] - previous[(y + dy) * DepthWidth + x + dx])
+        for (y in 5 until height - 5 step 4) for (x in 7 until width - 7 step 4) {
+            error += abs(current[y * width + x] - previous[(y + dy) * width + x + dx])
             samples++
         }
         val score = error / samples + (abs(dx) + abs(dy)) * .0015f

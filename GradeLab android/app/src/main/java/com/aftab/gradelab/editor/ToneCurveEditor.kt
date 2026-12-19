@@ -37,6 +37,8 @@ import com.aftab.gradelab.ui.theme.Outline
 import com.aftab.gradelab.ui.theme.TextSecondary
 import com.aftab.gradelab.ui.theme.Viewer
 
+internal val LocalCompactCurveHeight = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
+
 @Composable
 internal fun ToneCurveEditor(
     curve: ToneCurve,
@@ -78,7 +80,7 @@ internal fun ToneCurveEditor(
     val removeLabel = stringResource(R.string.curve_remove_point)
     val shape = RoundedCornerShape(10.dp)
     Canvas(
-        Modifier.fillMaxWidth().height(160.dp).background(Viewer, shape).border(1.dp, Outline, shape)
+        Modifier.fillMaxWidth().height(LocalCompactCurveHeight.current ?: 160.dp).background(Viewer, shape).border(1.dp, Outline, shape)
             .semantics {
                 contentDescription = label
                 if (enabled) {

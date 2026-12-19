@@ -9,7 +9,7 @@ internal fun VideoTimeline.sequentialPicturePreview(assets: Map<String, VideoAss
     val pictureRows = trackRows().filter { row ->
         row.kind.isPicture && row.items.isNotEmpty()
     }
-    if (pictureRows.none { it.id != MainTrackId } || transitions.isNotEmpty() ||
+    if (graphicsBelowPicture || pictureRows.none { it.id != MainTrackId } || transitions.isNotEmpty() ||
         hasTrackMattes() || usesVisualBlend() || pictureRows.any { it.settings.hidden }) return null
 
     val items = pictureRows.flatMap { row ->

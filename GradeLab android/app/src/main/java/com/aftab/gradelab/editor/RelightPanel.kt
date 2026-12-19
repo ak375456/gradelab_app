@@ -17,12 +17,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -32,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -50,6 +54,7 @@ import com.aftab.gradelab.ui.theme.Raised
 import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 import java.util.UUID
+import kotlin.math.roundToInt
 
 internal enum class RelightSection(val label: Int, val glyph: WorkspaceGlyphKind) {
     Lights(R.string.relight_lights, WorkspaceGlyphKind.Light),
@@ -116,6 +121,8 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
         return
     }
     val settings = state.grade.relight
+    LaunchedEffect(clip.id, settings.analysis) { workspace.highQuality = settings.highQuality }
+    var renaming by remember(clip.id) { mutableStateOf<String?>(null) }
     val progress = model.relightProgress
     val light = workspace.selected(settings)
     val editable = enabled && progress == null && state.export == null && state.maskTracking == null
@@ -133,13 +140,24 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
             scene.copy(lights = scene.lights.map { if (it.id == id) change(it) else it })
         }
     }
+    settings.lights.firstOrNull { it.id == renaming }?.let { item ->
+        val defaultName = stringResource(R.string.relight_light_name, settings.lights.indexOf(item) + 1)
+        var name by remember(item.id) { mutableStateOf(item.name.ifBlank { defaultName }) }
+        AlertDialog(onDismissRequest = { renaming = null }, title = { Text(stringResource(R.string.relight_rename)) },
+            text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text(defaultName) }) },
+            confirmButton = { TextButton(enabled = editable && name.isNotBlank(), onClick = {
+                commit { scene -> scene.copy(lights = scene.lights.map { if (it.id == item.id) it.copy(name = name.trim()) else it }) }
+                renaming = null
+            }) { Text(stringResource(R.string.done)) } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) } })
+    }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         RelightTabs(workspace)
         if (progress != null) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.relight_progress, progress), Modifier.weight(1f),
+                    Text(stringResource(if (model.relightPaused) R.string.relight_paused else R.string.relight_progress, progress), Modifier.weight(1f),
                         style = MaterialTheme.typography.labelLarge)
                     TextButton(onClick = model::cancelRelight) { Text(stringResource(R.string.cancel)) }
                 }
@@ -148,12 +166,17 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
         }
         when (workspace.section) {
             RelightSection.Lights -> {
-                Text(stringResource(R.string.relight_add_light), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.relight_add_light), Modifier.weight(1f), color = TextPrimary,
+                        style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.relight_count, settings.lights.size, MaxSceneLights),
+                        color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     for (type in LightKind.entries) {
                         RelightAddTile(type, Modifier.weight(1f), editable && settings.lights.size < MaxSceneLights) {
                             val newLight = SceneLight(kind = type).let {
-                                if (type == LightKind.Spot) it.aimAt(MaskUv(.5f, .5f)) else it
+                                if (type == LightKind.Spot) it.aimAt(MaskUv(.5f, .45f)) else it
                             }
                             setup { current -> current.copy(lights = current.lights + newLight, enabled = true) }
                             workspace.adjust(newLight.id)
@@ -166,12 +189,11 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
                             RelightLightRow(item, index, item.id == light?.id, editable, choose = { workspace.adjust(item.id) },
                                 actions = {
                                     RelightLightMenu(item, editable, settings.lights.size < MaxSceneLights,
+                                        rename = { renaming = item.id },
                                         duplicate = {
-                                            val copy = item.copy(id = UUID.randomUUID().toString(),
-                                                x = (item.x + .04f).coerceAtMost(1f), y = (item.y + .04f).coerceAtMost(1f),
-                                                azimuth = if (item.kind == LightKind.Directional) (item.azimuth + 12f).coerceAtMost(180f) else item.azimuth)
-                                            commit { it.copy(lights = it.lights + copy) }
-                                            workspace.adjust(copy.id)
+                                            val copyId = UUID.randomUUID().toString()
+                                            model.duplicateRelightLight(item.id, copyId)
+                                            workspace.adjust(copyId)
                                         },
                                         toggle = {
                                             updateLight(item.id) { it.copy(enabled = !it.enabled) }
@@ -204,7 +226,7 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
                 }
             } else {
                 val index = settings.lights.indexOfFirst { it.id == light.id }
-                RelightAdjustPanel(model, light, index, editable, workspace.guides,
+                RelightAdjustPanel(model, light, index, editable, workspace.guides, rename = { renaming = light.id },
                     change = { updateLight(light.id, it) }, finished = model::commitGrade)
             }
             RelightSection.Scene -> {
@@ -266,7 +288,7 @@ private fun RelightLightRow(
             .heightIn(min = 48.dp).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(light.relightTint().copy(alpha = if (light.enabled) 1f else .45f), CircleShape))
-            Text(stringResource(R.string.relight_light_name, index + 1), Modifier.weight(1f),
+            Text(light.name.ifBlank { stringResource(R.string.relight_light_name, index + 1) }, Modifier.weight(1f), overflow = TextOverflow.Ellipsis,
                 color = TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Text(stringResource(light.kind.label), color = TextSecondary, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -278,12 +300,13 @@ private fun RelightLightRow(
 @Composable
 private fun RelightLightMenu(
     light: SceneLight, enabled: Boolean, canDuplicate: Boolean,
-    duplicate: () -> Unit, toggle: () -> Unit, reset: () -> Unit, delete: () -> Unit,
+    rename: () -> Unit, duplicate: () -> Unit, toggle: () -> Unit, reset: () -> Unit, delete: () -> Unit,
 ) {
     var menu by remember(light.id) { mutableStateOf(false) }
     Box {
         EditorIconButton(WorkspaceGlyphKind.More, stringResource(R.string.relight_light_options), enabled) { menu = true }
         GradeLabMenu(menu, { menu = false }) {
+            MenuAction(R.string.grade_preset_rename, WorkspaceGlyphKind.Title) { menu = false; rename() }
             MenuAction(R.string.timeline_duplicate, WorkspaceGlyphKind.Copy, canDuplicate) { menu = false; duplicate() }
             MenuAction(if (light.enabled) R.string.relight_disable_light else R.string.relight_enable_light,
                 if (light.enabled) WorkspaceGlyphKind.EyeOff else WorkspaceGlyphKind.Eye) { menu = false; toggle() }
@@ -297,16 +320,27 @@ private fun RelightLightMenu(
 @UnstableApi
 @Composable
 private fun RelightAdjustPanel(
-    model: EditorModel, light: SceneLight, index: Int, enabled: Boolean, guides: Boolean,
+    model: EditorModel, light: SceneLight, index: Int, enabled: Boolean, guides: Boolean, rename: () -> Unit,
     change: ((SceneLight) -> SceneLight) -> Unit, finished: () -> Unit,
 ) {
-    var placement by remember(light.id) { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(10.dp).background(light.relightTint(), CircleShape))
-        Text(stringResource(R.string.relight_light_name, index + 1), Modifier.weight(1f),
-            color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-        TextSelector(LightKind.entries, light.kind, { stringResource(it.label) }, enabled) { kind ->
-            change { if (kind == LightKind.Spot) it.copy(kind = kind).aimAt(MaskUv(.5f, .5f)) else it.copy(kind = kind) }
+    var advanced by remember(light.id) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(12.dp).background(light.relightTint(), CircleShape).border(1.dp, Outline, CircleShape))
+        Text(light.name.ifBlank { stringResource(R.string.relight_light_name, index + 1) }, Modifier.weight(1f),
+            color = TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        EditorIconButton(WorkspaceGlyphKind.Title, stringResource(R.string.relight_rename), enabled, rename)
+        EditorIconButton(if (light.enabled) WorkspaceGlyphKind.Eye else WorkspaceGlyphKind.EyeOff,
+            stringResource(if (light.enabled) R.string.relight_disable_light else R.string.relight_enable_light), enabled) {
+            change { it.copy(enabled = !it.enabled) }
+            finished()
+        }
+    }
+    GradeSegmentedSelector(LightKind.entries, light.kind, { it.label }, enabled) { kind ->
+        if (kind != light.kind) {
+            change {
+                val switched = it.copy(kind = kind)
+                if (kind == LightKind.Spot && it.aimX == null) switched.aimAt(MaskUv(.5f, .45f)) else switched
+            }
             finished()
         }
     }
@@ -316,31 +350,150 @@ private fun RelightAdjustPanel(
         LightKind.Spot -> R.string.relight_spot_hint
     }), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
     key(light.id) {
-        RelightLightSlider(model, light, RelightField.Intensity, enabled)
-        if (light.intensity < 0f) Text(stringResource(R.string.relight_negative_fill),
-            color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-        RelightLightSlider(model, light, RelightField.Exposure, enabled, GradeValueFormat.ExposureEv)
-        RelightLightSlider(model, light, RelightField.Warmth, enabled,
-            spectrum = listOf(Color(0xFF759FFF), Color(0xFFD3DAE3), Color(0xFFFDC477)))
-        RelightLightSlider(model, light, RelightField.Softness, enabled)
-    }
-    TextButton(onClick = { placement = !placement }) {
-        Text(stringResource(if (placement) R.string.relight_hide_placement else R.string.relight_show_placement))
-        WorkspaceGlyph(WorkspaceGlyphKind.ChevronDown, Accent, Modifier.padding(start = 6.dp).size(16.dp))
-    }
-    if (placement) key(light.id, light.kind) {
-        if (light.kind != LightKind.Directional) {
-            RelightLightSlider(model, light, RelightField.X, enabled)
-            RelightLightSlider(model, light, RelightField.Y, enabled)
-            RelightLightSlider(model, light, RelightField.Distance, enabled)
-            RelightLightSlider(model, light, if (light.kind == LightKind.Point) RelightField.Radius else RelightField.Cone, enabled)
+        RelightGroup(R.string.light) {
+            RelightLightSlider(model, light, RelightField.Intensity, enabled)
+            if (light.intensity < 0f) Text(stringResource(R.string.relight_negative_fill),
+                color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            RelightLightSlider(model, light, RelightField.Exposure, enabled, GradeValueFormat.ExposureEv)
+            RelightLightSlider(model, light, RelightField.Softness, enabled)
+            val masks = model.state.grade.masks
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.relight_mask), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                val ids = listOf(null) + masks.map { it.id }
+                TextSelector(ids, light.maskId?.takeIf { it in ids }, { id ->
+                    if (id == null) stringResource(R.string.relight_whole_frame)
+                    else {
+                        val index = ids.indexOf(id)
+                        stringResource(R.string.relight_mask_option, index, stringResource(masks[index - 1].mask.shape.label))
+                    }
+                }, enabled && masks.isNotEmpty()) { id ->
+                    change { it.copy(maskId = id) }
+                    finished()
+                }
+            }
+            val selectedMask = masks.find { it.id == light.maskId }
+            if (masks.isEmpty() || selectedMask?.enabled == false) {
+                Text(stringResource(if (masks.isEmpty()) R.string.relight_mask_hint else R.string.relight_mask_disabled),
+                    color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
         }
-        if (light.kind != LightKind.Point) {
-            RelightLightSlider(model, light, RelightField.Azimuth, enabled, GradeValueFormat.Degrees)
-            RelightLightSlider(model, light, RelightField.Elevation, enabled, GradeValueFormat.Degrees,
-                range = if (light.kind == LightKind.Spot) 0f..90f else RelightField.Elevation.range)
+        RelightGroup(R.string.color) {
+            RelightLightSlider(model, light, RelightField.Warmth, enabled,
+                spectrum = listOf(Color(0xFF759FFF), Color(0xFFD3DAE3), Color(0xFFFDC477)))
+            RelightLightSlider(model, light, RelightField.Tint, enabled, spectrum = GradeSpectra.forAdjustment(Adjustment.Tint))
+            RelightColorFilter(model, light, enabled)
+        }
+        RelightGroup(if (light.kind == LightKind.Directional) R.string.relight_direction else R.string.relight_placement) {
+            if (light.kind == LightKind.Directional) {
+                RelightLightSlider(model, light, RelightField.Azimuth, enabled, GradeValueFormat.Degrees)
+                RelightLightSlider(model, light, RelightField.Elevation, enabled, GradeValueFormat.Degrees)
+            } else {
+                RelightLightSlider(model, light, RelightField.X, enabled)
+                RelightLightSlider(model, light, RelightField.Y, enabled)
+                RelightLightSlider(model, light, RelightField.Distance, enabled)
+                RelightLightSlider(model, light, if (light.kind == LightKind.Spot) RelightField.Reach else RelightField.Radius, enabled)
+                RelightLightSlider(model, light, RelightField.Falloff, enabled)
+                if (light.kind == LightKind.Spot) {
+                    RelightLightSlider(model, light, RelightField.AimX, enabled)
+                    RelightLightSlider(model, light, RelightField.AimY, enabled)
+                    var editing by remember { mutableStateOf(false) }
+                    TextButton(enabled = enabled, onClick = { editing = true }) { Text(stringResource(R.string.relight_enter_aim)) }
+                    if (editing) RelightAimDialog(light.aimOnPicture(), { editing = false }) {
+                        model.setRelightAim(light.id, it)
+                        editing = false
+                    }
+                    RelightLightSlider(model, light, RelightField.Cone, enabled)
+                    RelightLightSlider(model, light, RelightField.Feather, enabled)
+                }
+            }
+        }
+        RelightGroup(R.string.shadows) {
+            val shadow = RelightLightProperty(light.id, RelightField.ShadowResponse)
+            val state = model.state
+            val animated = state.selectedClip?.let { state.timeline?.findClip(it)?.item?.clip }
+                ?.animation?.frames(shadow)?.isNotEmpty() == true
+            GradeSegmentedSelector(listOf(false, true), light.shadowResponse > 0f,
+                { if (it) R.string.relight_shading else R.string.relight_only }, enabled) { shading ->
+                if (shading != (light.shadowResponse > 0f)) {
+                    model.adjust(shadow, if (shading) .5f else 0f)
+                    finished()
+                }
+            }
+            if (light.shadowResponse > 0f || animated) RelightLightSlider(model, light, RelightField.ShadowResponse, enabled)
+            Text(stringResource(R.string.relight_shading_hint), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel)
+            .clickable(role = Role.Button) { advanced = !advanced }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.relight_advanced), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            WorkspaceGlyph(WorkspaceGlyphKind.ChevronDown, Accent, Modifier.size(16.dp).rotate(if (advanced) 180f else 0f))
+        }
+        if (advanced) {
+            RelightLightSlider(model, light, RelightField.Specular, enabled)
+            RelightLightSlider(model, light, RelightField.Roughness, enabled)
+            RelightLightSlider(model, light, RelightField.LightWrap, enabled)
+            Text(stringResource(R.string.relight_surface_hint), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun RelightGroup(title: Int, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(title).uppercase(), color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+        content()
+    }
+}
+
+@UnstableApi
+@Composable
+private fun RelightColorFilter(model: EditorModel, light: SceneLight, enabled: Boolean) {
+    val property = RelightFilter(light.id)
+    val label = stringResource(R.string.relight_filter)
+    var picking by remember { mutableStateOf(false) }
+    KeyframeControl(model, property, enabled) { editable, diamond ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = editable, role = Role.Button) { picking = true }.heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Box(Modifier.size(30.dp).background(Color(light.filter), CircleShape).border(1.dp, Outline, CircleShape))
+            }
+            if (light.filter != -1) EditorIconButton(WorkspaceGlyphKind.Undo, stringResource(R.string.reset), editable) {
+                model.setRelightFilter(property, -1)
+            }
+            diamond?.invoke()
+        }
+    }
+    if (picking) EditorColorDialog(label, light.filter, { picking = false }, supportsOpacity = false) {
+        model.setRelightFilter(property, it)
+        picking = false
+    }
+}
+
+@Composable
+private fun RelightAimDialog(aim: MaskUv, dismiss: () -> Unit, save: (MaskUv) -> Unit) {
+    fun initial(value: Float) = ((value * 1000f).roundToInt() / 10f).toString()
+    fun parse(value: String) = value.trim().replace(',', '.').toFloatOrNull()?.div(100f)?.takeIf { it in RelightAimRange }
+    var x by remember { mutableStateOf(initial(aim.x)) }
+    var y by remember { mutableStateOf(initial(aim.y)) }
+    val horizontal = parse(x)
+    val vertical = parse(y)
+    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.relight_enter_aim)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.relight_aim_range), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(x, { x = it }, label = { Text(stringResource(R.string.relight_aim_x)) },
+                    suffix = { Text("%") }, singleLine = true, isError = horizontal == null)
+                OutlinedTextField(y, { y = it }, label = { Text(stringResource(R.string.relight_aim_y)) },
+                    suffix = { Text("%") }, singleLine = true, isError = vertical == null)
+            }
+        },
+        confirmButton = { TextButton(enabled = horizontal != null && vertical != null, onClick = {
+            if (horizontal != null && vertical != null) save(MaskUv(horizontal, vertical))
+        }) { Text(stringResource(R.string.done)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } })
 }
 
 @UnstableApi
@@ -348,10 +501,9 @@ private fun RelightAdjustPanel(
 private fun RelightLightSlider(
     model: EditorModel, light: SceneLight, field: RelightField, enabled: Boolean,
     format: GradeValueFormat = GradeValueFormat.Percent, spectrum: List<Color>? = null,
-    range: ClosedFloatingPointRange<Float> = field.range,
 ) {
     val property = RelightLightProperty(light.id, field)
-    AnimatedGradeSlider(model, property, field.read(light), range, format, enabled,
+    AnimatedGradeSlider(model, property, field.read(light), field.range, format, enabled,
         { model.adjust(property, it) }, spectrum, neutral = property.default)
 }
 
@@ -365,14 +517,12 @@ private fun RelightScenePanel(
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(stringResource(if (settings.analysis == null) R.string.relight_scene_waiting else R.string.relight_scene_ready),
                 color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = analyze, enabled = enabled, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(if (settings.analysis == null) R.string.relight_analyze else R.string.relight_reanalyze))
-                }
-                TextSelector(listOf(false, true), workspace.highQuality,
-                    { stringResource(if (it) R.string.relight_high else R.string.relight_fast) }, enabled) {
-                    workspace.highQuality = it
-                }
+            GradeSegmentedSelector(listOf(false, true), workspace.highQuality,
+                { if (it) R.string.relight_high_size else R.string.relight_fast_size }, enabled) {
+                workspace.highQuality = it
+            }
+            TextButton(onClick = analyze, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(if (settings.analysis == null) R.string.relight_analyze else R.string.relight_reanalyze))
             }
         }
     }
@@ -396,7 +546,7 @@ private fun RelightScenePanel(
             change { scene -> scene.copy(blackProtection = it) }
         }
         TextButton(enabled = editable, onClick = {
-            change { scene -> defaults.copy(analysis = scene.analysis, lights = scene.lights) }
+            change { scene -> defaults.copy(analysis = scene.analysis, lights = scene.lights, highQuality = scene.highQuality) }
             finished()
         }) { Text(stringResource(R.string.relight_reset_scene)) }
     }

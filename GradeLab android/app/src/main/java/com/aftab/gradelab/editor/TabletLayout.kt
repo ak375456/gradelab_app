@@ -1,10 +1,13 @@
 package com.aftab.gradelab.editor
 
 /** All dimensions are dp inside the editor, after the header, insets and any full-width tool strip. */
-internal enum class TabletLayout { Columns, Stacked }
+internal enum class TabletLayout { PhoneColumns, Columns, Stacked }
 
-internal fun tabletLayout(width: Float, height: Float, landscape: Boolean): TabletLayout? = when {
-    landscape && width >= 740 && height >= 440 -> TabletLayout.Columns
+internal fun tabletLayout(
+    width: Float, height: Float, landscape: Boolean, compactHeight: Boolean = false,
+): TabletLayout? = when {
+    landscape && !compactHeight && width >= 740 && height >= 440 -> TabletLayout.Columns
+    landscape && width >= 560 && height >= 260 -> TabletLayout.PhoneColumns
     !landscape && width >= 600 && height >= 640 -> TabletLayout.Stacked
     else -> null
 }
@@ -13,6 +16,9 @@ internal data class PaneSize(val minimum: Float, val maximum: Float, val automat
     val value = (if (preferred > 0f) preferred else automatic).coerceIn(minimum, maximum)
 }
 
+internal const val PhoneTrackDp = 36
+internal const val PhoneViewerDp = 40f
+internal const val PhoneDividerDp = 12f
 internal const val DividerDp = 20f
 internal const val TimelineChromeDp = 85f // ruler, separator, actions
 internal const val ScopeChromeDp = 56f // selector, settings, padding
@@ -29,6 +35,19 @@ internal fun TabletLayout.panes(
     width: Float, height: Float, video: Boolean, timeline: Boolean, scopes: Boolean, rowsHeight: Float,
     toolsWidth: Float = 0f, previewHeight: Float = 0f, tracksHeight: Float = 0f, scopeHeight: Float = 0f,
 ): TabletPanes {
+    if (this == TabletLayout.PhoneColumns) {
+        // Keep both the transport and inspector usable even after resizing a wider window.
+        val minimum = minOf(260f, width * .34f)
+        val maximum = minOf(440f, width * .6f, width - DividerDp - 300f).coerceAtLeast(minimum)
+        val inspector = PaneSize(minimum, maximum, (width * .37f).coerceIn(300f, 360f), toolsWidth)
+        val tracks = if (video && timeline) {
+            val row = PhoneTrackDp.toFloat()
+            val chrome = PhoneViewerDp + 48f + PhoneDividerDp + TimelineChromeDp
+            val maximumTracks = minOf(height * .42f, height - chrome - 64f).coerceAtLeast(row)
+            PaneSize(row, maximumTracks, row, tracksHeight)
+        } else null
+        return TabletPanes(inspector, null, tracks, null)
+    }
     val wide = this == TabletLayout.Columns
     val inspector = if (wide) PaneSize(320f, minOf(620f, width - DividerDp - 400f), 360f, toolsWidth) else null
     val minPicture = if (wide) 136f else 168f

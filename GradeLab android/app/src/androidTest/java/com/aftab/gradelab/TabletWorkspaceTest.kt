@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aftab.gradelab.editor.EditorBody
+import com.aftab.gradelab.editor.LocalPhoneLandscape
+import com.aftab.gradelab.editor.PhoneViewerDp
 import com.aftab.gradelab.editor.TabletWorkspace
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,11 +44,13 @@ class TabletWorkspaceTest {
     @After fun clearSizes() { prefs.edit().clear().apply() }
 
     // Fit a tablet viewport on any test device without changing system display settings.
-    private fun show(width: Int, height: Int, video: Boolean) {
+    private fun show(width: Int, height: Int, video: Boolean, timeline: Boolean = false) {
         compose.setContent {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val density = minOf(constraints.maxWidth.toFloat() / width, constraints.maxHeight.toFloat() / height)
                 val config = Configuration(LocalConfiguration.current).apply {
+                    screenWidthDp = width
+                    screenHeightDp = height
                     orientation = if (width > height) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
                 }
                 CompositionLocalProvider(LocalContext provides isolated, LocalDensity provides Density(density),
@@ -56,10 +60,10 @@ class TabletWorkspaceTest {
                     }
                     EditorBody(Modifier.size(width.dp, height.dp), footer) { layout ->
                         TabletWorkspace(requireNotNull(layout), maxWidth, maxHeight, video,
-                            showTimelineInPortrait = false, rowsHeight = 82f, scopes = true,
+                            showTimelineForTool = timeline, rowsHeight = 82f, scopes = true,
                             preview = {
                                 Spacer(it.testTag("viewer"))
-                                Spacer(Modifier.height(48.dp))
+                                Spacer(Modifier.height(if (LocalPhoneLandscape.current) PhoneViewerDp.dp else 48.dp))
                             },
                             transport = { Spacer(Modifier.height(48.dp).testTag("transport")) },
                             timeline = { Spacer(Modifier.fillMaxWidth().height(it + 85.dp).testTag("tracks")) },
@@ -73,6 +77,25 @@ class TabletWorkspaceTest {
     }
 
     private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    @Test fun phoneLandscapeKeepsTimelineUnderPreviewAndTabsUnderTools() {
+        show(798, 309, video = true, timeline = true)
+        assertTrue(bounds("viewer").bottom < bounds("transport").top)
+        assertTrue(bounds("transport").bottom <= bounds("tracks").top)
+        assertEquals(bounds("viewer").width, bounds("tracks").width, 1f)
+        assertTrue(bounds("tracks").right < bounds("footer").left)
+        assertEquals(bounds("tools").width, bounds("footer").width, 1f)
+        assertEquals(bounds("tracks").bottom, bounds("footer").bottom, 1f)
+        compose.onNodeWithTag("scope").assertDoesNotExist()
+    }
+
+    @Test fun phoneLandscapeColorReclaimsTimelineHeight() {
+        show(798, 309, video = true)
+        compose.onNodeWithTag("tracks").assertDoesNotExist()
+        assertTrue(bounds("viewer").height > bounds("tools").height * .75f)
+        assertTrue(bounds("viewer").right < bounds("tools").left)
+        assertEquals(bounds("transport").bottom, bounds("footer").bottom, 1f)
+    }
 
     @Test fun landscapeVideoKeepsPlaybackAndTracksBesideResizableTools() {
         show(1280, 760, video = true)

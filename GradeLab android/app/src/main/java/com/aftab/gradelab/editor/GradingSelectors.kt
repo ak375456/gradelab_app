@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,13 +91,26 @@ internal fun <T> GradeSegmentedSelector(
     val tint = TextPrimary.copy(alpha = if (enabled) 1f else .45f)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxOf(48.dp, minimumWidth, (maxWidth - 4.dp) / options.size)
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        val widthPx = with(LocalDensity.current) { width.roundToPx() }
+        val index = options.indexOf(selected)
+        // A nested selector must reveal its own option without scrolling the whole inspector.
+        LaunchedEffect(index, widthPx, scroll.viewportSize) {
+            val viewport = scroll.viewportSize
+            if (index < 0 || viewport == 0) return@LaunchedEffect
+            val start = index * widthPx
+            val end = start + widthPx
+            if (start < scroll.value || end > scroll.value + viewport) {
+                scroll.scrollTo((start + (widthPx - viewport) / 2).coerceAtLeast(0))
+            }
+        }
+        Box(Modifier.horizontalScroll(scroll)) {
             Box(Modifier.matchParentSize().padding(vertical = 6.dp).background(Color(0xFF2C2D30), CircleShape))
             Row(Modifier.selectableGroup().padding(horizontal = 2.dp)) {
                 for ((index, option) in options.withIndex()) {
                     val active = selected == option
                     Box(
-                        Modifier.width(width).heightIn(min = 48.dp).revealGradeChoice(active).clip(CircleShape)
+                        Modifier.width(width).heightIn(min = 48.dp).clip(CircleShape)
                             .selectable(active, enabled = enabled, role = Role.Tab, onClick = { choose(option) }),
                         contentAlignment = Alignment.Center,
                     ) {

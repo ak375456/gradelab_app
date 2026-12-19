@@ -203,6 +203,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     private var cutoutAnchor = 0L
     private var relightJob: Job? = null
     private var relightRun = 0L
+    var relightPaused by mutableStateOf(false)
+        private set
     var relightProgress by mutableStateOf<Int?>(null)
         private set
     val looks = LookLibrary(context)
@@ -634,6 +636,10 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             if (timelineMedia) awaitTimelineMediaIdle()
             thumbnails.get(id) ?: runCatching { load() }.getOrNull()?.also { thumbnails.put(id, it) }
         }
+    }
+
+    suspend fun videoMetadata(asset: VideoAsset): VideoMetadata = withContext(Dispatchers.IO) {
+        readVideoMetadata(store.originalVideoFile(asset.id), asset)
     }
 
     private fun videoThumbnail(uri: Uri, sourceMs: Long = 0): Bitmap? = MediaMetadataRetriever().use { retriever ->
@@ -1089,7 +1095,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val centered = timeline.hasCenteredTransitions()
         val quality = if (centered && transitionPreviewMode != TransitionPreviewMode.Normal) PreviewQuality.Low else previewQuality
         if (!playing && !centered && !timeline.hasTrackMattes()) return null
-        return quality.playbackLimit(project.canvasFor(timeline), timeline, project.assets)
+        return quality.playbackLimit(project.canvasFor(timeline), timeline, project.assets, playing)
     }
 
     private fun VideoTimeline.usesCenteredNoise() = trackRows().any { row ->
@@ -1728,6 +1734,19 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun selectLayer(id: String) {
+        val timeline = state.timeline ?: return
+        if (!state.ready || state.importing) return
+        val row = timeline.trackRows().firstOrNull { it.id == id } ?: return
+        holdTimelinePlayback()
+        val time = state.playheadMs.coerceAtMost((timeline.durationMs - 1).coerceAtLeast(0))
+        // Changing layers at the playhead must not jump to the start of the clip.
+        val item = row.items.firstOrNull { it.contains(time) } ?: return
+        state = state.copy(selectedClip = item.clip.id, grade = item.clip.gradeAt(time - item.timeMs))
+    }
+
+    fun moveLayer(id: String, direction: Int) = editTimeline { it.moveLayer(id, direction) }
+
     fun renameTrack(id: String, proposed: String) = setTrack(id) { it.copy(name = trackName(proposed)) }
 
     fun removeClip(id: String) = editTimeline { timeline ->
@@ -2313,6 +2332,15 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     fun setShapeInk(id: String, ink: ShapeInk, argb: Int) {
         if (!canEditCompositing(id)) return
+        setAnimatedColor(id, ink, argb)
+    }
+
+    fun setRelightFilter(ink: RelightFilter, argb: Int) {
+        if (!canEditSelectedVisual() || state.grade.relight.lights.none { it.id == ink.lightId }) return
+        setAnimatedColor(state.selectedClip ?: return, ink, argb)
+    }
+
+    private fun setAnimatedColor(id: String, ink: ColorAnimationProperty, argb: Int) {
         pause()
         commitGrade()
         val item = history.current.timeline?.findClip(id)?.item ?: return
@@ -3541,7 +3569,10 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         relightJob = viewModelScope.launch {
             try {
                 val analysis = withContext(Dispatchers.IO) {
-                    relightMaps.analyze(context, store.videoUri(asset), asset.durationMs, high) { value ->
+                    val size = depthSize(asset.width, asset.height, high)
+                    relightMaps.analyze(context, store.videoUri(asset), asset.durationMs, size, high, paused = { paused ->
+                        main.post { if (relightRun == run && relightProgress != null) relightPaused = paused }
+                    }) { value ->
                         main.post { if (relightRun == run && relightProgress != null) relightProgress = value }
                     }
                 }
@@ -3553,7 +3584,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                             val before = it.grade.relight
                             val next = setup?.invoke(before) ?: before
                             val lights = if (before.analysis == null) next.lights.ifEmpty { listOf(SceneLight()) } else next.lights
-                            it.withRelight(next.copy(analysis = analysis, lights = lights))
+                            it.withRelight(next.copy(analysis = analysis, lights = lights, highQuality = high))
                         }
                         commitGrade()
                     }
@@ -3564,7 +3595,10 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 Log.w(TAG, "Relight analysis failed", error)
                 state = state.copy(message = R.string.relight_failed)
             } finally {
-                if (relightRun == run) relightProgress = null
+                if (relightRun == run) {
+                    relightProgress = null
+                    relightPaused = false
+                }
             }
         }
     }
@@ -3573,6 +3607,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         relightRun++
         relightJob?.cancel()
         relightJob = null
+        relightPaused = false
         relightProgress = null
     }
 
@@ -3583,15 +3618,32 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         updateAnimatedClip(id) { it.withRelight(change(it.grade.relight)) }
     }
 
+    fun duplicateRelightLight(lightId: String, copyId: String) {
+        val clipId = state.selectedClip ?: return
+        if (canEditSelectedVisual()) editKeyframes(clipId) { it.duplicateRelightLight(lightId, copyId) }
+    }
+
+    fun setRelightAim(lightId: String, aim: MaskUv) {
+        commitGrade()
+        adjustProperties(listOf(RelightLightProperty(lightId, RelightField.AimX) to aim.x,
+            RelightLightProperty(lightId, RelightField.AimY) to aim.y))
+        commitGrade()
+    }
+
     fun resetRelightLight(lightId: String) {
         val clipId = state.selectedClip ?: return
         editKeyframes(clipId) { clip ->
             val relight = clip.grade.relight
-            val lights = relight.lights.map { if (it.id == lightId) SceneLight(id = it.id, kind = it.kind) else it }
+            val lights = relight.lights.map {
+                if (it.id != lightId) it else {
+                    val reset = SceneLight(id = it.id, kind = it.kind, name = it.name)
+                    if (it.kind == LightKind.Spot) reset.aimAt(MaskUv(.5f, .45f)) else reset
+                }
+            }
             clip.copy(
                 grade = clip.grade.copy(relight = relight.copy(lights = lights)),
                 animation = clip.animation.copy(tracks = clip.animation.tracks.filterKeys {
-                    it !is RelightLightProperty || it.lightId != lightId
+                    it.relightId != lightId
                 }),
             )
         }
@@ -3609,8 +3661,11 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     fun dragRelight(token: Long, clipId: String, light: SceneLight) {
         if (relightDrag != token || state.selectedClip != clipId) return
         val current = state.grade.relight.lights.find { it.id == light.id } ?: return
-        val fields = listOf(RelightField.X, RelightField.Y, RelightField.Azimuth, RelightField.Elevation,
-            if (light.kind == LightKind.Spot) RelightField.Cone else RelightField.Radius)
+        val fields = when (light.kind) {
+            LightKind.Directional -> listOf(RelightField.Azimuth, RelightField.Elevation)
+            LightKind.Point -> listOf(RelightField.X, RelightField.Y, RelightField.Radius)
+            LightKind.Spot -> listOf(RelightField.X, RelightField.Y, RelightField.Cone, RelightField.AimX, RelightField.AimY)
+        }
         adjustProperties(fields.mapNotNull { field ->
             field.read(light).takeIf { it != field.read(current) }?.let { RelightLightProperty(light.id, field) to it }
         })
@@ -3665,12 +3720,29 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         state = state.copy(cubeExport = null)
     }
 
+    val canChangeGrade get() = canEditFraming() && relightProgress == null
+    private val gradeClip get() = state.selectedClip?.let { state.timeline?.findClip(it)?.item?.clip }
+    private val baseGrade get() = gradeClip?.grade ?: state.grade
+    val canResetGrade get() = canChangeGrade && (baseGrade.hasGlobalGrade() ||
+        gradeClip?.animation?.tracks?.keys?.any { it.globalGradeTrack } == true)
+
     fun copyGrade() {
-        if (state.ready && canEditSelectedVisual()) copiedGrade = state.grade.asGradePreset()
+        if (canChangeGrade) copiedGrade = baseGrade.forClipboard()
     }
 
-    fun pasteGrade() {
-        copiedGrade?.let(::replaceGlobalGrade)
+    fun pasteGrade(mode: GradePasteMode): Boolean {
+        if (!canChangeGrade) return false
+        val incoming = copiedGrade ?: return false
+        val target = baseGrade.pasting(incoming, mode, video = state.timeline != null) ?: return false
+        val id = state.selectedClip
+        if (id == null) {
+            commitGrade()
+            editGrade { target }
+            commitGrade()
+        } else editKeyframes(id) { clip ->
+            clip.withRelight(target.relight).copy(grade = target)
+        }
+        return true
     }
 
     fun applyMatch(origin: GradeSettings, target: GradeSettings) {
@@ -3694,7 +3766,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             clip.copy(grade = grade.copy(localMask = clip.grade.localMask, masks = clip.grade.masks, cutout = clip.grade.cutout, relight = if (grade.relight.analysis == null) clip.grade.relight else grade.relight), animation = clip.animation.copy(
                 tracks = clip.animation.tracks.filterKeys {
                     it is FramingControl || it is ReframeField || it is MaskProperty || it.maskLayerId != null ||
-                        (it is RelightLightProperty && grade.relight.analysis == null)
+                        (it.relightId != null && grade.relight.analysis == null)
                 },
             ))
         }
@@ -3792,17 +3864,23 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         commitGrade()
     }
 
-    fun resetFinishing(tool: GradeTool) {
-        val controls = FinishControl.entries.filter { it.tool == tool }.toSet()
-        val clipId = state.selectedClip
-        if (clipId == null) {
+    fun setNoiseQuality(quality: NoiseQuality) {
+        if (quality == state.grade.noiseQuality) return
+        commitGrade()
+        editGrade { it.copy(noiseQuality = quality) }
+        commitGrade()
+    }
+
+    fun resetGradeTool(tool: GradeTool, maskId: String? = null) {
+        if (!canChangeGrade) return
+        setGradeSampleTarget(null)
+        if (tool == GradeTool.Noise) clearNoiseMeasurement()
+        val id = state.selectedClip
+        if (id == null) {
             commitGrade()
-            editGrade { it.copy(finishing = it.finishing - controls) }
+            editGrade { it.resetTool(tool, maskId) }
             commitGrade()
-        } else editKeyframes(clipId) {
-            it.copy(grade = it.grade.copy(finishing = it.grade.finishing - controls),
-                animation = it.animation.copy(tracks = it.animation.tracks - controls))
-        }
+        } else editKeyframes(id) { it.resetGradeTool(tool, maskId) }
     }
 
     fun updateWarps(change: (List<WarpPoint>) -> List<WarpPoint>) =
@@ -3811,11 +3889,6 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     fun setWarpPreservesLuma(preserve: Boolean) {
         commitGrade()
         editGrade { it.copy(warpPreservesLuma = preserve) }
-        commitGrade()
-    }
-
-    fun resetAdjustment(parameter: Adjustment) {
-        adjust(parameter, 0f)
         commitGrade()
     }
 
@@ -3893,11 +3966,15 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun removeStackMask(id: String) {
+        fun GradeSettings.withoutMask() = copy(
+            masks = masks.filterNot { it.id == id },
+            relight = relight.copy(lights = relight.lights.map { if (it.maskId == id) it.copy(maskId = null) else it }),
+        )
         commitGrade()
         val clipId = state.selectedClip
-        if (clipId == null) editGrade { it.copy(masks = it.masks.filterNot { layer -> layer.id == id }) }
+        if (clipId == null) editGrade { it.withoutMask() }
         else if (canEditSelectedVisual()) updateAnimatedClip(clipId) { clip ->
-            clip.copy(grade = clip.grade.copy(masks = clip.grade.masks.filterNot { it.id == id }),
+            clip.copy(grade = clip.grade.withoutMask(),
                 animation = clip.animation.copy(tracks = clip.animation.tracks.filterKeys { it.maskLayerId != id }))
         }
         commitGrade()
@@ -4339,27 +4416,18 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resetColorGrade() {
-        if (!canEditSelectedVisual()) return
-        if (!state.ready || state.importing || state.export != null || state.maskTracking != null) return
-        pause()
-        commitGrade()
-        val edit = history.current
-        val timeline = edit.timeline
+        if (!canResetGrade) return
+        setGradeSampleTarget(null)
         val id = state.selectedClip
-        val updated = if (timeline != null && id != null) {
-            edit.copy(timeline = timeline.mapClip(id) { clip ->
-                clip.copy(grade = GradeSettings(cutout = clip.grade.cutout), animation = clip.animation.copy(
-                    tracks = clip.animation.tracks.filterKeys { it is FramingControl || it is ReframeField },
-                ))
-            })
-        } else {
-            edit.copy(photoGrade = GradeSettings(cutout = edit.photoGrade.cutout))
+        if (id == null) {
+            commitGrade()
+            editGrade { it.resetGlobalGrade() }
+            commitGrade()
+        } else editKeyframes(id) { clip ->
+            clip.copy(grade = clip.grade.resetGlobalGrade(), animation = clip.animation.copy(
+                tracks = clip.animation.tracks.filterKeys { !it.globalGradeTrack },
+            ))
         }
-        if (updated == edit) return
-        history.adjust(updated)
-        state = state.copy(maskMatte = false)
-        applyGrade()
-        commitGrade()
     }
 
     private fun autosave() {
@@ -4415,6 +4483,18 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 (watchReframe && previousReframe != effect.reframe(timeUs)) ||
                 (watchGraphic && previousFraming != effect.framing(timeUs))) compositingPreviewDirty = true
         }
+        refreshVideoFrame()
+    }
+
+    fun reattachLayeredPreview(surfacePlayer: Player) {
+        if (surfacePlayer !== player || previewVideoColor?.composite != true || !state.frameVisible ||
+            state.importing || state.export != null || state.playbackFailed || scrubPosition != null) return
+        recoverVideoPreview(state.playheadMs, resume = state.playing)
+    }
+
+    fun redrawResizedPreview(surfacePlayer: Player) {
+        if (surfacePlayer !== player || !state.frameVisible || !state.ready || state.playing ||
+            state.importing || state.export != null || scrubPosition != null) return
         refreshVideoFrame()
     }
 
@@ -4560,7 +4640,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         pause()
         commitGrade()
         val audio = state.timeline?.trackRows()?.any { row ->
-            !row.settings.muted && !(row.settings.hidden && row.kind == TimelineMedia.Audio) &&
+            row.settings.audioEnabled &&
                 row.items.any { state.assets[it.clip.assetId]?.let(it.clip::hasSourceAudio) == true }
         } ?: false
         val metadata = state.timeline?.let { activeProject?.sourceCanvas(it) }
@@ -4697,7 +4777,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             clockUri = store::timelineClockUri, duckingTimeline = duckingTimeline, voicePeaks = decoded::get,
             colorMode = colorMode, outputColor = settings.color, decoderToneMapping = decoderToneMap,
             exportFps = settings.fps, textFonts = textFonts) { clip, startMs ->
-            GradeEffect(looks, clip, startMs, relight = relightMaps, cutouts = cutouts,
+            GradeEffect(looks, clip.copy(grade = clip.grade.forNoiseExport()), startMs, relight = relightMaps, cutouts = cutouts,
                 centeredNoise = clip.mayUseCenteredNoise())
         }
         val intermediate = if (settings.type == ExportFileType.Mov && !settings.codec.isProRes)

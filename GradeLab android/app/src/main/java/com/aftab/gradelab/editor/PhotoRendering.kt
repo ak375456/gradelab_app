@@ -203,6 +203,7 @@ internal suspend fun renderPhoto(
         require(settings.size.longEdge > 0 && settings.size == size.limitedTo(settings.size.longEdge))
         settings.size
     }
+    val exportGrade = grade.forNoiseExport()
     val margin = if (grade.usesSpatialFilm() || grade.usesSpatialNoise()) SpatialGradeMargin else 0
     val bufferEdge = TileSize + 2 * margin
     try {
@@ -272,7 +273,7 @@ internal suspend fun renderPhoto(
                             GLES20.glViewport(0, 0, sampleW, sampleH)
                             // Readback starts at the same row that was uploaded first. Display
                             // rendering flips that row for the Android window instead.
-                            program.draw(texture, grade, sampleW, sampleH, photo = true,
+                            program.draw(texture, exportGrade, sampleW, sampleH, photo = true,
                                 maskFrame = MaskFrame.tile(left, top, sampleW, sampleH, width, height))
                             rgba.rewind()
                             GLES20.glReadPixels(trimLeft, trimTop, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, rgba)

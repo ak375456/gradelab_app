@@ -267,9 +267,7 @@ internal class GradeProgram(
     private val polygons = MaskDistanceTexture()
     private var maskTargets: MaskPassTargets? = null
     private var warpTexture = 0
-    private var depthTexture = 0
-    private var depthKey: Pair<String, Int>? = null
-    private val depthPixels by lazy { ByteBuffer.allocateDirect(DepthWidth * DepthHeight * 4) }
+    private val relightAtlas = RelightAtlas()
     private var currentWarps = emptyList<WarpPoint>()
     private val warpPixels by lazy { ByteBuffer.allocateDirect(WarpTextureWidth * WarpTextureHeight * 4) }
     private var filmPass: FilmPass? = null
@@ -314,6 +312,10 @@ internal class GradeProgram(
             drawGrade(inputTexId, GradeSettings(localMask = matte), width, height, photo, flip, maskFrame, true, null, sourceTopLeft = sourceTopLeft)
             return
         }
+        if (depth != null) relightAtlas.prepare(depth, grade) { layer ->
+            drawGrade(inputTexId, GradeSettings(localMask = layer.mask), width, height, photo, false, maskFrame,
+                true, null, qualifier = layer.qualifier, sourceTopLeft = sourceTopLeft, lightMask = true)
+        }
         val layers = if (selectedLayer >= 0) grade.masks.take(selectedLayer).filter { it.visible }
             else grade.masks.filter { it.visible }
         val base = if (grade.masks.isEmpty()) grade else grade.copy(masks = emptyList())
@@ -353,6 +355,7 @@ internal class GradeProgram(
         inputTexId: Int, grade: GradeSettings, width: Int, height: Int,
         photo: Boolean, flip: Boolean, maskFrame: MaskFrame, maskMatte: Boolean, depth: DepthFrame?,
         maskedGrade: Boolean = false, qualifier: MaskQualifier? = null, sourceMs: Long = 0, sourceTopLeft: Boolean = photo,
+        lightMask: Boolean = false,
     ) {
         program.use()
         if (configuredGrade != grade) {
@@ -363,9 +366,16 @@ internal class GradeProgram(
         program.setSamplerTexIdUniform("uLook", if (lookTexture != 0) lookTexture else inputTexId, 1)
         program.setSamplerTexIdUniform("uCurves", if (curveTexture != 0) curveTexture else inputTexId, 2)
         program.setSamplerTexIdUniform("uWarp", if (warpTexture != 0) warpTexture else inputTexId, 3)
-        prepareDepth(depth)
+        if (depth != null) {
+            program.setFloatsUniform("uDepthMap", relightAtlas.depthMap)
+            program.setFloatsUniform("uMaskTile", relightAtlas.maskTile)
+            grade.relight.lights.take(MaxSceneLights).forEachIndexed { index, light ->
+                program.setFloatsUniform("uMaterial$index", floatArrayOf(light.shadowResponse, light.specular,
+                    light.roughness, relightAtlas.slot(light.maskId)))
+            }
+        }
         program.setFloatUniform("uHasDepth", if (depth != null) 1f else 0f)
-        program.setSamplerTexIdUniform("uDepth", if (depthTexture != 0) depthTexture else inputTexId, 4)
+        program.setSamplerTexIdUniform("uDepth", if (depth != null) relightAtlas.texture else inputTexId, 4)
         program.setSamplerTexIdUniform("uPolygon", if (polygonTexture != 0) polygonTexture else inputTexId, 5)
         bindCutout(grade.cutout, sourceMs, inputTexId)
         program.setFloatUniform("uMaskedGrade", if (maskedGrade) 1f else 0f)
@@ -378,7 +388,7 @@ internal class GradeProgram(
             program.setFloatsUniform("uMaskFrame", maskFrame.uniform())
             configuredMaskFrame = maskFrame
         }
-        program.setFloatUniform("uShowMask", if (maskMatte && grade.localMask != null) 1f else 0f)
+        program.setFloatUniform("uShowMask", if (lightMask) 2f else if (maskMatte && grade.localMask != null) 1f else 0f)
         program.setFloatUniform("uCubeEdge", cubeEdge.toFloat())
         program.setFloatUniform("uHdr", if (hdr) 1f else 0f)
         program.setFloatUniform("uSourceTopLeft", if (sourceTopLeft) 1f else 0f)
@@ -435,23 +445,6 @@ internal class GradeProgram(
         }
         program.setFloatUniform("uPaintedCutout", if (strokes.isNotEmpty()) 1f else 0f)
         program.setSamplerTexIdUniform("uCutoutPaintMap", cutoutPaintTexture.takeIf { it != 0 } ?: source, 7)
-    }
-
-    private fun prepareDepth(depth: DepthFrame?) {
-        if (depth == null) return
-        val key = depth.id to depth.index
-        if (key == depthKey) return
-        if (depthTexture == 0) depthTexture = GlUtil.createTexture(DepthWidth, DepthHeight, false)
-        depthPixels.clear()
-        for (i in depth.offset until depth.offset + DepthBytes step 2) {
-            depthPixels.put(depth.data[i]).put(depth.data[i + 1]).put(0).put(0xff.toByte())
-        }
-        depthPixels.rewind()
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, depthTexture)
-        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, DepthWidth, DepthHeight,
-            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, depthPixels)
-        GlUtil.checkGlError()
-        depthKey = key
     }
 
     private fun configureGrade(grade: GradeSettings) {
@@ -517,9 +510,26 @@ internal class GradeProgram(
             settings.form, settings.highlightProtection, settings.blackProtection))
         for (index in 0 until MaxSceneLights) {
             val light = settings.lights.getOrNull(index) ?: SceneLight(enabled = false, id = "")
+            // These depend on the light, never on the fragment. Pack the unit direction
+            // and lamp height in geometry, attenuation in tone.y and cone edge in color.w.
+            val angles = light.spotAngles()
+            val azimuth = angles.x * (PI / 180).toFloat()
+            val elevation = angles.y * (PI / 180).toFloat()
+            val spread = cos(elevation)
+            val geometry = if (light.kind == LightKind.Directional) {
+                floatArrayOf(sin(azimuth) * spread, -sin(elevation), cos(azimuth) * spread, 0f)
+            } else {
+                floatArrayOf(cos(azimuth) * spread, sin(azimuth) * spread, -sin(elevation), light.distance)
+            }
+            val color = light.colorGain()
+            val reach = color[3].coerceAtLeast(.035f)
+            val tone = light.tone()
+            tone[1] = (.6f + 2.4f * light.falloff) / (reach * reach)
+            color[3] = .98f - .38f * light.radius.coerceIn(0f, 1f)
             program.setFloatsUniform("uLightInfo$index", light.uniform())
-            program.setFloatsUniform("uLightGeometry$index", light.geometry())
-            program.setFloatsUniform("uLightTone$index", light.tone())
+            program.setFloatsUniform("uLightGeometry$index", geometry)
+            program.setFloatsUniform("uLightTone$index", tone)
+            program.setFloatsUniform("uLightColor$index", color)
         }
     }
 
@@ -529,9 +539,10 @@ internal class GradeProgram(
             amount(FinishControl.Vignette), amount(FinishControl.Midpoint), amount(FinishControl.Feather),
         ))
         program.setFloatsUniform("uPrint", floatArrayOf(amount(FinishControl.Fade), amount(FinishControl.Grain)))
+        program.setFloatUniform("uHighNoiseQuality", if (grade.noiseQuality == NoiseQuality.High) 1f else 0f)
         program.setFloatsUniform("uNoise", floatArrayOf(
             amount(FinishControl.NoiseLuma), amount(FinishControl.NoiseChroma),
-            amount(FinishControl.NoiseRadius), amount(FinishControl.NoiseDetail),
+            grade.noiseQuality.spatialRadius(amount(FinishControl.NoiseRadius)), amount(FinishControl.NoiseDetail),
         ))
         if (grade.warps.isNotEmpty() && currentWarps != grade.warps) {
             if (warpTexture == 0) warpTexture = GlUtil.createTexture(WarpTextureWidth, WarpTextureHeight, false)
@@ -654,9 +665,10 @@ internal class GradeProgram(
 
     override fun close() {
         try {
-            val ids = intArrayOf(lookTexture, warpTexture, depthTexture, cutoutTexture, cutoutPaintTexture) +
+            val ids = intArrayOf(lookTexture, warpTexture, cutoutTexture, cutoutPaintTexture) +
                 curveTextures.values.toIntArray()
             polygons.close()
+            relightAtlas.close()
             maskTargets?.close()
             filmPass?.close()
             GLES20.glDeleteTextures(ids.size, ids, 0)
@@ -699,10 +711,14 @@ internal class GradeProgram(
             uniform vec2 uQualifierFade;
             uniform float uHasDepth;
             uniform vec4 uRelight;
-            uniform vec4 uLightInfo0, uLightInfo1, uLightInfo2, uLightInfo3;
-            uniform vec4 uLightGeometry0, uLightGeometry1, uLightGeometry2, uLightGeometry3;
-            uniform vec2 uLightTone0, uLightTone1, uLightTone2, uLightTone3;
+            uniform vec4 uDepthMap, uMaskTile;
+            uniform vec4 uLightInfo0, uLightInfo1, uLightInfo2, uLightInfo3, uLightInfo4, uLightInfo5;
+            uniform vec4 uLightGeometry0, uLightGeometry1, uLightGeometry2, uLightGeometry3, uLightGeometry4, uLightGeometry5;
+            uniform vec4 uLightTone0, uLightTone1, uLightTone2, uLightTone3, uLightTone4, uLightTone5;
+            uniform vec4 uMaterial0, uMaterial1, uMaterial2, uMaterial3, uMaterial4, uMaterial5;
+            uniform vec4 uLightColor0, uLightColor1, uLightColor2, uLightColor3, uLightColor4, uLightColor5;
             uniform vec4 uWarpFlags, uNoise;
+            uniform float uHighNoiseQuality;
             uniform vec3 uVignette;
             uniform vec2 uPrint, uTexel;
             uniform float uHasCurves;
@@ -1019,7 +1035,8 @@ internal class GradeProgram(
                 float sumC = 1.0;
                 float spread = mix(1.0, 5.0, uNoise.z);
                 for (int index = 0; index < 8; index++) {
-                    float angle = float(index) * 0.78539816;
+                    if (index >= 4 && uHighNoiseQuality < 0.5) break;
+                    float angle = float(index) * mix(1.57079633, 0.78539816, uHighNoiseQuality);
                     vec2 dir = vec2(cos(angle), sin(angle));
                     vec3 other = texture2D(uTexture, vCoordinate + dir * uTexel * spread).rgb;
                     if (uHdr > 0.0) other = packHdr(other);
@@ -1040,44 +1057,64 @@ internal class GradeProgram(
                 return uMaskFrame.xy + vec2(vCoordinate.x, mix(1.0 - vCoordinate.y, vCoordinate.y, uSourceTopLeft)) * uMaskFrame.zw;
             }
 
-            vec3 lightContribution(vec4 info, vec4 geometry, vec2 tone, vec2 uv, float depth, vec3 normal) {
-                if (info.y == 0.0) return vec3(0.0);
+            vec2 depthAt(vec2 uv) {
+                vec2 inset = 0.5 * uDepthMap.zw;
+                return texture2D(uDepth, clamp(uv, inset, 1.0 - inset) * uDepthMap.xy).rg;
+            }
+
+            vec3 lightContribution(vec4 info, vec4 geometry, vec4 tone, vec4 color, vec4 material,
+                                   vec2 uv, vec2 depthConfidence, vec3 normal) {
+                if (info.y == 0.0 || material.w < 0.0) return vec3(0.0);
+                float depth = depthConfidence.x;
                 vec3 direction;
                 float beam = 1.0;
-                vec2 angles = geometry.xy * 0.0174532925;
                 if (info.x < 0.5) {
-                    direction = vec3(sin(angles.x) * cos(angles.y), -sin(angles.y), cos(angles.x) * cos(angles.y));
+                    direction = geometry.xyz;
                 } else {
                     vec2 delta = info.zw - uv;
-                    float height = max(0.05, geometry.z - depth * 0.3);
+                    float height = max(0.05, geometry.w - depth * 0.3);
                     direction = normalize(vec3(delta, height));
-                    float distance = length(delta) / max(0.035, geometry.w);
-                    beam = 1.0 / (1.0 + distance * distance * 1.8);
+                    beam = 1.0 / (1.0 + dot(delta, delta) * tone.y);
                     if (info.x > 1.5) {
-                        vec3 aim = vec3(cos(angles.x) * cos(angles.y), sin(angles.x) * cos(angles.y), -sin(angles.y));
-                        float alignment = dot(aim, -direction);
-                        float edge = mix(0.98, 0.60, clamp(geometry.w, 0.0, 1.0));
-                        beam *= smoothstep(edge - tone.y * 0.10, min(1.0, edge + 0.02), alignment);
+                        float alignment = dot(geometry.xyz, -direction);
+                        float edge = color.w;
+                        beam *= smoothstep(edge - tone.z * 0.10, min(1.0, edge + 0.0001 + tone.z * 0.04), alignment);
                     }
                 }
-                float diffuse = mix(max(0.0, dot(normal, direction)), max(0.0, dot(normal, direction) * 0.55 + 0.45), tone.y);
-                vec3 temperature = vec3(1.0 + tone.x * 0.25, 1.0 + tone.x * 0.03, 1.0 - tone.x * 0.27);
-                return info.y * beam * diffuse * (info.y < 0.0 ? vec3(1.0) : temperature);
+                if (material.w > 0.0) {
+                    vec2 tile = vec2(mod(material.w, 2.0), floor(material.w * 0.5));
+                    vec2 coord = clamp(vCoordinate, uMaskTile.zw, 1.0 - uMaskTile.zw);
+                    beam *= texture2D(uDepth, (tile + coord) * uMaskTile.xy).r;
+                }
+                float facing = dot(normal, direction);
+                float diffuse = mix(max(0.0, facing), max(0.0, facing * 0.55 + 0.45), tone.x);
+                diffuse += tone.w * (1.0 - smoothstep(0.15, 0.65, normal.z)) * (1.0 - diffuse) * 0.6;
+                float away = smoothstep(0.0, 0.7, -facing) * depthConfidence.y;
+                float shade = material.x * abs(info.y) * away * 0.6;
+                float glint = 0.0;
+                if (material.y > 0.0 && facing > 0.0 && info.y > 0.0) {
+                    vec3 halfway = normalize(direction + vec3(0.0, 0.0, 1.0));
+                    glint = pow(clamp(dot(normal, halfway), 0.0, 1.0), mix(96.0, 6.0, material.z))
+                        * material.y * depthConfidence.y;
+                }
+                return beam * (info.y * (diffuse + glint) * (info.y < 0.0 ? vec3(1.0) : color.rgb) - vec3(shade));
             }
 
             vec3 relight(vec3 signal) {
                 vec2 uv = sourceUv();
-                vec2 distanceAndConfidence = texture2D(uDepth, uv).rg;
-                vec2 stepSize = vec2(1.0 / 96.0, 1.0 / 56.0);
-                float dx = texture2D(uDepth, uv + vec2(stepSize.x, 0.0)).r - texture2D(uDepth, uv - vec2(stepSize.x, 0.0)).r;
-                float dy = texture2D(uDepth, uv + vec2(0.0, stepSize.y)).r - texture2D(uDepth, uv - vec2(0.0, stepSize.y)).r;
+                vec2 distanceAndConfidence = depthAt(uv);
+                vec2 stepSize = uDepthMap.zw;
+                float dx = depthAt(uv + vec2(stepSize.x, 0.0)).r - depthAt(uv - vec2(stepSize.x, 0.0)).r;
+                float dy = depthAt(uv + vec2(0.0, stepSize.y)).r - depthAt(uv - vec2(0.0, stepSize.y)).r;
                 float form = uRelight.y * distanceAndConfidence.y;
-                vec3 normal = normalize(vec3(-dx * 13.0 * form, -dy * 13.0 * form, 1.0));
-                float z = distanceAndConfidence.x;
-                vec3 lights = lightContribution(uLightInfo0, uLightGeometry0, uLightTone0, uv, z, normal) +
-                    lightContribution(uLightInfo1, uLightGeometry1, uLightTone1, uv, z, normal) +
-                    lightContribution(uLightInfo2, uLightGeometry2, uLightTone2, uv, z, normal) +
-                    lightContribution(uLightInfo3, uLightGeometry3, uLightTone3, uv, z, normal);
+                vec2 slope = vec2(dx, dy) / (stepSize * vec2(96.0, 56.0));
+                vec3 normal = normalize(vec3(-slope * 13.0 * form, 1.0));
+                vec3 lights = lightContribution(uLightInfo0, uLightGeometry0, uLightTone0, uLightColor0, uMaterial0, uv, distanceAndConfidence, normal) +
+                    lightContribution(uLightInfo1, uLightGeometry1, uLightTone1, uLightColor1, uMaterial1, uv, distanceAndConfidence, normal) +
+                    lightContribution(uLightInfo2, uLightGeometry2, uLightTone2, uLightColor2, uMaterial2, uv, distanceAndConfidence, normal) +
+                    lightContribution(uLightInfo3, uLightGeometry3, uLightTone3, uLightColor3, uMaterial3, uv, distanceAndConfidence, normal) +
+                    lightContribution(uLightInfo4, uLightGeometry4, uLightTone4, uLightColor4, uMaterial4, uv, distanceAndConfidence, normal) +
+                    lightContribution(uLightInfo5, uLightGeometry5, uLightTone5, uLightColor5, uMaterial5, uv, distanceAndConfidence, normal);
                 vec3 linear = gradeDecode(signal);
                 float y = dot(linear, gradeLuma());
                 float protect = (1.0 - uRelight.z * smoothstep(0.45, 1.0, y)) *
@@ -1187,7 +1224,7 @@ internal class GradeProgram(
                 float alpha = (uPhoto > 0.0 && uMaskedGrade == 0.0 ? 1.0 : source.a) * matte;
                 if (uShowMask > 0.0) {
                     float matte = qualifiedMask(working);
-                    gl_FragColor = vec4(vec3(matte * (uHdr > 0.0 ? HDR_WHITE : 1.0)), alpha);
+                    gl_FragColor = vec4(vec3(matte * (uHdr > 0.0 && uShowMask < 1.5 ? HDR_WHITE : 1.0)), alpha);
                     return;
                 }
                 float localWeight = uMaskFlags.z > 0.0 || uMaskedGrade > 0.0 ? qualifiedMask(working) : 0.0;

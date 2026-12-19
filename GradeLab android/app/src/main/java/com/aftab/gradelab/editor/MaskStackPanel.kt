@@ -139,14 +139,12 @@ private fun MaskShapeGlyph(shape: MaskShape, tint: Color, modifier: Modifier) {
 @Composable
 internal fun MaskGradeWorkspace(
     model: EditorModel, modifier: Modifier, scrollable: Boolean, onGlobalTool: (GradeTool) -> Unit,
-    scopes: @Composable () -> Unit,
+    tool: GradeTool, onMaskTool: (GradeTool) -> Unit, compact: Boolean, scopes: @Composable () -> Unit,
 ) {
     val state = model.state
     val layers = state.grade.masks
     val selection = layers.firstOrNull { it.id == model.stackMaskId }
     val enabled = state.ready && !state.importing && model.canEditSelectedVisual()
-    val clipId = state.selectedClip
-    var tool by rememberSaveable(clipId, selection?.id) { mutableStateOf(GradeTool.Masks) }
     val maskScroll = rememberScrollState()
     val adjustmentScroll = key(tool) { rememberScrollState() }
     fun selectTool(next: GradeTool) {
@@ -156,7 +154,7 @@ internal fun MaskGradeWorkspace(
             model.changeMaskDrawing(false)
             model.setMaskMatte(false)
         }
-        tool = next
+        onMaskTool(next)
     }
 
     Column(modifier.fillMaxWidth()) {
@@ -167,7 +165,7 @@ internal fun MaskGradeWorkspace(
                 model.selectStackMask(null)
             }
             MaskToolTabs(tool, ::selectTool)
-        } else {
+        } else if (!compact) {
             val tools = GradeTool.entries.filter { !it.timelineOnly || state.timeline != null }
             GradeChoiceStrip(tools, GradeTool.Masks, { it.label }, icon = { it.icon }) { next ->
                 model.commitGrade()

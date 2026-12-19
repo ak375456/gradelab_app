@@ -12,11 +12,24 @@ internal enum class PreviewQuality(val label: Int, val longEdge: Int?) {
     Medium(R.string.preview_quality_medium, 1920),
     Low(R.string.preview_quality_low, 960);
 
-    fun playbackLimit(canvas: VideoAsset, timeline: VideoTimeline, assets: Map<String, VideoAsset>): Int? {
-        val limit = longEdge ?: return null
+    fun playbackLimit(
+        canvas: VideoAsset, timeline: VideoTimeline, assets: Map<String, VideoAsset>, playing: Boolean = true,
+    ): Int? {
+        val requested = longEdge ?: return null
+        // Limit the number of pixels shaded per light during playback. Transitions
+        // and track mattes also call this while paused and keep their normal size.
+        val rows = timeline.trackRows()
+        val relit = playing && rows.any { row ->
+            !row.settings.hidden && row.kind.isPicture && row.items.any { it.clip.usedRelightAnalysis() != null }
+        }
+        val limit = when {
+            !relit -> requested
+            this == Medium -> 768
+            else -> 540
+        }
         if (maxOf(canvas.width, canvas.height) > limit) return limit
         return limit.takeIf {
-            timeline.trackRows().any { row ->
+            rows.any { row ->
                 !row.settings.hidden && row.kind != TimelineMedia.Audio && !row.kind.isGraphic &&
                     row.items.any { item -> assets[item.clip.assetId]?.let { maxOf(it.width, it.height) > limit } == true }
             }

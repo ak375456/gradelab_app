@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +43,8 @@ private val Channels = listOf(Color(0xFFFF7380), Color(0xFF64D890), Color(0xFF68
 private const val DefaultScopeIntensity = .8f
 
 @Composable
-internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay: (ScopeDisplay) -> Unit, docked: Boolean = false) {
+internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay: (ScopeDisplay) -> Unit,
+                        docked: Boolean = false, compact: Boolean = false) {
     val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
     var mode by rememberSaveable { mutableStateOf(ScopeMode.Histogram) }
     androidx.compose.runtime.LaunchedEffect(pro.hasPro) {
@@ -51,9 +53,36 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
     var expanded by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var intensity by rememberSaveable { mutableFloatStateOf(DefaultScopeIntensity) }
+    @Composable
+    fun Settings() {
+        Selector(ViewerAssist.entries, display.assist, { it.label }, true) { updateDisplay(display.copy(assist = it)) }
+        if (display.assist == ViewerAssist.Zebras) {
+            val threshold = (display.threshold * 100).toInt()
+            ReadoutSlider(R.string.scope_zebra_threshold, display.threshold, .5f..1f,
+                stringResource(R.string.intensity_percent, threshold), true,
+                { updateDisplay(display.copy(threshold = it)) }, {}, resetValue = ScopeDisplay().threshold)
+        }
+        ReadoutSlider(R.string.look_intensity, intensity, .15f..1f,
+            stringResource(R.string.intensity_percent, (intensity * 100).toInt()), true, { intensity = it }, {},
+            resetValue = DefaultScopeIntensity)
+    }
+    if (compact && (settings || expanded)) {
+        val dismiss = { settings = false; expanded = false }
+        AlertDialog(onDismissRequest = dismiss,
+            title = { Text(stringResource(if (settings) R.string.scope_settings else mode.label)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (settings) Settings()
+                    else if (frame != null) ScopePlot(frame, mode, intensity, Modifier.fillMaxWidth().height(240.dp))
+                    else Text(stringResource(R.string.sampling_scope))
+                }
+            },
+            confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) } },
+        )
+    }
     val panel = when {
         !docked -> Modifier.fillMaxWidth()
-        settings -> Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        settings && !compact -> Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         else -> Modifier.fillMaxSize()
     }
     Column(panel.background(Panel).padding(horizontal = 14.dp, vertical = 4.dp)) {
@@ -64,29 +93,18 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
                 if (it == ScopeMode.Histogram || pro.requirePro("Monitor your grade with Pro waveform, RGB parade and vectorscope.")) mode = it
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                if (!docked) TextButton(onClick = { expanded = !expanded }) {
+                if (!docked || compact) TextButton(onClick = { expanded = !expanded }) {
                     Text(stringResource(if (expanded) R.string.scope_collapse else R.string.scope_expand))
                 }
                 EditorIconButton(WorkspaceGlyphKind.More, stringResource(R.string.scope_settings), true) { settings = !settings }
             }
         }
-        if (settings) {
-            Selector(ViewerAssist.entries, display.assist, { it.label }, true) { updateDisplay(display.copy(assist = it)) }
-            if (display.assist == ViewerAssist.Zebras) {
-                val threshold = (display.threshold * 100).toInt()
-                ReadoutSlider(R.string.scope_zebra_threshold, display.threshold, .5f..1f,
-                    stringResource(R.string.intensity_percent, threshold), true,
-                    { updateDisplay(display.copy(threshold = it)) }, {}, resetValue = ScopeDisplay().threshold)
-            }
-            ReadoutSlider(R.string.look_intensity, intensity, .15f..1f,
-                stringResource(R.string.intensity_percent, (intensity * 100).toInt()), true, { intensity = it }, {},
-                resetValue = DefaultScopeIntensity)
-        }
+        if (settings && !compact) Settings()
         if (frame == null) {
             Text(stringResource(R.string.sampling_scope), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             return
         }
-        val trace = if (docked && !settings) Modifier.weight(1f) else Modifier.height(if (expanded) 155.dp else 66.dp)
+        val trace = if (docked && (!settings || compact)) Modifier.weight(1f) else Modifier.height(if (expanded) 155.dp else 66.dp)
         ScopePlot(frame, mode, intensity, trace.fillMaxWidth())
     }
 }

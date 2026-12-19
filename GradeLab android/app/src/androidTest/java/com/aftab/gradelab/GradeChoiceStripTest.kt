@@ -32,6 +32,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.aftab.gradelab.editor.Adjustment
 import com.aftab.gradelab.editor.CurveChannel
 import com.aftab.gradelab.editor.GradeChoiceStrip
+import com.aftab.gradelab.editor.GradeSegmentedSelector
 import com.aftab.gradelab.editor.GradeTool
 import com.aftab.gradelab.editor.GradeToolPage
 import com.aftab.gradelab.editor.HslSwatches
@@ -48,6 +49,22 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GradeChoiceStripTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun openingRelightKeepsTheTopOfTheInspectorVisibleAboveShadows() {
+        compose.setContent {
+            GradeLabTheme {
+                GradeToolPage(rememberSaveableStateHolder(), GradeTool.Relight,
+                    Modifier.width(250.dp).height(170.dp), scrollable = true) {
+                    Text("Selected light")
+                    Spacer(Modifier.height(400.dp))
+                    GradeSegmentedSelector(listOf(false, true), false,
+                        { if (it) R.string.relight_shading else R.string.relight_only }, true) {}
+                }
+            }
+        }
+        compose.onNodeWithText("Selected light").assertIsDisplayed()
+    }
 
     @Test
     fun returningToColorRestoresTheCurveChannelAndInspectorScroll() {

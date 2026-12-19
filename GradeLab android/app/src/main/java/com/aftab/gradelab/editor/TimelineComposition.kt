@@ -77,8 +77,6 @@ internal fun timelineComposition(
             row.items.any { assets.getValue(it.clip.assetId).appleLog != null }
     }
     val main = rows.first { it.id == MainTrackId }
-    val overlayRows = rows.filter { it.kind == TimelineMedia.Overlay || it.kind == TimelineMedia.Image }
-        .filter { !it.settings.hidden && it.items.isNotEmpty() }
     val composite = colorMode.composite ||
         (exportFps != null && (main.settings.hidden || timeline.footageDurationMs < timeline.durationMs))
     val preserveCompositeHdr = composite && outputColor.isHdr && !decoderToneMapping
@@ -169,10 +167,9 @@ internal fun timelineComposition(
         }
     }
     if (composite) {
-        val visibleMain = listOfNotNull(main.takeIf { !it.settings.hidden && it.items.isNotEmpty() })
-        val visibleVideo = if (mainDrivesPreview) visibleMain + overlayRows else overlayRows + visibleMain
+        val pictures = rows.filter { it.kind.isPicture && !it.settings.hidden && it.items.isNotEmpty() }
+        val visibleVideo = if (mainDrivesPreview) pictures.sortedBy { it.id != MainTrackId } else pictures
         val transitionAudio = mutableListOf<List<List<PlacedClip>>>()
-        var mainBlendRow: CompositeVideoRow? = null
         for (row in visibleVideo) {
             val allSpans = timeline.transitionSpans(row)
             val spans = if (previewStills == null && showPreviewTransitions) allSpans else emptyList()
@@ -194,16 +191,10 @@ internal fun timelineComposition(
                     transitionVideoSequence(clips, assets, canvas, timeline, videoUri, layerEffect, previewResolution)
                 }
             }
-            val rowFrame = CompositeVideoRow(row.items, spans, slotForClip)
-            if (mainDrivesPreview && row.id == MainTrackId) mainBlendRow = rowFrame else visualRows += rowFrame
+            visualRows += CompositeVideoRow(row.items, spans, slotForClip)
             if (separateAudio) transitionAudio += runs
         }
-        mainBlendRow?.let { visualRows += it }
         transitionAudio.forEach(::addTransitionAudio)
-        if (main.settings.hidden && mainAudio) {
-            if (main.hasInlineFreezes()) addTransitionAudio(transitionAudioRuns(main, emptyList(), assets))
-            else sequences += sequenceFor(main, assets, canvas, timeline, videoUri, true, audioEffects, effect, primaryBlank = false)
-        }
     } else {
         val runs = transitionAudioRuns(main, timeline.transitionSpans(main), assets)
         val separateAudio = mainAudio && (main.needsPictureAudioSplit() || runs.any { it.size > 1 })
@@ -216,9 +207,14 @@ internal fun timelineComposition(
         if (directMattes) visualRows += CompositeVideoRow(main.items, emptyList(), emptyMap())
         if (separateAudio) addTransitionAudio(runs)
     }
+    // Input sequences may start with the playback clock or main video. The blend
+    // shader walks the authored visual stack from back to front independently.
+    if (visualRows.size > 1) {
+        val order = rows.withIndex().associate { it.value.id to it.index }
+        visualRows.sortBy { order[timeline.findClip(it.items.first().clip.id)?.track?.id] }
+    }
     for (row in rows) {
-        val separateAudio = row.kind == TimelineMedia.Audio || (row.kind == TimelineMedia.Overlay && row.settings.hidden)
-        if (separateAudio && row.hasAudibleSource(assets)) {
+        if (row.kind == TimelineMedia.Audio && row.hasAudibleSource(assets)) {
             if (row.hasInlineFreezes()) addTransitionAudio(transitionAudioRuns(row, emptyList(), assets))
             else sequences += sequenceFor(row, assets, canvas, timeline, videoUri, true, audioEffects, effect)
         }
@@ -463,7 +459,7 @@ private fun PreviewResolutionEffect.forAsset(asset: VideoAsset): GlEffect =
     if (asset.appleLog != null) preservingPrecision() else this
 
 private fun TimelineTrackLayer.hasAudibleSource(assets: Map<String, VideoAsset>): Boolean =
-    !settings.muted && !(settings.hidden && kind == TimelineMedia.Audio) &&
+    settings.audioEnabled &&
         items.any { it.clip.hasSourceAudio(assets.getValue(it.clip.assetId)) }
 
 private fun TimelineTrackLayer.hasInlineFreezes(): Boolean = items.any { it.clip.visibleFreezes().isNotEmpty() }

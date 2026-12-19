@@ -3,6 +3,7 @@ package com.aftab.gradelab.editor
 import android.annotation.SuppressLint
 import android.os.Build
 import android.view.LayoutInflater
+import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +75,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.pointer.pointerInput
@@ -244,6 +247,19 @@ internal fun EditorScreen(
     val relight = remember(source.uri) { RelightWorkspace() }
     val relightCanvas = relight.takeIf { hasVideo && colorMode && tool == GradeTool.Relight && it.guides }
     val maskWorkspace = colorMode && tool == GradeTool.Masks
+    val maskId = model.stackMaskId.takeIf { maskWorkspace }
+    var maskTool by rememberSaveable(source.uri, state.selectedClip, maskId) { mutableStateOf(GradeTool.Masks) }
+    val activeTool = if (maskId != null) maskTool else tool
+    // Expansion belongs to the open inspector. Only the divider proportions persist.
+    var expandedColor by remember(source.uri, colorMode, compactColor, tool, maskId) { mutableStateOf(false) }
+    val match = remember(source.uri, state.selectedClip) { ShotMatchSession() }
+    var gradeDialog by rememberSaveable(source.uri, state.selectedClip) { mutableStateOf<GradeDialog?>(null) }
+    val colorActions: @Composable () -> Unit = {
+        ColorActions(model, activeTool, maskId, match) { gradeDialog = it }
+    }
+    gradeDialog?.let { dialog ->
+        GradeActionDialog(model, activeTool, dialog, match) { gradeDialog = it }
+    }
     val editingMask = colorMode && (tool == GradeTool.Local || maskWorkspace && model.stackMaskId != null)
     val adjustingFrame = hasVideo && mode == WorkspaceMode.Transform
     val editingReframe = hasVideo && mode == WorkspaceMode.Reframe
@@ -271,6 +287,11 @@ internal fun EditorScreen(
         if (it.tool == GradeTool.Light) light = it else color = it
     }
     var focusedTrack by rememberSaveable(source.uri) { mutableStateOf(MainTrackId) }
+    var showLayers by rememberSaveable(source.uri) { mutableStateOf(false) }
+    val selectedTrack = state.selectedClip?.let { state.timeline?.findClip(it)?.track?.id }
+    LaunchedEffect(selectedTrack) {
+        if (!showLayers && selectedTrack != null) focusedTrack = selectedTrack
+    }
     val timelinePanel: @Composable (Dp?) -> Unit = { dockHeight ->
         val media = requireNotNull(timelineMedia)
         val transition = mode == WorkspaceMode.Transition
@@ -300,32 +321,53 @@ internal fun EditorScreen(
                 pickingReframeFocus = false
                 showsReframeSource = false
             })
-        ViewerOptions(model, showScopes = colorMode, maskDrawing = editingMask || editingLayerMask)
+        ViewerOptions(model, showScopes = colorMode, maskDrawing = editingMask || editingLayerMask,
+            expandedColor = expandedColor, restoreColor = { expandedColor = false })
     }
     val transport: @Composable (Boolean) -> Unit = { scrubber ->
         if (timelineMedia != null) Transport(model, scrubber, timelineMedia, timelineSnap,
             addText, addShape, openTransitionsFromTransport, clipAction,
             timelinePreferences.frameStep, clipSelection != null, toggleClipSelection,
-            collapseScrubber = maskWorkspace || editingLayerMask)
+            collapseScrubber = maskWorkspace || editingLayerMask || LocalPhoneLandscape.current)
     }
-    val scopes: @Composable (Boolean) -> Unit = { docked ->
+    @Composable
+    fun Scopes(docked: Boolean, compact: Boolean = false) {
         gradeStates.SaveableStateProvider("scopes") {
-            ScopePanel(state.scopeFrame, state.scopeDisplay, model::updateViewerAssist, docked)
+            ScopePanel(state.scopeFrame, state.scopeDisplay, model::updateViewerAssist, docked, compact)
         }
     }
     @Composable
-    fun Inspector(layout: Modifier, panes: TabletPanes? = null, compact: Boolean = false, scrollable: Boolean = true) {
-        val inlineScopes = panes?.scope == null
-        if (maskWorkspace) {
-            gradeStates.SaveableStateProvider(GradeTool.Masks.name) {
-                MaskGradeWorkspace(model, layout, scrollable, { tool = it }) {
-                    if (state.scopes && inlineScopes) scopes(false)
+    fun Inspector(
+        layout: Modifier, panes: TabletPanes? = null, compact: Boolean = false, scrollable: Boolean = true,
+        colorLayout: CompactColorLayout? = null,
+    ) {
+        val inlineScopes = state.scopes && !expandedColor && panes?.scope == null && colorLayout?.dockScope != true
+        if (colorMode) {
+            val clip = state.selectedClip?.let { state.timeline?.findClip(it)?.item?.clip }
+            val curveHeight = if (compact) compactCurveHeight(expandedColor).dp else null
+            CompositionLocalProvider(LocalCompactCurveHeight provides curveHeight) {
+                Column(layout) {
+                    if (compact && maskId == null) {
+                        val tracks = clip?.animation?.tracks
+                        val animated = remember(tracks) { tracks?.keys.orEmpty().mapNotNullTo(mutableSetOf()) { it.gradeTool } }
+                        CompactColorBar(tool, parameter, hasVideo, state.ready && !state.importing && model.canEditSelectedVisual(),
+                            animated, expandedColor, if (colorLayout != null) ({ expandedColor = !expandedColor }) else null,
+                            { model.commitGrade(); tool = it }, { model.commitGrade(); selectAdjustment(it) })
+                    }
+                    val panel = if (scrollable) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
+                    if (maskWorkspace) {
+                        gradeStates.SaveableStateProvider(GradeTool.Masks.name) {
+                            MaskGradeWorkspace(model, panel, scrollable, { tool = it }, maskTool, { maskTool = it }, compact) {
+                                if (inlineScopes) Scopes(false)
+                            }
+                        }
+                    } else {
+                        GradeToolPage(gradeStates, tool, panel, scrollable) {
+                            if (inlineScopes) Scopes(false)
+                            GradePanel(model, tool, parameter, { tool = it }, selectAdjustment, chooseLut, compact, relight, match)
+                        }
+                    }
                 }
-            }
-        } else if (colorMode) {
-            GradeToolPage(gradeStates, tool, layout, scrollable) {
-                if (state.scopes && inlineScopes) scopes(false)
-                GradePanel(model, tool, parameter, { tool = it }, selectAdjustment, chooseLut, compact, relight)
             }
         } else {
             val scroll = key(mode) { rememberScrollState() }
@@ -349,7 +391,7 @@ internal fun EditorScreen(
                         if (panes == null) timelinePanel(null)
                         if (mode == WorkspaceMode.Timeline) {
                             TimelineClipTools(model, media, timelineSnap, focusedTrack, clipSelection,
-                                toggleClipSelection, addText, addShape, clipAction, tablet = panes != null)
+                                toggleClipSelection, addText, addShape, clipAction, tablet = panes != null && !LocalPhoneLandscape.current)
                         }
                         if (audio) AudioWorkspace(model, media) { mode = WorkspaceMode.Timeline }
                         if (transition) TransitionPanel(model, transitionCut) { transitionCut = it }
@@ -374,39 +416,54 @@ internal fun EditorScreen(
         val retiming = state.retimingProgress
         if (retiming != null) RetimingProgress(retiming, model::cancelRetiming)
         if (hasVideo) {
-            WorkspaceModeBar(mode) {
-                if (mode != it) {
-                    model.commitGrade()
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                WorkspaceModeBar(mode, colorActions, openLayers = {
                     model.finishActiveScrub()
-                    if (it in setOf(WorkspaceMode.Transform, WorkspaceMode.Reframe, WorkspaceMode.SceneCamera, WorkspaceMode.Speed, WorkspaceMode.Transition, WorkspaceMode.Canvas, WorkspaceMode.Stabilize,
-                            WorkspaceMode.Shape, WorkspaceMode.LayerMask, WorkspaceMode.Matte, WorkspaceMode.BackgroundRemoval)) {
-                        model.holdTimelinePlayback()
+                    model.holdTimelinePlayback()
+                    showLayers = true
+                }) {
+                    if (mode != it) {
+                        model.commitGrade()
+                        model.finishActiveScrub()
+                        if (it in setOf(WorkspaceMode.Transform, WorkspaceMode.Reframe, WorkspaceMode.SceneCamera, WorkspaceMode.Speed, WorkspaceMode.Transition, WorkspaceMode.Canvas, WorkspaceMode.Stabilize,
+                                WorkspaceMode.Shape, WorkspaceMode.LayerMask, WorkspaceMode.Matte, WorkspaceMode.BackgroundRemoval)) {
+                            model.holdTimelinePlayback()
+                        }
+                        if (it == WorkspaceMode.Transition) transitionCut = null
                     }
-                    if (it == WorkspaceMode.Transition) transitionCut = null
+                    mode = it
                 }
-                mode = it
+                if (showLayers && state.timeline != null) {
+                    TimelineLayersSheet(model, focusedTrack, maxWidth, onSelect = { id ->
+                        focusedTrack = id
+                        clipSelection = null
+                        model.selectLayer(id)
+                    }, dismiss = { showLayers = false })
+                }
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
-                TextSelector(listOf(false, true), photoCutout,
-                    { stringResource(if (it) R.string.cutout_title else R.string.color) }, true) {
-                    model.commitGrade()
-                    photoCutout = it
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    TextSelector(listOf(false, true), photoCutout,
+                        { stringResource(if (it) R.string.cutout_title else R.string.color) }, true) {
+                        model.commitGrade()
+                        photoCutout = it
+                    }
                 }
+                if (colorMode) colorActions()
             }
         }
     }
     Box(modifier.background(Background)) {
         Column(Modifier.fillMaxSize().then(if (editingCanvas) Modifier.imePadding() else Modifier)) {
-            EditorHeader(source, model, onSettings, openCanvas = if (hasVideo) {
+            EditorHeader(source, model, onSettings, { gradeDialog = it }, openCanvas = if (hasVideo) {
                 {
                     model.holdTimelinePlayback()
                     mode = WorkspaceMode.Canvas
                 }
             } else null)
             EditorBody(Modifier.weight(1f).fillMaxWidth(), footer) { tablet ->
-                val sideBySide = maxWidth >= 640.dp && maxWidth > maxHeight
-                val compact = compactColor && maxWidth < 600.dp
+                val compact = compactColor && (maxWidth < 600.dp || LocalPhoneLandscape.current)
                 if (tablet != null) {
                     val rowsHeight = remember(state.timeline) {
                         state.timeline?.trackRows()?.filter { it.items.isNotEmpty() }
@@ -414,30 +471,25 @@ internal fun EditorScreen(
                     }
                     TabletWorkspace(
                         tablet, maxWidth, maxHeight, video = hasVideo,
-                        showTimelineInPortrait = (showsTimeline && mode != WorkspaceMode.Speed) ||
+                        showTimelineForTool = (showsTimeline && mode != WorkspaceMode.Speed) ||
                             mode == WorkspaceMode.Text || editingLayerMask || editingSceneCamera,
                         rowsHeight = rowsHeight, scopes = colorMode && state.scopes,
                         preview = preview, transport = transport, timeline = { timelinePanel(it) },
-                        scope = { scopes(true) },
-                        inspector = { bounds, panes -> Inspector(bounds, panes) }, footer = footer,
+                        scope = { Scopes(true) },
+                        inspector = { bounds, panes -> Inspector(bounds, panes, compact = compact) }, footer = footer,
                     )
-                } else if (sideBySide) {
-                    val inspectorWidth = (maxWidth * .42f).coerceIn(264.dp, 440.dp)
-                    Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            preview(Modifier.weight(1f).fillMaxWidth())
-                            HorizontalDivider(color = Outline)
-                            transport(!showsTimeline)
-                        }
-                        Inspector(Modifier.width(inspectorWidth).fillMaxHeight())
-                    }
                 } else {
                     var previewFraction by rememberSaveable(source.uri) { mutableFloatStateOf(.34f) }
                     val available = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
-                    val shortWindow = maxHeight < 416.dp
+                    val shortWindow = maxHeight < CompactColorMinimumHeight.dp
                     val reserve = if (showsTimeline) 256.dp else 225.dp
                     val maxPreview = if (shortWindow) 320.dp else (maxHeight - reserve).coerceAtLeast(108.dp)
-                    val previewHeight = (maxHeight * previewFraction).coerceIn(108.dp, minOf(maxPreview, 580.dp))
+                    val colorLayout = if (compact && colorMode && !shortWindow && !LocalPhoneLandscape.current) {
+                        CompactColorLayout(maxHeight.value, hasVideo, state.scopes, expandedColor, tool == GradeTool.Curves)
+                    } else null
+                    val colorSize = colorLayout?.let { rememberColorSize(it) }
+                    val picture = if (colorLayout != null && colorSize != null) colorLayout.preview(colorSize.size / colorLayout.available) else null
+                    val previewHeight = picture?.value?.dp ?: (maxHeight * previewFraction).coerceIn(108.dp, minOf(maxPreview, 580.dp))
                     val resizeLabel = stringResource(R.string.workspace_resize_preview)
                     val shortScroll = key(source.uri, mode, inspectorTool, shortWindow) {
                         rememberScrollState(if (shortWindow && colorMode) shortGradeOffsets[tool.ordinal] else 0)
@@ -450,7 +502,14 @@ internal fun EditorScreen(
                     val layout = if (shortWindow) Modifier.fillMaxSize().verticalScroll(shortScroll) else Modifier.fillMaxSize()
                     Column(layout) {
                         preview(Modifier.fillMaxWidth().height(previewHeight))
-                        Box(
+                        if (colorLayout != null && picture != null && colorSize != null) {
+                            PaneDivider(R.string.color_resize, picture, colorSize)
+                            if (colorLayout.dockScope) {
+                                Box(Modifier.fillMaxWidth().height((ScopeChromeDp + CompactTraceHeight).dp)) {
+                                    Scopes(true, compact = true)
+                                }
+                            }
+                        } else Box(
                             Modifier.fillMaxWidth().height(14.dp)
                                 .draggable(
                                     state = rememberDraggableState { delta ->
@@ -472,7 +531,7 @@ internal fun EditorScreen(
                         }
                         transport(!showsTimeline)
                         val controls = if (shortWindow) Modifier else Modifier.weight(1f)
-                        Inspector(controls.fillMaxWidth(), compact = compact, scrollable = !shortWindow)
+                        Inspector(controls.fillMaxWidth(), compact = compact, scrollable = !shortWindow, colorLayout = colorLayout)
                     }
                 }
             }
@@ -497,12 +556,14 @@ internal fun GradeToolPage(
 
 @UnstableApi
 @Composable
-private fun EditorHeader(source: EditorSource, model: EditorModel, onSettings: () -> Unit, openCanvas: (() -> Unit)?) {
+private fun EditorHeader(
+    source: EditorSource, model: EditorModel, onSettings: () -> Unit,
+    showGradeDialog: (GradeDialog) -> Unit, openCanvas: (() -> Unit)?,
+) {
     val state = model.state
     val ready = state.ready && !state.importing
     var options by remember { mutableStateOf(false) }
     var showInfo by rememberSaveable { mutableStateOf(false) }
-    var confirmReset by rememberSaveable { mutableStateOf(false) }
     val undo = stringResource(R.string.undo)
     val redo = stringResource(R.string.redo)
     Row(
@@ -534,18 +595,13 @@ private fun EditorHeader(source: EditorSource, model: EditorModel, onSettings: (
                         })
                 }
                 GradeLabMenuItem(text = { Text(stringResource(R.string.workspace_source_info)) },
-                    onClick = { options = false; showInfo = true })
-                GradeLabMenuItem(text = { Text(stringResource(R.string.cube_export)) },
-                    enabled = ready && model.canEditSelectedVisual(),
-                    onClick = { options = false; model.openCubeExport() })
-                GradeLabMenuItem(text = { Text(stringResource(R.string.grade_copy)) },
-                    enabled = ready && model.canEditSelectedVisual(),
-                    onClick = { options = false; model.copyGrade() })
-                GradeLabMenuItem(text = { Text(stringResource(R.string.grade_paste)) },
-                    enabled = ready && model.canEditSelectedVisual() && model.copiedGrade != null,
-                    onClick = { options = false; model.pasteGrade() })
-                GradeLabMenuItem(text = { Text(stringResource(R.string.workspace_reset_grade)) }, enabled = ready, destructive = true,
-                    onClick = { options = false; confirmReset = true })
+                    onClick = {
+                        options = false
+                        if (source.kind == MediaKind.Video) model.holdTimelinePlayback()
+                        showInfo = true
+                    })
+                GradeLabMenuDivider()
+                GradeActionItems(model, { options = false }, showGradeDialog)
             }
         }
         val canExport = state.canExportProject
@@ -567,42 +623,27 @@ private fun EditorHeader(source: EditorSource, model: EditorModel, onSettings: (
     if (showInfo && source.kind == MediaKind.Photo) {
         PhotoSourceInfo(source, state.photoSize) { showInfo = false }
     } else if (showInfo) {
-        val asset = state.timeline?.editingPosition(state.playheadMs, state.selectedClip)?.clip?.assetId?.let { state.assets[it] }
-        val size = asset?.let { it.originalLogSize ?: ExportDimensions(it.width, it.height) } ?: state.photoSize
-        AlertDialog(
-            onDismissRequest = { showInfo = false },
-            title = { Text(stringResource(R.string.workspace_source_info)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(asset?.name ?: source.name)
-                    size?.let { Text(stringResource(R.string.export_dimensions, it.width, it.height)) }
-                    if (asset != null) {
-                        if (asset.originalLogSize != null) {
-                            Text(stringResource(R.string.apple_log_source_editing_size, asset.width, asset.height), color = TextSecondary)
-                        }
-                        Text(stringResource(R.string.timeline_duration, durationLabel(asset.durationMs)))
-                        if (asset.type == TimelineMedia.Footage || asset.type == TimelineMedia.Overlay) {
-                            Text(stringResource(asset.appleLog?.label ?: asset.videoColor.label))
-                            if (asset.videoColor.isHdr && state.previewToneMapped) {
-                                Text(stringResource(R.string.video_preview_sdr), color = TextSecondary)
-                            }
-                        }
+        val timeline = state.timeline
+        val selected = state.selectedClip?.let { timeline?.findClip(it)?.item?.clip }
+        val clip = selected ?: timeline?.editingPosition(state.playheadMs, null)?.clip
+        val asset = clip?.assetId?.let(state.assets::get)
+        if (asset != null && asset.type in setOf(TimelineMedia.Footage, TimelineMedia.Overlay)) {
+            VideoSourceInfo(asset, state.previewToneMapped, model::videoMetadata) { showInfo = false }
+        } else {
+            val size = asset?.let { ExportDimensions(it.width, it.height) } ?: state.photoSize
+            AlertDialog(
+                onDismissRequest = { showInfo = false },
+                title = { Text(stringResource(R.string.workspace_source_info)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(asset?.name ?: source.name)
+                        size?.let { Text(stringResource(R.string.export_dimensions, it.width, it.height)) }
+                        asset?.let { Text(stringResource(R.string.timeline_duration, durationLabel(it.durationMs))) }
                     }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.done)) } },
-        )
-    }
-    if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text(stringResource(R.string.workspace_reset_grade)) },
-            text = { Text(stringResource(R.string.workspace_reset_detail)) },
-            confirmButton = {
-                TextButton(onClick = { confirmReset = false; model.resetColorGrade() }) { Text(stringResource(R.string.reset)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } },
-        )
+                },
+                confirmButton = { TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.done)) } },
+            )
+        }
     }
 }
 
@@ -645,12 +686,39 @@ private fun ClipPreview(
         if (player != null && !state.playbackFailed) {
             val aspect = canvasAspect ?: 16f / 9f
             val fitted = MaskRect(0f, 0f, maxWidth.value, maxHeight.value).fit(aspect)
-            // A paused frame can arrive before an existing SurfaceView finishes changing size.
-            key(canvas?.width, canvas?.height) {
+            // A paused composition may have no frame to replay after SurfaceView reallocates
+            // its buffers. Keep the buffer stable across phone tool changes and divider drags.
+            val buffer = if (LocalPhoneLandscape.current && canvas != null) {
+                val window = LocalConfiguration.current
+                val bounds = MaskRect(0f, 0f, window.screenWidthDp * .7f, window.screenHeightDp.toFloat()).fit(aspect)
+                val limit = with(LocalDensity.current) { maxOf(bounds.width, bounds.height).dp.roundToPx() }
+                previewDimensions(canvas.width, canvas.height, limit)
+            } else null
+            key(canvas?.width, canvas?.height, buffer) {
+                // The multi-input player cannot replay a cached frame onto a replacement
+                // surface. Only recover a retained player, never one preparing its first frame.
+                val reattaching = remember(player) { state.frameVisible && state.timelineVideoColor?.composite == true }
+                if (reattaching) {
+                    LaunchedEffect(player) { model.reattachLayeredPreview(player) }
+                } else if (buffer == null) {
+                    // A fresh multi-input player is already rendering its first frame.
+                    // Seeking again during startup can leave a secondary input buffering.
+                    var previousSize by remember(player) { mutableStateOf(fitted) }
+                    LaunchedEffect(player, fitted.width, fitted.height) {
+                        val resized = previousSize.width != fitted.width || previousSize.height != fitted.height
+                        previousSize = fitted
+                        if (!resized && state.timelineVideoColor?.composite == true) return@LaunchedEffect
+                        delay(120)
+                        model.redrawResizedPreview(player)
+                    }
+                }
                 AndroidView(
                     modifier = Modifier.size(fitted.width.dp, fitted.height.dp),
                     factory = { context ->
                         (LayoutInflater.from(context).inflate(R.layout.video_preview, null) as PlayerView).also {
+                            if (buffer != null) {
+                                (it.videoSurfaceView as? SurfaceView)?.holder?.setFixedSize(buffer.width, buffer.height)
+                            }
                             if (Build.VERSION.SDK_INT == 34) it.setEnableComposeSurfaceSyncWorkaround(true)
                         }
                     },
@@ -975,7 +1043,9 @@ private fun Transport(
 
 @UnstableApi
 @Composable
-private fun ViewerOptions(model: EditorModel, showScopes: Boolean, maskDrawing: Boolean = false) {
+private fun ViewerOptions(
+    model: EditorModel, showScopes: Boolean, maskDrawing: Boolean, expandedColor: Boolean, restoreColor: () -> Unit,
+) {
     val outline = model.maskOutlineDraft.takeIf { maskDrawing }
     if (outline != null) {
         Row(
@@ -1050,8 +1120,13 @@ private fun ViewerOptions(model: EditorModel, showScopes: Boolean, maskDrawing: 
             if (showScopes) {
                 ViewerAction(
                     WorkspaceGlyphKind.Scopes, stringResource(R.string.scopes),
-                    Modifier.toggleable(state.scopes, enabled = enabled, role = Role.Switch) { model.toggleScopes() },
-                    enabled = enabled, active = state.scopes, showLabel = labelsFit,
+                    Modifier.toggleable(state.scopes && !expandedColor, enabled = enabled, role = Role.Switch) {
+                        if (expandedColor) {
+                            restoreColor()
+                            if (!state.scopes) model.toggleScopes()
+                        } else model.toggleScopes()
+                    },
+                    enabled = enabled, active = state.scopes && !expandedColor, showLabel = labelsFit,
                 )
             }
             ViewerAction(
@@ -1091,7 +1166,7 @@ private fun ViewerAction(
         else -> TextSecondary
     }
     Row(
-        Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).then(modifier)
+        Modifier.widthIn(min = 48.dp).heightIn(min = if (LocalPhoneLandscape.current) PhoneViewerDp.dp else 48.dp).then(modifier)
             .then(if (showLabel) Modifier else Modifier.semantics { contentDescription = label })
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1114,6 +1189,7 @@ private fun GradePanel(
     onImportLook: () -> Unit,
     compact: Boolean,
     relight: RelightWorkspace,
+    match: ShotMatchSession,
 ) {
     val state = model.state
     val enabled = state.ready && !state.importing && model.canEditSelectedVisual()
@@ -1123,7 +1199,6 @@ private fun GradePanel(
     val clip = state.selectedClip?.let { state.timeline?.findClip(it)?.item?.clip }
     val tracks = clip?.animation?.tracks.orEmpty()
     val parameterValue = grade[adjustment] * adjustment.displaySign
-    val parameterReading = adjustment.valueFormat.format(parameterValue)
     val chooseTool = { option: GradeTool ->
         model.commitGrade()
         onTool(option)
@@ -1133,41 +1208,11 @@ private fun GradePanel(
         model.commitGrade()
         onAdjustment(option)
     }
-    val reading: @Composable () -> Unit = {
-        Text(parameterReading, color = if (parameterValue == 0f || !enabled) TextSecondary else Accent,
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.labelMedium)
-    }
-
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (compact) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val inline = usesParameter && maxWidth >= 270.dp && LocalDensity.current.fontScale <= 1.25f
-                if (inline) {
-                    Row(
-                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Selector(tools, tool, { it.label }, true, chooseTool)
-                        Box(Modifier.weight(1f)) { Selector(parameters, adjustment, { it.label }, enabled, chooseParameter) }
-                        if (state.timeline == null) reading()
-                    }
-                } else {
-                    Column {
-                        Selector(tools, tool, { it.label }, true, chooseTool)
-                        if (usesParameter) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { Selector(parameters, adjustment, { it.label }, enabled, chooseParameter) }
-                                if (state.timeline == null) reading()
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
+        if (!compact) {
             GradeChoiceStrip(tools, tool, { it.label }, icon = { it.icon },
                 animated = { group -> tracks.keys.any { it.gradeTool == group } }, choose = chooseTool)
         }
@@ -1201,7 +1246,7 @@ private fun GradePanel(
         } else if (tool == GradeTool.Relight) {
             RelightPanel(model, enabled, relight)
         } else if (tool == GradeTool.Match) {
-            ShotMatchPanel(model, enabled)
+            ShotMatchPanel(model, enabled, match)
         } else if (tool == GradeTool.Warper) {
             ColorWarperPanel(model, enabled)
         } else if (tool == GradeTool.Effects || tool == GradeTool.Noise || tool == GradeTool.Vignette) {
@@ -1222,13 +1267,7 @@ private fun GradePanel(
                 enabled = enabled,
                 onValue = { model.adjust(adjustment, it * adjustment.displaySign) },
                 spectrum = GradeSpectra.forAdjustment(adjustment),
-                showReadout = !compact,
             )
-            if (clip?.animation?.frames(adjustment).isNullOrEmpty()) {
-                TextButton(enabled = enabled && parameterValue != 0f, onClick = { model.resetAdjustment(adjustment) }) {
-                    Text(stringResource(R.string.reset), style = MaterialTheme.typography.labelSmall)
-                }
-            }
         }
     }
 }

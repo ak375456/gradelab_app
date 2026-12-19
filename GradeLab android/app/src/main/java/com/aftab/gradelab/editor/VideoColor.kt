@@ -48,7 +48,7 @@ internal fun VideoTimeline.videoColor(
     val directPreview = interactivePreview && hasTrackMattes() && !layeredVideo &&
         !mainTrack.hidden && !hasMainGaps && footageDurationMs == durationMs
     // A mask operates on its own picture. Keep it in the replayable input graph during preview.
-    val composite = canvasClock || (cameraRows.isNotEmpty() && footageDurationMs < durationMs) || hasMainGaps || (!directPreview && usesLayerCompositor(includeMasks = !directHdr && !interactivePreview)) || layeredVideo ||
+    val composite = canvasClock || mainTrack.hidden || graphicsBelowPicture || (cameraRows.isNotEmpty() && footageDurationMs < durationMs) || hasMainGaps || (!directPreview && usesLayerCompositor(includeMasks = !directHdr && !interactivePreview)) || layeredVideo ||
         (centered && (!useTransitionStills || anyHdr)) || needsTextClock() ||
         (anyHdr && (colors.size > 1 || footageDurationMs < durationMs))
     return TimelineVideoColor(anyHdr, native, composite)

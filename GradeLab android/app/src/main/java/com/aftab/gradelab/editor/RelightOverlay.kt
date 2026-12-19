@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -38,8 +37,11 @@ private enum class LightHandlePart { Light, Reach, Aim, Camera }
 
 private data class LightHandle(val light: SceneLight, val part: LightHandlePart, val point: Offset)
 
-internal fun SceneLight.relightTint(): Color =
-    lerp(Color(0xFFB9DFFF), Color(0xFFFFD08A), (warmth + 1f) / 2f)
+internal fun SceneLight.relightTint(): Color {
+    val gain = colorGain()
+    val peak = maxOf(1f, gain[0], gain[1], gain[2])
+    return Color(gain[0] / peak, gain[1] / peak, gain[2] / peak)
+}
 
 @UnstableApi
 @Composable
@@ -63,7 +65,7 @@ internal fun RelightOverlay(
     val label = stringResource(R.string.relight_canvas_label)
     val cameraLabel = stringResource(R.string.relight_camera_direction)
     val actions = lights.mapIndexed { index, light ->
-        CustomAccessibilityAction(stringResource(R.string.relight_adjust_named_light, index + 1)) {
+        CustomAccessibilityAction(light.name.ifBlank { stringResource(R.string.relight_adjust_named_light, index + 1) }) {
             select(light.id)
             true
         }
@@ -84,7 +86,8 @@ internal fun RelightOverlay(
                 val down = awaitFirstDown()
                 val image = layout.project(size.width.toFloat(), size.height.toFloat())
                 if (image.visible.width < 1f || image.visible.height < 1f) return@awaitEachGesture
-                val hit = lightHandles(currentLights, currentSelection, image)
+                // The selected light is drawn last. In a tie, grab the visible handle on top.
+                val hit = lightHandles(currentLights, currentSelection, image).asReversed()
                     .minByOrNull { (it.point - down.position).getDistanceSquared() } ?: return@awaitEachGesture
                 if ((hit.point - down.position).getDistanceSquared() > hitRadius * hitRadius) return@awaitEachGesture
                 down.consume()

@@ -62,14 +62,45 @@ internal enum class RelightField(
     Exposure(R.string.exposure, RelightExposureRange, 1f, 20, SceneLight::exposure, { l, v -> l.copy(exposure = v) }),
     Warmth(R.string.relight_warmth, -1f..1f, 0f, read = SceneLight::warmth, update = { l, v -> l.copy(warmth = v) }),
     Softness(R.string.relight_softness, 0f..1f, .5f, read = SceneLight::softness, update = { l, v -> l.copy(softness = v) }),
+    Tint(R.string.tint, -1f..1f, 0f, read = SceneLight::tint, update = { l, v -> l.copy(tint = v) }),
+    Falloff(R.string.relight_falloff, 0f..1f, .5f, read = SceneLight::falloff, update = { l, v -> l.copy(falloff = v) }),
+    Feather(R.string.relight_feather, 0f..1f, .5f, read = SceneLight::feather, update = { l, v -> l.copy(feather = v) }),
+    ShadowResponse(R.string.relight_shadow_response, 0f..1f, 0f, read = SceneLight::shadowResponse, update = { l, v -> l.copy(shadowResponse = v) }),
+    Specular(R.string.relight_specular, 0f..1f, 0f, read = SceneLight::specular, update = { l, v -> l.copy(specular = v) }),
+    Roughness(R.string.relight_roughness, 0f..1f, .6f, read = SceneLight::roughness, update = { l, v -> l.copy(roughness = v) }),
+    LightWrap(R.string.relight_wrap, 0f..1f, 0f, read = SceneLight::lightWrap, update = { l, v -> l.copy(lightWrap = v) }),
+    AimX(R.string.relight_aim_x, RelightAimRange, .5f, 1000, { it.aimOnPicture().x },
+        { l, v -> l.aimAt(l.aimOnPicture().copy(x = v)) }),
+    AimY(R.string.relight_aim_y, RelightAimRange, .5f, 1000, { it.aimOnPicture().y },
+        { l, v -> l.aimAt(l.aimOnPicture().copy(y = v)) }),
     X(R.string.relight_horizontal, 0f..1f, .7f, 1000, SceneLight::x, { l, v -> l.copy(x = v) }),
     Y(R.string.relight_vertical, 0f..1f, .25f, 1000, SceneLight::y, { l, v -> l.copy(y = v) }),
     Distance(R.string.relight_distance, .05f..2f, .7f, read = SceneLight::distance, update = { l, v -> l.copy(distance = v) }),
     Radius(R.string.relight_radius, RelightReachRange, .45f, 1000, SceneLight::radius, { l, v -> l.copy(radius = v) }),
+    Reach(R.string.relight_reach, RelightReachRange, .45f, 1000, SceneLight::spotReach, { l, v -> l.copy(spotReach = v) }),
     Cone(R.string.relight_cone, .025f..1f, .45f, 1000, SceneLight::radius, { l, v -> l.copy(radius = v) }),
     Azimuth(R.string.relight_azimuth, -180f..180f, 35f, 10, SceneLight::azimuth, { l, v -> l.copy(azimuth = v) }),
     Elevation(R.string.relight_elevation, -90f..90f, 35f, 10, SceneLight::elevation, { l, v -> l.copy(elevation = v) });
 }
+
+internal data class RelightFilter(val lightId: String) : ColorAnimationProperty {
+    override val key get() = "Relight.$lightId.Filter"
+    override val label get() = R.string.relight_filter
+    override val argb get() = -1
+
+    fun write(grade: GradeSettings, color: Int) = grade.copy(relight = grade.relight.copy(
+        lights = grade.relight.lights.map {
+            if (it.id == lightId) it.copy(filter = color or 0xff000000.toInt()) else it
+        },
+    ))
+}
+
+internal val AnimationProperty.relightId: String?
+    get() = when (this) {
+        is RelightLightProperty -> lightId
+        is RelightFilter -> lightId
+        else -> null
+    }
 
 internal data class RelightLightProperty(val lightId: String, val field: RelightField) : GradeProperty {
     override val key get() = "Relight.$lightId.${field.name}"
@@ -245,7 +276,7 @@ internal val AnimationProperty.gradeTool: GradeTool? get() = when (this) {
     is MaskProperty -> GradeTool.Local
     is MaskLayerControl, is MaskGeometryControl -> GradeTool.Masks
     is FinishControl -> tool
-    is RelightLightProperty -> GradeTool.Relight
+    is RelightLightProperty, is RelightFilter -> GradeTool.Relight
     LookStrength -> GradeTool.Looks
     is FramingControl, is ReframeField, is SceneCameraField, is TextField, is ColorAnimationProperty, is ShapeField, is LayerMaskField -> null
 }
@@ -307,11 +338,13 @@ internal val AnimationProperty.maskLayerId: String? get() = when (this) {
 }
 
 internal fun ColorAnimationProperty.baseColor(clip: VideoClip) = when (this) {
+    is RelightFilter -> clip.grade.relight.lights.find { it.id == lightId }?.filter ?: argb
     is ShapeInk -> clip.shapeLayer?.get(this) ?: argb
     is TextInk -> clip.textLayer?.get(this) ?: argb
 }
 
 internal fun ColorAnimationProperty.writeColor(clip: VideoClip, color: Int) = when (this) {
+    is RelightFilter -> clip.copy(grade = write(clip.grade, color))
     is ShapeInk -> clip.copy(shapeLayer = clip.shapeLayer?.with(this, color))
     is TextInk -> clip.copy(textLayer = clip.textLayer?.with(this, color))
 }

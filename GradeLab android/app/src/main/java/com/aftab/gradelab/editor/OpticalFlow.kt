@@ -75,8 +75,23 @@ internal class OpticalFlow(
         }
     }
 
-    private data class Plane(val width: Int, val height: Int, val luma: IntArray) {
-        operator fun get(x: Int, y: Int) = luma[y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)]
+    private class Plane(val width: Int, val height: Int, luma: IntArray) {
+        // A 5x5 patch can be centered up to two pixels outside the picture. Replicate
+        // the edge once so the search does not clamp both axes for every sample.
+        val stride = width + 8
+        val padded = IntArray(stride * (height + 8))
+
+        init {
+            for (y in -4 until height + 4) {
+                val src = y.coerceIn(0, height - 1) * width
+                val dst = (y + 4) * stride
+                padded.fill(luma[src], dst, dst + 4)
+                luma.copyInto(padded, dst + 4, src, src + width)
+                padded.fill(luma[src + width - 1], dst + 4 + width, dst + stride)
+            }
+        }
+
+        operator fun get(x: Int, y: Int) = padded[(y + 4) * stride + x + 4]
 
         fun half(): Plane {
             val w = (width / 2).coerceAtLeast(1)
@@ -128,7 +143,9 @@ internal class OpticalFlow(
             var best = Int.MAX_VALUE
             if (roughA.width >= 6 && roughA.height >= 6) {
                 for (i in -5..5) for (j in -5..5) {
-                    val score = match(roughA, roughB, x / coarseScale, y / coarseScale, j, i, 2) + 2 * (abs(i) + abs(j))
+                    val penalty = 2 * (abs(i) + abs(j))
+                    if (penalty >= best) continue
+                    val score = match(roughA, roughB, x / coarseScale, y / coarseScale, j, i, best - penalty) + penalty
                     if (score < best) {
                         best = score
                         dx = j * coarseScale
@@ -143,7 +160,9 @@ internal class OpticalFlow(
                 val my = dy / 2
                 best = Int.MAX_VALUE
                 for (i in my - 3..my + 3) for (j in mx - 3..mx + 3) {
-                    val error = match(midA, midB, x / 2, y / 2, j, i, 2) + abs(i) + abs(j)
+                    val penalty = abs(i) + abs(j)
+                    if (penalty >= best) continue
+                    val error = match(midA, midB, x / 2, y / 2, j, i, best - penalty) + penalty
                     if (error < best) {
                         best = error
                         dx = j * 2
@@ -157,8 +176,10 @@ internal class OpticalFlow(
             var residual = 0
             val refine = if (high) 5 else 3
             for (i in cy - refine..cy + refine) for (j in cx - refine..cx + refine) {
-                val error = match(first, second, x, y, j, i, 2)
-                val score = error + 2 * (abs(i) + abs(j))
+                val penalty = 2 * (abs(i) + abs(j))
+                if (penalty >= best) continue
+                val error = match(first, second, x, y, j, i, best - penalty)
+                val score = error + penalty
                 if (score < best) {
                     best = score
                     dx = j
@@ -171,10 +192,10 @@ internal class OpticalFlow(
                 val curve = before + after - 2 * residual
                 return if (curve > 0) ((before - after) / (2f * curve)).coerceIn(-.5f, .5f) else 0f
             }
-            val fx = if (high) subpixel(match(first, second, x, y, dx - 1, dy, 2),
-                match(first, second, x, y, dx + 1, dy, 2)) else 0f
-            val fy = if (high) subpixel(match(first, second, x, y, dx, dy - 1, 2),
-                match(first, second, x, y, dx, dy + 1, 2)) else 0f
+            val fx = if (high) subpixel(match(first, second, x, y, dx - 1, dy),
+                match(first, second, x, y, dx + 1, dy)) else 0f
+            val fy = if (high) subpixel(match(first, second, x, y, dx, dy - 1),
+                match(first, second, x, y, dx, dy + 1)) else 0f
             field.dx[index] = (dx + fx) * divisor
             field.dy[index] = (dy + fy) * divisor
             field.confidence[index] = 1f / (1f + residual / 150f)
@@ -187,10 +208,21 @@ internal class OpticalFlow(
         return field
     }
 
-    private fun match(a: Plane, b: Plane, x: Int, y: Int, dx: Int, dy: Int, radius: Int): Int {
+    // All terms are nonnegative. A partial sum that cannot beat the current
+    // candidate can stop early. Subpixel refinement always requests the full cost.
+    private fun match(a: Plane, b: Plane, x: Int, y: Int, dx: Int, dy: Int, limit: Int = Int.MAX_VALUE): Int {
+        val stride = a.stride
+        val left = a.padded
+        val right = b.padded
+        var i = (y + 2) * stride + x + 2
+        var j = (y + dy + 2).coerceIn(0, b.height + 3) * stride + (x + dx + 2).coerceIn(0, b.width + 3)
         var cost = 0
-        for (j in -radius..radius) for (i in -radius..radius) {
-            cost += abs(a[x + i, y + j] - b[x + i + dx, y + j + dy])
+        repeat(5) {
+            cost += abs(left[i] - right[j]) + abs(left[i + 1] - right[j + 1]) +
+                abs(left[i + 2] - right[j + 2]) + abs(left[i + 3] - right[j + 3]) + abs(left[i + 4] - right[j + 4])
+            if (cost >= limit) return cost
+            i += stride
+            j += stride
         }
         return cost
     }

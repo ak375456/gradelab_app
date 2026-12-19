@@ -303,6 +303,7 @@ internal class ProjectStore(private val context: Context) {
                 put(writeClip(clip).apply { timeline.mainGapsMs[clip.id]?.let { put("gapBeforeMs", it) } })
             } })
             json.put("mainTrack", writeTrack(timeline.mainTrack))
+            if (timeline.layerOrder.isNotEmpty()) json.put("layerOrder", JSONArray(timeline.layerOrder))
             json.put("layers", JSONArray().apply {
                 timeline.layers.forEach { layer ->
                     put(JSONObject().put("id", layer.id).put("type", layer.kind.name)
@@ -633,8 +634,12 @@ internal class ProjectStore(private val context: Context) {
             val mark = marks.getJSONObject(it)
             TimelineMarker(mark.getString("id"), mark.getLong("timeMs").coerceAtLeast(0), mark.optString("name").take(60), readEnum(mark.optString("color"), MarkerColor.Yellow))
         }.sortedBy(TimelineMarker::timeMs)
+        val order = json.optJSONArray("layerOrder")
+        val trackIds = tracks.map { it.id }.toSet() + MainTrackId
+        val layerOrder = if (order == null) emptyList() else
+            (0 until order.length()).map { order.optString(it) }.filter(trackIds::contains).distinct()
         var timeline = VideoTimeline(clips, mainTrack = readTrack(json.optJSONObject("mainTrack"), TimelineMedia.Footage),
-            layers = tracks, markers = markers, mainGapsMs = gaps)
+            layers = tracks, markers = markers, mainGapsMs = gaps, layerOrder = layerOrder)
         val transitions = json.optJSONArray("transitions")
         for (index in 0 until (transitions?.length() ?: 0)) {
             val entry = transitions?.optJSONObject(index) ?: continue
@@ -702,7 +707,9 @@ internal class ProjectStore(private val context: Context) {
             grades.map { MaskLayerControl(layer.id, it) } + MaskField.entries.map { MaskGeometryControl(layer.id, it) } +
                 CurveChannel.entries.map { CurveProperty(it, layer.id) }
         }
-        val lightProperties = grade.relight.lights.flatMap { light -> RelightField.entries.map { RelightLightProperty(light.id, it) } }
+        val lightProperties = grade.relight.lights.flatMap { light ->
+            RelightField.entries.map { RelightLightProperty(light.id, it) } + RelightFilter(light.id)
+        }
         return GradeAnimation((AnimationProperties + layerProperties + lightProperties).mapNotNull { parameter ->
             val stored = json.optJSONArray(parameter.key) ?: return@mapNotNull null
             val frames = (0 until minOf(stored.length(), GradeAnimation.MaxFrames)).mapNotNull frame@{ index ->
@@ -769,6 +776,7 @@ internal class ProjectStore(private val context: Context) {
                             })
                         })
                 }
+                if (grade.noiseQuality != NoiseQuality.Preview) json.put("noiseQuality", grade.noiseQuality.name)
                 if (grade.finishing.isNotEmpty()) json.put("finishing", JSONObject().apply {
                     grade.finishing.forEach { (control, value) -> put(control.name, value.toDouble()) }
                 })
@@ -833,6 +841,7 @@ internal class ProjectStore(private val context: Context) {
         return GradeSettings(
             readAdjustments(json.optJSONObject("adjustments")), look, json.optInt("intensity", 100).coerceIn(0, 100),
             readAdvanced(json.optJSONObject("advanced")), readMask(json.optJSONObject("localMask")),
+            noiseQuality = readEnum(json.optString("noiseQuality"), NoiseQuality.Preview),
             finishing = FinishControl.entries.mapNotNull { control ->
                 val value = finishing?.optDouble(control.name)?.toFloat()?.takeIf { it.isFinite() } ?: return@mapNotNull null
                 control to value.coerceIn(control.range)
@@ -904,6 +913,7 @@ internal class ProjectStore(private val context: Context) {
 
     private fun writeRelight(relight: RelightSettings) = JSONObject()
         .put("analysis", relight.analysis)
+        .put("highQuality", relight.highQuality)
         .put("strength", relight.strength.toDouble())
         .put("form", relight.form.toDouble())
         .put("highlights", relight.highlightProtection > 0f)
@@ -918,6 +928,13 @@ internal class ProjectStore(private val context: Context) {
                     .put("x", light.x.toDouble()).put("y", light.y.toDouble())
                     .put("azimuth", light.azimuth.toDouble()).put("elevation", light.elevation.toDouble())
                     .put("intensity", light.intensity.toDouble()).put("warmth", light.warmth.toDouble())
+                    .put("name", light.name).put("maskId", light.maskId)
+                    .put("filter", light.filter).put("tint", light.tint.toDouble())
+                    .put("aimX", light.aimX?.toDouble()).put("aimY", light.aimY?.toDouble())
+                    .put("spotReach", light.spotReach.toDouble())
+                    .put("falloff", light.falloff.toDouble()).put("feather", light.feather.toDouble())
+                    .put("shadowResponse", light.shadowResponse.toDouble()).put("specular", light.specular.toDouble())
+                    .put("roughness", light.roughness.toDouble()).put("lightWrap", light.lightWrap.toDouble())
                     .put("distance", light.distance.toDouble()).put("radius", light.radius.toDouble())
                     .put("softness", light.softness.toDouble()).put("exposure", light.exposure.toDouble()))
             }
@@ -933,17 +950,28 @@ internal class ProjectStore(private val context: Context) {
             val light = lights?.optJSONObject(index) ?: return@mapNotNull null
             val id = light.optString("id").takeIf { runCatching { UUID.fromString(it) }.isSuccess } ?: return@mapNotNull null
             val kind = LightKind.entries.find { it.name == light.optString("kind") } ?: LightKind.Directional
+            val radius = light.number("radius", .45f, RelightReachRange)
+            val softness = light.number("softness", .5f)
             SceneLight(
                 id, kind, light.optBoolean("enabled", true), light.number("x", .7f), light.number("y", .25f),
                 light.number("azimuth", 35f, -180f..180f), light.number("elevation", 35f, -90f..90f),
                 light.number("intensity", .45f, RelightField.Intensity.range), light.number("warmth", 0f, -1f..1f),
-                light.number("distance", .7f, .05f..2f), light.number("radius", .45f, .025f..1.4f),
-                light.number("softness", .5f), exposure = light.number("exposure", 1f, RelightExposureRange),
+                light.number("distance", .7f, .05f..2f), radius,
+                softness, exposure = light.number("exposure", 1f, RelightExposureRange),
+                name = light.optString("name").trim().take(60),
+                maskId = light.optString("maskId").takeIf { runCatching { UUID.fromString(it) }.isSuccess },
+                filter = light.optInt("filter", -1) or 0xff000000.toInt(), tint = light.number("tint", 0f, -1f..1f),
+                spotReach = light.number("spotReach", radius, RelightReachRange),
+                falloff = light.number("falloff", .5f), feather = light.number("feather", softness),
+                aimX = if (light.has("aimX")) light.number("aimX", .5f, RelightAimRange) else null,
+                aimY = if (light.has("aimY")) light.number("aimY", .5f, RelightAimRange) else null,
+                shadowResponse = light.number("shadowResponse", 0f), specular = light.number("specular", 0f),
+                roughness = light.number("roughness", .6f), lightWrap = light.number("lightWrap", 0f),
             )
         }.distinctBy { it.id }, json.number("strength", 1f),
             json.number("highlightProtection", if (json.optBoolean("highlights", true)) 1f else 0f),
             json.number("blackProtection", if (json.optBoolean("blacks", true)) 1f else 0f),
-            json.number("form", .65f), json.optBoolean("enabled", true))
+            json.number("form", .65f), json.optBoolean("enabled", true), json.optBoolean("highQuality", false))
     }
 
     private fun readMask(json: JSONObject?): LocalMask? {

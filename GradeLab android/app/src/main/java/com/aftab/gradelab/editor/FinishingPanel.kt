@@ -1,10 +1,16 @@
 package com.aftab.gradelab.editor
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -17,12 +23,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
+import com.aftab.gradelab.ui.theme.Accent
+import com.aftab.gradelab.ui.theme.Raised
+import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
+import kotlin.math.roundToInt
 
 @UnstableApi
 @Composable
@@ -76,13 +88,29 @@ internal fun FinishingPanel(model: EditorModel, tool: GradeTool, enabled: Boolea
             Text(stringResource(R.string.noise_spatial_title), color = TextSecondary, style = MaterialTheme.typography.labelLarge)
         }
         for (control in controls) FinishSlider(control, model, enabled)
-        TextButton(
-            onClick = { model.resetFinishing(tool) },
-            enabled = enabled && (grade.finishing.keys.any { it.tool == tool } ||
-                model.state.selectedClip?.let { model.state.timeline?.findClip(it)?.item?.clip?.animation?.tracks?.keys }
-                    ?.any { it is FinishControl && it.tool == tool } == true),
-        ) { Text(stringResource(R.string.reset)) }
+        if (tool == GradeTool.Noise) {
+            NoiseQualitySelector(grade.noiseQuality, enabled, model::setNoiseQuality)
+        }
     }
+}
+
+@Composable
+internal fun NoiseQualitySelector(quality: NoiseQuality, enabled: Boolean, choose: (NoiseQuality) -> Unit) {
+    Text(stringResource(R.string.export_quality_section), color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in NoiseQuality.entries) {
+            val selected = option == quality
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                .background(if (selected) Accent.copy(alpha = .18f) else Raised)
+                .selectable(selected, enabled = enabled, role = Role.RadioButton) { choose(option) }
+                .padding(8.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(option.title), style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center, color = (if (selected) Accent else TextPrimary)
+                        .copy(alpha = if (enabled) 1f else .45f))
+            }
+        }
+    }
+    Text(stringResource(quality.hint), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
 }
 
 @UnstableApi

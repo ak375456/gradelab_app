@@ -55,9 +55,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @UnstableApi
+internal class ShotMatchSession {
+    val result = mutableStateOf<ShotMatchResult?>(null)
+    val base = mutableStateOf<GradeSettings?>(null)
+    val applied = mutableStateOf<GradeSettings?>(null)
+
+    fun reset(model: EditorModel) {
+        val original = base.value ?: return
+        applied.value?.let { model.applyMatch(it, original) }
+        clear()
+    }
+
+    fun clear() {
+        applied.value = null
+        result.value = null
+        base.value = null
+    }
+}
+
+@UnstableApi
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ShotMatchPanel(model: EditorModel, enabled: Boolean) {
+internal fun ShotMatchPanel(model: EditorModel, enabled: Boolean, session: ShotMatchSession) {
     val state = model.state
     val timeline = state.timeline ?: return
     val position = timeline.editingPosition(state.playheadMs, state.selectedClip)
@@ -77,9 +96,9 @@ internal fun ShotMatchPanel(model: EditorModel, enabled: Boolean) {
     var analyzing by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(MatchMode.Shot) }
     var components by remember { mutableStateOf(MatchComponent.entries.filter { it != MatchComponent.Curve }.toSet()) }
-    var result by remember(selected?.id) { mutableStateOf<ShotMatchResult?>(null) }
-    var base by remember(selected?.id) { mutableStateOf<GradeSettings?>(null) }
-    var applied by remember(selected?.id) { mutableStateOf<GradeSettings?>(null) }
+    var result by session.result
+    var base by session.base
+    var applied by session.applied
     var strength by remember(selected?.id) { mutableFloatStateOf(1f) }
     var split by remember { mutableStateOf(false) }
     var splitPosition by remember { mutableFloatStateOf(.5f) }
@@ -208,13 +227,6 @@ internal fun ShotMatchPanel(model: EditorModel, enabled: Boolean) {
                     applied = matched
                 }, enabled = enabled && components.isNotEmpty() && matched != (applied ?: original)) {
                     Text(stringResource(R.string.match_apply))
-                }
-                TextButton(onClick = {
-                    applied?.let { model.applyMatch(it, original) }
-                    applied = null
-                    result = null
-                }, enabled = enabled && applied != null) {
-                    Text(stringResource(R.string.reset))
                 }
             }
         }

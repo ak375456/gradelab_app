@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,15 +64,6 @@ internal fun AdvancedPanel(model: EditorModel, grade: AdvancedGrade, tool: Advan
 
     when (tool) {
         AdvancedTool.Curves -> {
-            GradeChoiceStrip(CurveChannel.entries, channel, { it.label }, enabled) {
-                model.commitGrade()
-                model.setGradeSampleTarget(null)
-                channel = it
-            }
-            if (channel.requiresPro) {
-                ProPreviewNote("color curves")
-            }
-            if (channel.shape == CurveShape.Cyclic) GradeEyedropper(model, GradeSampleTarget.Curve(channel), enabled)
             val curve = grade.curves[channel] ?: channel.neutral
             val color = when (channel) {
                 CurveChannel.Master -> Accent
@@ -80,14 +72,27 @@ internal fun AdvancedPanel(model: EditorModel, grade: AdvancedGrade, tool: Advan
                 CurveChannel.Blue -> ScopeColors[2]
                 else -> Accent
             }
-            key(channel, model.state.selectedClip) {
-                KeyframeControl(model, CurveProperty(channel), enabled) { editable, diamond ->
-                    if (diamond != null) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(channel.label), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                            diamond()
+            KeyframeControl(model, CurveProperty(channel), enabled) { editable, diamond ->
+                val compact = LocalCompactCurveHeight.current != null
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        GradeChoiceStrip(CurveChannel.entries, channel, { it.label }, enabled) {
+                            model.commitGrade()
+                            model.setGradeSampleTarget(null)
+                            channel = it
                         }
                     }
+                    if (compact) diamond?.invoke()
+                }
+                if (channel.requiresPro) ProPreviewNote("color curves")
+                if (channel.shape == CurveShape.Cyclic) GradeEyedropper(model, GradeSampleTarget.Curve(channel), enabled)
+                if (!compact && diamond != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(channel.label), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        diamond()
+                    }
+                }
+                key(channel, model.state.selectedClip) {
                     ToneCurveEditor(curve, color, editable, { model.adjustCurve(channel, it) }, model::commitGrade)
                 }
             }

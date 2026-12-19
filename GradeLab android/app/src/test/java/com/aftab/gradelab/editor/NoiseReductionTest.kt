@@ -7,6 +7,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NoiseReductionTest {
+    @Test fun qualityDoesNotChangeStrengthAnimationOrFrameWindow() {
+        val base = GradeSettings(finishing = mapOf(FinishControl.TemporalFrames to 5f, FinishControl.NoiseLuma to 60f))
+        val high = base.copy(noiseQuality = NoiseQuality.High)
+        assertEquals(NoiseQuality.Preview, base.noiseQuality)
+        assertEquals(high, base.forNoiseExport())
+        assertSame(high, high.forNoiseExport())
+        assertEquals(base.historyFrames(), high.historyFrames())
+        val animation = GradeAnimation().put(FinishControl.TemporalLuma, 100, 70f)
+        val clip = VideoClip("clip", "source", 0, 1000, high, animation = animation)
+        assertEquals(NoiseQuality.High, clip.gradeAt(100).withTemporalNoiseFallback().noiseQuality)
+        assertEquals(high, high.resetFinish(GradeTool.Effects))
+        assertEquals(GradeSettings(), high.resetFinish(GradeTool.Noise))
+    }
+
+    @Test fun previewBoundsFilterCostAndHighUsesFullSpatialRadius() {
+        for (edge in listOf(1280, 1920, 2400, 3840)) {
+            assertEquals(NoiseQuality.Preview.motionStep(edge), 2 * NoiseQuality.High.motionStep(edge))
+        }
+        assertEquals(.35f, NoiseQuality.Preview.spatialRadius(.87f), .0001f)
+        assertEquals(.87f, NoiseQuality.High.spatialRadius(.87f), .0001f)
+        assertEquals(.2f, NoiseQuality.Preview.spatialRadius(.2f), .0001f)
+    }
+
     @Test
     fun centeredWindowKeepsTwoFrameModeCausalAndBalancesLargerWindows() {
         for ((frames, expectedAhead) in listOf(2f to 0, 3f to 1, 5f to 2)) {

@@ -80,6 +80,7 @@ internal data class GradeAnimation(
         var result = base
         for (parameter in tracks.keys) {
             result = when (parameter) {
+                is RelightFilter -> parameter.write(result, value(parameter, sourceMs) ?: continue)
                 is GradeProperty -> parameter.write(result, value(parameter, sourceMs) ?: continue)
                 is CurveProperty -> parameter.write(result, value(parameter, sourceMs) ?: continue)
                 is FramingControl, is ReframeField, is SceneCameraField, is TextField, is ColorAnimationProperty, is ShapeField, is LayerMaskField -> result

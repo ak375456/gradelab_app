@@ -50,6 +50,7 @@ internal class TemporalNoise(private val hdr: Boolean) : AutoCloseable {
     private var motionFar: Surface? = null
     private var width = 0
     private var height = 0
+    private var motionStep = 16
     private var last = Long.MIN_VALUE
 
     fun draw(
@@ -59,6 +60,12 @@ internal class TemporalNoise(private val hdr: Boolean) : AutoCloseable {
         GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, framebuffer, 0)
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
         try {
+            val step = grade.noiseQuality.motionStep(maxOf(w, h))
+            if (step != motionStep) {
+                // History textures are independent of the motion grid. Keep them for paused redraws.
+                releaseMotion()
+                motionStep = step
+            }
             if (width != w || height != h) {
                 releaseSurfaces()
                 width = w
@@ -148,8 +155,8 @@ internal class TemporalNoise(private val hdr: Boolean) : AutoCloseable {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
     }
 
-    private fun motionWidth() = (width / 16).coerceAtLeast(1)
-    private fun motionHeight() = (height / 16).coerceAtLeast(1)
+    private fun motionWidth() = (width / motionStep).coerceAtLeast(1)
+    private fun motionHeight() = (height / motionStep).coerceAtLeast(1)
     private fun sampleWidth() = (width / 3).coerceAtLeast(1)
     private fun sampleHeight() = (height / 3).coerceAtLeast(1)
     private fun bind(target: Surface, w: Int, h: Int) {
@@ -162,17 +169,25 @@ internal class TemporalNoise(private val hdr: Boolean) : AutoCloseable {
         return Surface(texture, GlUtil.createFboForTexture(texture))
     }
 
-    private fun releaseSurfaces() {
-        reset()
-        val surfaces = slots.toList() + listOfNotNull(output, motionNear, motionFar)
-        for (surface in surfaces) {
-            GLES20.glDeleteFramebuffers(1, intArrayOf(surface.buffer), 0)
-            GlUtil.deleteTexture(surface.texture)
-        }
-        slots.clear()
-        output = null
+    private fun Surface.release() {
+        GLES20.glDeleteFramebuffers(1, intArrayOf(buffer), 0)
+        GlUtil.deleteTexture(texture)
+    }
+
+    private fun releaseMotion() {
+        motionNear?.release()
+        motionFar?.release()
         motionNear = null
         motionFar = null
+    }
+
+    private fun releaseSurfaces() {
+        reset()
+        slots.forEach { it.release() }
+        slots.clear()
+        output?.release()
+        output = null
+        releaseMotion()
     }
 
     override fun close() {

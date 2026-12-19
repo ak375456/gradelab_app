@@ -184,7 +184,8 @@ internal fun TimelinePanel(
         )
         HorizontalDivider(color = Outline.copy(alpha = .6f))
         if (!compactAudio) {
-            val docked = dockHeight != null
+            val phone = LocalPhoneLandscape.current
+            val docked = dockHeight != null && !phone
             val bar = if (docked) {
                 Modifier.align(Alignment.CenterHorizontally).widthIn(max = 580.dp).height(48.dp)
                     .background(Raised, RoundedCornerShape(10.dp))
@@ -193,7 +194,9 @@ internal fun TimelinePanel(
                 Box(Modifier.weight(1f)) {
                     TimelineAction(stringResource(R.string.timeline_add_track), WorkspaceGlyphKind.Plus, enabled && clipSelection == null,
                         Modifier.fillMaxWidth(), docked = docked) { showAddTrack = true }
-                    TimelineAddMenu(showAddTrack, { showAddTrack = false }, media, timeline.mainTrack.locked, onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) })
+                    TimelineAddMenu(showAddTrack, { showAddTrack = false }, media, timeline.mainTrack.locked,
+                        onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) },
+                        focused = scope.takeIf { phone && it.id != MainTrackId && !it.settings.locked })
                 }
                 TimelineAction(stringResource(R.string.split_clip), WorkspaceGlyphKind.Split, canSplit,
                     Modifier.weight(if (docked) 1f else .8f), docked = docked, action = model::splitAtPlayhead)
@@ -209,8 +212,18 @@ internal fun TimelinePanel(
                         Modifier.weight(1f), docked = true, tint = Destructive) { selectedId?.let(model::removeClip) }
                 }
                 TimelineAction(stringResource(R.string.timeline_snap), WorkspaceGlyphKind.Snap, true,
-                    Modifier.weight(if (docked) 1f else .8f), active = snap, iconOnly = true, docked = docked) { onSnap(!snap) }
-                TimelineZoomButtons(zoom, onZoom)
+                    Modifier.weight(if (docked) 1f else .8f), active = snap, iconOnly = !phone, docked = docked) { onSnap(!snap) }
+                if (phone) {
+                    Row(Modifier.weight(2.6f).background(Raised, RoundedCornerShape(11.dp)),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TimelineZoomButtons(zoom, onZoom) {
+                            val label = stringResource(R.string.framing_zoom)
+                            EditorSlider(zoom.toFloat(), { onZoom(it.toDouble()) },
+                                TimelineZoomRange.start.toFloat()..TimelineZoomRange.endInclusive.toFloat(),
+                                Modifier.weight(1f).semantics { contentDescription = label })
+                        }
+                    }
+                } else TimelineZoomButtons(zoom, onZoom)
             }
         }
         if (showTransitionZoom) {
@@ -248,6 +261,7 @@ internal fun TimelineClipTools(
     val pasteTrack = timeline.trackRows().firstOrNull { it.id == focusedTrack }
     var menu by remember { mutableStateOf(false) }
     var trimClip by remember { mutableStateOf<String?>(null) }
+    val phone = LocalPhoneLandscape.current
     var mediaMenu by remember { mutableStateOf(false) }
     val selectedId = selected?.item?.clip?.id
     val editable = selectedId != null && enabled && timeline.canEditClip(selectedId)
@@ -308,12 +322,12 @@ internal fun TimelineClipTools(
                     Text(durationLabel(clip.durationMs), color = TextSecondary, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            HorizontalDivider(color = Outline.copy(alpha = .6f))
+            if (!phone) HorizontalDivider(color = Outline.copy(alpha = .6f))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 5.dp),
+                Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 5.dp, vertical = if (phone) 8.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f)) {
+                if (!phone) Box(Modifier.weight(1f)) {
                     TimelineAction(stringResource(R.string.timeline_add_media), WorkspaceGlyphKind.Folder,
                         enabled, Modifier.fillMaxWidth(), iconOnly = true, tint = TimelineFileTint) { mediaMenu = true }
                     TimelineAddMenu(mediaMenu, { mediaMenu = false }, media, timeline.mainTrack.locked, onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) },
@@ -345,7 +359,7 @@ internal fun TimelineClipTools(
                 commands()
             }
             Text(stringResource(R.string.timeline_gesture_hint), Modifier.padding(start = 14.dp, end = 14.dp, top = 7.dp, bottom = 10.dp),
-                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                style = if (phone) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
     }
     trimClip?.let { id ->
@@ -363,9 +377,10 @@ internal fun TimelineClipTools(
 }
 
 @Composable
-private fun TimelineZoomButtons(zoom: Double, onZoom: (Double) -> Unit) {
+private fun TimelineZoomButtons(zoom: Double, onZoom: (Double) -> Unit, slider: (@Composable () -> Unit)? = null) {
     EditorIconButton(WorkspaceGlyphKind.Minus, stringResource(R.string.timeline_clip_zoom_out),
         zoom > TimelineZoomRange.start) { onZoom((zoom - 1).coerceIn(TimelineZoomRange)) }
+    slider?.invoke()
     EditorIconButton(WorkspaceGlyphKind.Plus, stringResource(R.string.timeline_clip_zoom_in),
         zoom < TimelineZoomRange.endInclusive) { onZoom((zoom + 1).coerceIn(TimelineZoomRange)) }
 }
@@ -458,6 +473,7 @@ private fun TimelineAction(
     tint: Color? = null,
     action: () -> Unit,
 ) {
+    val phone = LocalPhoneLandscape.current
     val iconTint = if (!enabled) TextSecondary.copy(alpha = .36f) else tint ?: if (active) TrackAccent else TextSecondary
     Column(
         modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = action)
@@ -469,7 +485,7 @@ private fun TimelineAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        WorkspaceGlyph(glyph, iconTint, Modifier.size(if (docked) 19.dp else if (iconOnly) 15.dp else 17.dp))
+        WorkspaceGlyph(glyph, iconTint, Modifier.size(if (phone || docked) 19.dp else if (iconOnly) 15.dp else 17.dp))
         if (!iconOnly) Text(label, color = iconTint, style = MaterialTheme.typography.labelSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -557,19 +573,21 @@ private fun TimelineTrack(
         model.finishActiveScrub()
     }
     val label = stringResource(R.string.scrub)
-    val starts = remember(rows) {
-        var y = 0
-        rows.map { row -> y.also { y += row.settings.height.dp + 4 } }
+    // Use the same on-screen row bounds for drawing, autoscroll and drag hit testing.
+    // The saved track heights still apply when the phone rotates back to portrait.
+    val phone = LocalPhoneLandscape.current
+    val starts = remember(rows, phone) {
+        rows.runningFold(0) { y, row -> y + (if (phone) PhoneTrackDp else row.settings.height.dp) + 4 }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
-        val header = if (dockHeight != null && maxWidth >= 600.dp) 148.dp else if (maxWidth >= 350.dp) 115.dp else 99.dp
+        val header = if (phone) minOf(140.dp, maxWidth * .32f) else if (dockHeight != null && maxWidth >= 600.dp) 148.dp else if (maxWidth >= 350.dp) 115.dp else 99.dp
         val earlier = stringResource(R.string.move_clip_earlier)
         val later = stringResource(R.string.move_clip_later)
         val width = (maxWidth - header).value
         val center = (maxWidth.value / 2 - header.value).coerceAtLeast(width * .25f)
         val windowStart = visibleTime - center / scale
         val windowEnd = visibleTime + (width - center) / scale
-        val height = rows.sumOf { it.settings.height.dp + 4 }.dp
+        val height = starts.last().dp
         val viewport = dockHeight ?: if (compactAudio) height.coerceIn(82.dp, 148.dp) else height.coerceIn(98.dp, 212.dp)
         fun proposal(event: DragCursor): ClipDrag {
             val dx = event.delta.x / scale + panMs
@@ -592,11 +610,12 @@ private fun TimelineTrack(
             )
         }
         val recalculate by rememberUpdatedState<(DragCursor) -> ClipDrag> { proposal(it) }
-        LaunchedEffect(focused, dockHeight) {
-            val index = rows.indexOfFirst { it.id == focused }
+        val focusedIndex = rows.indexOfFirst { it.id == focused }
+        LaunchedEffect(focused, focusedIndex, dockHeight) {
+            val index = focusedIndex
             if (index >= 0) {
                 val top = (starts[index] * density).roundToInt()
-                val bottom = top + (rows[index].settings.height.dp * density).roundToInt()
+                val bottom = top + ((starts[index + 1] - starts[index] - 4) * density).roundToInt()
                 val viewportPx = (viewport.value * density).roundToInt()
                 if (top < dragScroll.value || bottom > dragScroll.value + viewportPx) {
                     dragScroll.scrollTo(top.coerceAtMost(dragScroll.maxValue))
@@ -697,7 +716,7 @@ private fun TimelineTrack(
             Column(Modifier.height(viewport).verticalScroll(dragScroll)) {
                 rows.forEachIndexed { index, row ->
                     key(row.id) {
-                        val rowHeight = row.settings.height.dp.dp
+                        val rowHeight = (starts[index + 1] - starts[index] - 4).dp
                         Row(Modifier.height(rowHeight).fillMaxWidth()) {
                             TrackHeader(model, row, rows, row.id == focused, enabled, Modifier.width(header)) { onTrack(row.id) }
                             Box(
@@ -748,7 +767,7 @@ private fun TimelineTrack(
                                         var clipMenu by remember { mutableStateOf(false) }
                                         TimelineClip(
                                             model, clip, asset, selected, scale, (visibleLeft - left).coerceAtLeast(0f), visibleWidth,
-                                            timeline.transitionAfter(clip.id)?.style, row, item, left >= 0, right <= width,
+                                            timeline.transitionAfter(clip.id)?.style, row, rowHeight, item, left >= 0, right <= width,
                                             Modifier.offset(x = visibleLeft.dp).alpha(if (clipDrag?.carries(clip.id) == true) .38f else 1f)
                                                 .clipInteraction(
                                                     enabled, selected, canTrim, canDrag, left >= 0, right <= width, accessibleMoves,
@@ -942,13 +961,14 @@ private fun VideoTimeline.dragClip(
     val proposed = if (keepsStartTime) SnapResult(item.timeMs)
         else snapTimeline(item.timeMs + dx.roundToLong(), clip.durationMs, targets + item.timeMs, tolerance, asset.frameMs)
     val target = if (abs(dy) < LayerDragThresholdDp) row else rows.indices.firstOrNull { i ->
-        val inset = minOf(14f, rows[i].settings.height.dp * .24f)
-        y >= starts[i] + inset && y <= starts[i] + rows[i].settings.height.dp - inset
+        val height = starts[i + 1] - starts[i] - 4
+        val inset = minOf(14f, height * .24f)
+        y >= starts[i] + inset && y <= starts[i] + height - inset
     }?.let(rows::get)
     val moved = target?.let { placeClip(clip, asset, it.id, proposed.timeMs, true) } ?: this
     if (abs(dy) >= LayerDragThresholdDp && (target == null || (target.id != row.id && moved == this))) {
-        val insertion = rows.indices.firstOrNull { i -> y < starts[i] + rows[i].settings.height.dp / 2f } ?: rows.size
-        val boundary = rows.layerBoundary(row.kind.detachedLayerKind, insertion)
+        val insertion = rows.indices.firstOrNull { i -> y < (starts[i] + starts[i + 1] - 4) / 2f } ?: rows.size
+        val boundary = if (layerOrder.isEmpty()) rows.layerBoundary(row.kind.detachedLayerKind, insertion) else insertion
         val candidate = moveClipToNewLayer(clip.id, asset, boundary, proposed.timeMs, "timeline-drag-layer")
         return ClipDrag(clip.id, proposed.timeMs, proposed.timeMs + clip.durationMs, row.id, proposed.targetMs,
             candidate !== this, placementMs = proposed.timeMs, newLayerIndex = boundary)
@@ -1077,6 +1097,7 @@ private fun TimelineClip(
     visibleWidth: Float,
     transition: TransitionStyle?,
     row: TimelineTrackLayer,
+    rowHeight: Dp,
     item: PlacedClip,
     showLeft: Boolean,
     showRight: Boolean,
@@ -1089,7 +1110,6 @@ private fun TimelineClip(
     val shapeName = clip.shapeLayer?.let { stringResource(it.kind.label) }
     val name = shapeName ?: clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { asset.name }
     val tint = Color((clip.color ?: row.settings.color).argb)
-    val rowHeight = row.settings.height.dp.dp
     val audioOnly = row.kind == TimelineMedia.Audio
     val waveformFraction = row.settings.waveform.fraction
     val range = stringResource(R.string.clip_range, editTime(clip.startMs), editTime(clip.endMs))
@@ -1154,12 +1174,12 @@ private fun TimelineClip(
         if (showWaveform) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(waveformHeight)
                 .background(TrackBackground)) {
-                ClipWaveform(model, asset, clip, scale, hiddenStart, visibleWidth, waveformHeight, tint, row.settings.muted)
+                ClipWaveform(model, asset, clip, scale, hiddenStart, visibleWidth, waveformHeight, tint, !row.settings.audioEnabled)
             }
         }
         val visibleBadges = listOfNotNull(speed.takeIf { visibleWidth > 100f },
             durationLabel(item.clip.durationMs).takeIf { labels.showClipDurations })
-        if (visibleWidth > 66f && visibleBadges.isNotEmpty()) {
+        if (rowHeight >= 56.dp && visibleWidth > 66f && visibleBadges.isNotEmpty()) {
             Text(
                 visibleBadges.joinToString(" · "),
                 Modifier.align(Alignment.BottomEnd).padding(bottom = rowHeight - pictureHeight + 3.dp, end = 4.dp)

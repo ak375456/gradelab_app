@@ -3,6 +3,27 @@ package com.aftab.gradelab.editor
 import com.aftab.gradelab.R
 import kotlin.math.roundToInt
 
+internal enum class NoiseQuality(val title: Int, val hint: Int) {
+    Preview(R.string.noise_quality_preview, R.string.noise_quality_preview_hint),
+    High(R.string.noise_quality_high, R.string.noise_quality_high_hint);
+
+    // Motion vectors cover blocks of pixels. Keep the same search range and frame window.
+    fun motionStep(longEdge: Int): Int {
+        val step = if (longEdge >= 2400) 16 else 8
+        return if (this == Preview) step * 2 else step
+    }
+
+    fun spatialRadius(amount: Float) = if (this == Preview) amount.coerceAtMost(.35f) else amount
+}
+
+internal fun GradeSettings.forNoiseExport() =
+    if (noiseQuality == NoiseQuality.High) this else copy(noiseQuality = NoiseQuality.High)
+
+internal fun GradeSettings.resetFinish(tool: GradeTool) = copy(
+    finishing = finishing.filterKeys { it.tool != tool },
+    noiseQuality = if (tool == GradeTool.Noise) NoiseQuality.Preview else noiseQuality,
+)
+
 internal enum class FinishControl(
     val tool: GradeTool,
     override val label: Int,

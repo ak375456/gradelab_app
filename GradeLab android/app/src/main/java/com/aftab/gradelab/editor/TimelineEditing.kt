@@ -25,6 +25,8 @@ internal data class TrackSettings(
     val color: LayerColor = LayerColor.Teal,
     val name: String? = null,
 ) {
+    val audioEnabled get() = !hidden && !muted
+
     companion object {
         fun defaults(kind: TimelineMedia) = TrackSettings(color = when (kind) {
             TimelineMedia.Footage -> LayerColor.Teal
@@ -201,6 +203,19 @@ internal fun VideoTimeline.insertImportedClip(
     return if (placed == added) this else placed
 }
 
+internal fun List<TimelineTrackLayer>.canMoveLayer(index: Int, direction: Int): Boolean =
+    (direction == -1 || direction == 1) && getOrNull(index)?.settings?.locked == false &&
+        getOrNull(index + direction)?.settings?.locked == false
+
+internal fun VideoTimeline.moveLayer(id: String, direction: Int): VideoTimeline {
+    val rows = trackRows().filter { it.items.isNotEmpty() }
+    val index = rows.indexOfFirst { it.id == id }
+    if (!rows.canMoveLayer(index, direction)) return this
+    val order = rows.map { it.id }.toMutableList()
+    java.util.Collections.swap(order, index, index + direction)
+    return copy(layerOrder = order)
+}
+
 private val TimelineMedia.layerBand: Int
     get() = when (this) {
         TimelineMedia.Camera -> 0
@@ -226,7 +241,7 @@ internal fun VideoTimeline.moveClipToNewLayer(
     if (!canEditClip(id) || timeMs < 0 || trackRows().any { it.id == newId }) return this
     val kind = origin.kind.detachedLayerKind
     val visible = trackRows().filter { it.items.isNotEmpty() }
-    val boundary = visible.layerBoundary(kind, rowIndex)
+    val boundary = if (layerOrder.isEmpty()) visible.layerBoundary(kind, rowIndex) else rowIndex.coerceIn(0, visible.size)
     val below = visible.getOrNull(boundary)?.takeIf { it.kind.layerBand == kind.layerBand }
     val last = visible.lastOrNull { it.kind.layerBand == kind.layerBand }
     val insertion = if (kind == TimelineMedia.Audio) {
@@ -237,7 +252,8 @@ internal fun VideoTimeline.moveClipToNewLayer(
     val settings = if (origin.id != MainTrackId && origin.items.size == 1) origin.settings
         else TrackSettings.defaults(kind)
     val layer = TimelineTrackLayer(newId, kind, settings)
-    val draft = copy(layers = layers.toMutableList().apply { add(insertion, layer) })
+    val order = if (layerOrder.isEmpty()) emptyList() else visible.map { it.id }.toMutableList().apply { add(boundary, newId) }
+    val draft = copy(layers = layers.toMutableList().apply { add(insertion, layer) }, layerOrder = order)
     val moved = draft.placeClip(item.clip, asset, newId, timeMs, moving = true)
     return if (moved === draft) this else moved.withoutEmptyTracks().reconcileTransitions()
 }
@@ -256,7 +272,9 @@ internal fun VideoTimeline.withoutClip(id: String): VideoTimeline =
 internal fun VideoTimeline.withoutEmptyTracks(): VideoTimeline {
     val populated = layers.filter { it.items.isNotEmpty() }
     val main = if (clips.isEmpty()) TrackSettings.defaults(TimelineMedia.Footage) else mainTrack
-    return if (populated.size == layers.size && main == mainTrack) this else copy(layers = populated, mainTrack = main)
+    val order = layerOrder.filter { id -> (id == MainTrackId && clips.isNotEmpty()) || populated.any { it.id == id } }
+    return if (populated.size == layers.size && main == mainTrack && layerOrder == order) this
+    else copy(layers = populated, mainTrack = main, layerOrder = order)
 }
 
 internal fun VideoTimeline.preservesLockedFootage(after: VideoTimeline): Boolean =

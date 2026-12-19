@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -35,6 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -57,13 +63,14 @@ import com.aftab.gradelab.feedback.SettingsSupport
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
+import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 
 internal enum class WorkspaceGlyphKind {
     Timeline, Title, Audio, Color, Transform, Speed, Transition, Canvas, Photo, Folder, Undo, Redo, PreviousFrame, NextFrame,
-    Back, More, Fit, Compare, Scopes, ChevronDown, Split, Trim, Plus, Minus, Keyframe, KeyframeAnimated, KeyframeSet, BothDirections,
+    Back, More, Help, Fit, Compare, Scopes, ChevronDown, Split, Trim, Plus, Minus, Keyframe, KeyframeAnimated, KeyframeSet, BothDirections,
     Lock, Unlock, Eye, EyeOff, Eyedropper, Volume, VolumeOff, Snap, Marker, Copy, Paste, Delete, Share, Check, Stop,
-    Light, Temperature, Curves, Hsl, Wheel, Look, Mask, Warper, Noise, Vignette, Effects, Shape, Matte, None,
+    Light, Temperature, Curves, Hsl, Wheel, Look, Mask, Warper, Noise, Vignette, Effects, Shape, Matte, None, Layers, Raise, Lower,
 }
 
 internal enum class WorkspaceMode(val title: Int, val icon: WorkspaceGlyphKind) {
@@ -85,14 +92,26 @@ internal enum class WorkspaceMode(val title: Int, val icon: WorkspaceGlyphKind) 
 }
 
 @Composable
-internal fun WorkspaceModeBar(mode: WorkspaceMode, select: (WorkspaceMode) -> Unit) {
+internal fun WorkspaceModeBar(
+    mode: WorkspaceMode, colorActions: @Composable () -> Unit, openLayers: () -> Unit, select: (WorkspaceMode) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().background(Background)) {
         HorizontalDivider(color = Outline.copy(alpha = .55f))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val scroll = rememberScrollState()
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).selectableGroup()
+                Modifier.weight(1f).drawWithContent {
+                    drawContent()
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) {
+                        drawRect(Brush.horizontalGradient(listOf(Background, Color.Transparent), endX = 14.dp.toPx()))
+                    }
+                    if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) {
+                        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Background), startX = size.width - 16.dp.toPx()))
+                    }
+                }.horizontalScroll(scroll).selectableGroup()
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WorkspaceMode.entries.forEach { item ->
@@ -116,6 +135,14 @@ internal fun WorkspaceModeBar(mode: WorkspaceMode, select: (WorkspaceMode) -> Un
                     }
                 }
             }
+            VerticalDivider(Modifier.height(26.dp), color = Outline)
+            if (mode == WorkspaceMode.Color) colorActions() else {
+                val layersLabel = stringResource(R.string.grade_layers)
+                IconButton(onClick = openLayers, modifier = Modifier.size(48.dp)) {
+                    WorkspaceGlyph(WorkspaceGlyphKind.Layers, TextPrimary, Modifier.size(22.dp)
+                        .semantics { contentDescription = layersLabel })
+                }
+            }
         }
     }
 }
@@ -133,6 +160,27 @@ internal fun WorkspaceGlyph(kind: WorkspaceGlyphKind, tint: Color, modifier: Mod
         fun ring(x: Float, y: Float, radius: Float) =
             drawCircle(tint, radius * unit, point(x, y), style = Stroke(stroke))
         when (kind) {
+            WorkspaceGlyphKind.Raise, WorkspaceGlyphKind.Lower -> {
+                val tip = if (kind == WorkspaceGlyphKind.Raise) 3f else 21f
+                val shoulder = if (kind == WorkspaceGlyphKind.Raise) 10f else 14f
+                line(12f, 3f, 12f, 21f)
+                line(5f, shoulder, 12f, tip)
+                line(19f, shoulder, 12f, tip)
+            }
+            WorkspaceGlyphKind.Layers -> {
+                val top = Path().apply {
+                    moveTo(12f * unit, 2f * unit)
+                    lineTo(23f * unit, 8f * unit)
+                    lineTo(12f * unit, 14f * unit)
+                    lineTo(1f * unit, 8f * unit)
+                    close()
+                }
+                drawPath(top, tint)
+                for (y in listOf(12f, 16f)) {
+                    line(2f, y, 12f, y + 6f)
+                    line(12f, y + 6f, 22f, y)
+                }
+            }
             WorkspaceGlyphKind.Shape -> {
                 ring(9f, 9f, 5.5f)
                 outline(10f, 10f, 10f, 10f)
@@ -331,6 +379,16 @@ internal fun WorkspaceGlyph(kind: WorkspaceGlyphKind, tint: Color, modifier: Mod
             WorkspaceGlyphKind.Back -> {
                 line(15f, 5f, 8f, 12f)
                 line(8f, 12f, 15f, 19f)
+            }
+            WorkspaceGlyphKind.Help -> {
+                ring(12f, 12f, 9.6f)
+                val hook = Path().apply {
+                    moveTo(9.4f * unit, 9.1f * unit)
+                    cubicTo(9.6f * unit, 5.7f * unit, 15f * unit, 5.9f * unit, 15f * unit, 9.2f * unit)
+                    cubicTo(15f * unit, 11.5f * unit, 12f * unit, 11.4f * unit, 12f * unit, 13.6f * unit)
+                }
+                drawPath(hook, tint, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawCircle(tint, 1.05f * unit, point(12f, 16.8f))
             }
             WorkspaceGlyphKind.More -> {
                 for (x in listOf(5f, 12f, 19f)) drawCircle(tint, 1.45f * unit, point(x, 12f))

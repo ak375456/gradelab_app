@@ -38,6 +38,7 @@ import com.aftab.gradelab.editor.MaskLayerControl
 import com.aftab.gradelab.editor.MaskQualifier
 import com.aftab.gradelab.editor.MaskUv
 import com.aftab.gradelab.editor.MaskedGrade
+import com.aftab.gradelab.editor.RelightFilter
 import com.aftab.gradelab.editor.RelightField
 import com.aftab.gradelab.editor.RelightLightExposure
 import com.aftab.gradelab.editor.RelightLightProperty
@@ -64,6 +65,8 @@ import com.aftab.gradelab.editor.PreviewResolutionEffect
 import com.aftab.gradelab.editor.ProjectStore
 import com.aftab.gradelab.editor.ProjectCanvas
 import com.aftab.gradelab.editor.SavedProject
+import com.aftab.gradelab.editor.MainTrackId
+import com.aftab.gradelab.editor.moveLayer
 import com.aftab.gradelab.editor.TimelineMarker
 import com.aftab.gradelab.editor.TimelineMedia
 import com.aftab.gradelab.editor.TimelineTrackLayer
@@ -164,6 +167,7 @@ class LayeredProjectTest {
             layers = listOf(TimelineTrackLayer("audio", TimelineMedia.Audio,
                 TrackSettings.defaults(TimelineMedia.Audio).copy(name = "Music"), listOf(PlacedClip(sound, 600)))),
             markers = listOf(TimelineMarker("beat", 350, "Beat", MarkerColor.Blue)),
+            layerOrder = listOf("audio", MainTrackId),
         )
         val project = SavedProject(id, "Timeline test", assets = mapOf(id to asset), timeline = timeline)
         try {
@@ -213,8 +217,11 @@ class LayeredProjectTest {
         val grade = GradeSettings(
             finishing = mapOf(FinishControl.Grain to 70f, FinishControl.Vignette to -60f),
             warps = listOf(warp), masks = listOf(mask), warpPreservesLuma = false,
-            relight = RelightSettings(UUID.randomUUID().toString(), listOf(SceneLight(intensity = -.6f, radius = 1.2f, exposure = 2.2f)),
-                highlightProtection = .72f, blackProtection = .25f, enabled = false),
+            relight = RelightSettings(UUID.randomUUID().toString(), listOf(SceneLight(
+                intensity = -.6f, radius = 1.2f, exposure = 2.2f, name = "Window", maskId = mask.id,
+                filter = 0xff6699ee.toInt(), tint = -.32f, falloff = .8f, feather = .3f, spotReach = .61f,
+                aimX = -.15f, aimY = 1.25f, shadowResponse = .75f, specular = .2f, roughness = .4f, lightWrap = .65f)),
+                highlightProtection = .72f, blackProtection = .25f, enabled = false, highQuality = true),
             cutout = BackgroundRemoval(CutoutMode.Lasso, lasso = mask.mask)
                 .correctOutline(700, mask.mask.copy(center = MaskUv(.65f, .5f)))
                 .copy(strokes = listOf(CutoutStroke(CutoutBrush.Remove, listOf(MaskUv(.6f, .65f)), .04f, 16f / 9f, 690, 730)),
@@ -228,6 +235,8 @@ class LayeredProjectTest {
         val animation = GradeAnimation().put(property, 120, 1.2f).put(curve, 160, changed)
             .put(exposure, 400, 1.4f).put(exposure, 1_200, 2.4f)
             .put(strength, 400, -.2f).put(strength, 1_200, -.8f)
+            .put(RelightFilter(exposure.lightId), 400, 0xffff0000.toInt())
+            .put(RelightFilter(exposure.lightId), 1200, 0xff0000ff.toInt())
         val clip = asset.fullClip(id, grade).copy(animation = animation)
         val project = SavedProject(id, "Color workspace", grade = grade, assets = mapOf(id to asset), timeline = VideoTimeline(listOf(clip)))
         try {
@@ -235,6 +244,7 @@ class LayeredProjectTest {
             val reopened = store.list().single { it.id == id }
             assertEquals(project, reopened)
             val light = reopened.timeline!!.clips.single().gradeAt(800).relight.lights.single()
+            assertEquals(0xff800080.toInt(), light.filter)
             assertEquals(1.9f, light.exposure, .001f)
             assertEquals(-.5f, light.intensity, .001f)
         } finally {
@@ -298,6 +308,30 @@ class LayeredProjectTest {
         val stereo = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)
         assertEquals(2, mixer.configure(mono).channelCount)
         assertEquals(AudioProcessor.AudioFormat.NOT_SET, mixer.configure(stereo))
+    }
+
+
+    @Test
+    fun layerOrderAndLinkedAudioReachPreviewAndExport() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val asset = VideoAsset("video", "Source", 2000, 40, 1280, 720, true)
+        val project = SavedProject(asset.id, "Layers test", assets = mapOf(asset.id to asset))
+        val timeline = VideoTimeline(listOf(asset.fullClip("main")), layers = listOf(
+            TimelineTrackLayer("overlay", TimelineMedia.Overlay, items = listOf(PlacedClip(asset.fullClip("overlay-clip"), 0))),
+        ))
+        val looks = LookLibrary(context)
+        for (fps in listOf(null, 25.0)) {
+            fun build(edit: VideoTimeline) = timelineComposition(
+                project, edit, { android.net.Uri.parse("file:///video.mp4") },
+                clockUri = { android.net.Uri.parse("file:///clock.png") }, exportFps = fps,
+            ) { clip, start -> GradeEffect(looks, clip, start) }
+            val raised = timeline.moveLayer(MainTrackId, -1)
+            assertEquals("overlay-clip", build(timeline).sequences[1].editedMediaItems.first().mediaItem.mediaId)
+            assertEquals("main", build(raised).sequences[1].editedMediaItems.first().mediaItem.mediaId)
+            val hidden = build(raised.copy(mainTrack = TrackSettings(hidden = true)))
+            assertEquals(2, hidden.sequences.size)
+            assertEquals("overlay-clip", hidden.sequences.last().editedMediaItems.first().mediaItem.mediaId)
+        }
     }
 
     @Test

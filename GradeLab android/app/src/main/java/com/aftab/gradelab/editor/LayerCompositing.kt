@@ -145,7 +145,7 @@ internal fun VideoTimeline.hasVisibleShapes() = layers.any { row ->
 internal fun VideoTimeline.hasTrackMattes(): Boolean = usesLayerCompositor(includeMasks = false)
 
 internal fun VideoTimeline.usesGraphicsCompositor(): Boolean =
-    hasVisibleShapes() || hasTrackMattes()
+    hasVisibleShapes() || hasTrackMattes() || graphicsBelowPicture
 
 internal fun VideoTimeline.graphicLayers() = trackRows().filter { it.kind.isGraphic && !it.settings.hidden }
     .associate { it.id to it.items }

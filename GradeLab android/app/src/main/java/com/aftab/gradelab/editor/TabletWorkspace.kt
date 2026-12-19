@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -21,13 +22,19 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Outline
 
-private class PanePreference(private val store: android.content.SharedPreferences, private val key: String) {
-    var size by mutableFloatStateOf(store.getFloat(key, 0f))
-    fun save() = store.edit().putFloat(key, size).apply()
+internal class PanePreference(
+    private val store: android.content.SharedPreferences, private val key: String, private val scale: Float = 1f,
+) {
+    var size by mutableFloatStateOf(store.getFloat(key, 0f).takeIf { it.isFinite() }?.times(scale) ?: 0f)
+    fun save() = store.edit().putFloat(key, size / scale).apply()
     fun reset() {
         size = 0f
         save()
@@ -35,18 +42,21 @@ private class PanePreference(private val store: android.content.SharedPreference
 }
 
 @Composable
-private fun PaneDivider(label: Int, pane: PaneSize, preference: PanePreference, side: Boolean = false, reverse: Boolean = false) {
+internal fun PaneDivider(label: Int, pane: PaneSize, preference: PanePreference, side: Boolean = false, reverse: Boolean = false) {
     val density = LocalDensity.current.density
     val direction = if (side && LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val sign = if (reverse) -direction else direction
     val description = stringResource(label)
     val reset = stringResource(R.string.workspace_reset_pane)
-    var dragging by remember { mutableStateOf(false) }
+    var dragging by remember(preference) { mutableStateOf(false) }
+    DisposableEffect(preference) {
+        onDispose { if (dragging) preference.save() }
+    }
     val state = rememberDraggableState { pixels ->
         val current = preference.size.takeIf { it > 0f }?.coerceIn(pane.minimum, pane.maximum) ?: pane.value
         preference.size = (current + pixels * sign / density).coerceIn(pane.minimum, pane.maximum)
     }
-    val thickness = DividerDp.dp
+    val thickness = if (!side && LocalPhoneLandscape.current) PhoneDividerDp.dp else DividerDp.dp
     val area = if (side) Modifier.width(thickness).fillMaxHeight() else Modifier.height(thickness).fillMaxWidth()
     Box(area
         .draggable(state, if (side) Orientation.Horizontal else Orientation.Vertical,
@@ -70,20 +80,43 @@ private fun PaneDivider(label: Int, pane: PaneSize, preference: PanePreference, 
     }
 }
 
+internal val LocalPhoneLandscape = staticCompositionLocalOf { false }
+
 /** A wide inspector owns its tool strip, leaving the full height for playback. */
 @Composable
 internal fun EditorBody(
     modifier: Modifier, footer: @Composable () -> Unit,
     content: @Composable BoxWithConstraintsScope.(TabletLayout?) -> Unit,
 ) {
+    val config = LocalConfiguration.current
+    val landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val compactHeight = landscape && config.screenHeightDp < 600
+    val activity = LocalContext.current as? android.app.Activity
+    val view = LocalView.current
+    if (compactHeight && activity != null && !activity.isInMultiWindowMode) {
+        DisposableEffect(activity, view) {
+            val controller = WindowCompat.getInsetsController(activity.window, view)
+            val bars = WindowInsetsCompat.Type.statusBars()
+            val wasVisible = ViewCompat.getRootWindowInsets(view)?.isVisible(bars) != false
+            val previous = controller.systemBarsBehavior
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
+            onDispose {
+                if (wasVisible) controller.show(bars)
+                controller.systemBarsBehavior = previous
+            }
+        }
+    }
     BoxWithConstraints(modifier) {
-        val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        if (tabletLayout(maxWidth.value, maxHeight.value, landscape) == TabletLayout.Columns) {
-            content(TabletLayout.Columns)
+        val layout = tabletLayout(maxWidth.value, maxHeight.value, landscape, compactHeight)
+        if (layout == TabletLayout.Columns || layout == TabletLayout.PhoneColumns) {
+            CompositionLocalProvider(LocalPhoneLandscape provides (layout == TabletLayout.PhoneColumns)) {
+                content(layout)
+            }
         } else {
             Column(Modifier.fillMaxSize()) {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    content(tabletLayout(maxWidth.value, maxHeight.value, landscape))
+                    content(tabletLayout(maxWidth.value, maxHeight.value, landscape, compactHeight))
                 }
                 footer()
             }
@@ -94,7 +127,7 @@ internal fun EditorBody(
 @Composable
 internal fun TabletWorkspace(
     layout: TabletLayout, width: Dp, height: Dp,
-    video: Boolean, showTimelineInPortrait: Boolean, rowsHeight: Float, scopes: Boolean,
+    video: Boolean, showTimelineForTool: Boolean, rowsHeight: Float, scopes: Boolean,
     preview: @Composable (Modifier) -> Unit,
     transport: @Composable (Boolean) -> Unit,
     timeline: @Composable (Dp) -> Unit,
@@ -105,11 +138,12 @@ internal fun TabletWorkspace(
     val context = LocalContext.current
     val store = remember(context) { context.getSharedPreferences("tablet_workspace", 0) }
     val media = if (video) "video" else "photo"
-    val tools = remember(store, media) { PanePreference(store, "${media}_tools") }
+    val toolsKey = if (layout == TabletLayout.PhoneColumns) "${media}_phone_tools" else "${media}_tools"
+    val tools = remember(store, toolsKey) { PanePreference(store, toolsKey) }
     val picture = remember(store, media) { PanePreference(store, "${media}_preview") }
     val tracks = remember(store, layout) { PanePreference(store, "tracks_${layout.name}") }
     val trace = remember(store, layout, media) { PanePreference(store, "${media}_scope_${layout.name}") }
-    val panes = layout.panes(width.value, height.value, video, showTimelineInPortrait, scopes, rowsHeight,
+    val panes = layout.panes(width.value, height.value, video, showTimelineForTool, scopes, rowsHeight,
         tools.size, picture.size, tracks.size, trace.size)
     val wide = panes.inspector != null
     val docked = panes.tracks != null

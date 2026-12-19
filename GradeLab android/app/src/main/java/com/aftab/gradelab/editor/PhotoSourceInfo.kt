@@ -53,33 +53,40 @@ internal fun PhotoSourceInfo(source: EditorSource, size: ExportDimensions?, clos
             runCatching { readPhotoMetadata(File(requireNotNull(source.uri.path))) }
         }
     }
+    SourceInfoDialog(R.string.photo_source_title, close) {
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (size != null) Text(stringResource(R.string.export_dimensions, size.width, size.height),
+                style = MaterialTheme.typography.headlineSmall)
+            SelectionContainer {
+                Text(source.name, color = TextSecondary, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+            }
+        }
+        val loaded = result
+        val details = loaded?.getOrNull()
+        when {
+            loaded == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            details != null -> PhotoDetails(details, size)
+            else -> Text(stringResource(R.string.photo_source_unavailable), color = TextSecondary)
+        }
+    }
+}
+
+@Composable
+internal fun SourceInfoDialog(@StringRes title: Int, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding(),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.photo_source_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = close) { Text(stringResource(R.string.done)) }
             }
             HorizontalDivider(color = Outline)
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)
                 .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (size != null) Text(stringResource(R.string.export_dimensions, size.width, size.height),
-                        style = MaterialTheme.typography.headlineSmall)
-                    SelectionContainer {
-                        Text(source.name, color = TextSecondary, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                    }
-                }
-                val loaded = result
-                val details = loaded?.getOrNull()
-                when {
-                    loaded == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    details != null -> PhotoDetails(details, size)
-                    else -> Text(stringResource(R.string.photo_source_unavailable), color = TextSecondary)
-                }
+                content()
             }
         }
     }
@@ -157,7 +164,7 @@ private fun formatCaptureDate(original: String): String =
 private fun presence(value: Boolean) = stringResource(if (value) R.string.photo_source_present else R.string.photo_source_none)
 
 @Composable
-private fun MetadataSection(@StringRes title: Int, rows: @Composable ColumnScope.() -> Unit) {
+internal fun MetadataSection(@StringRes title: Int, rows: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp), content = rows)

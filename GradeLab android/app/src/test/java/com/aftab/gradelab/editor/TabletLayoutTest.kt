@@ -6,11 +6,40 @@ import org.junit.Test
 class TabletLayoutTest {
     @Test fun phonesAndSmallSplitWindowsKeepCompactControls() {
         assertNull(tabletLayout(412f, 766f, false))
-        assertNull(tabletLayout(892f, 345f, true))
+        assertEquals(TabletLayout.PhoneColumns, tabletLayout(892f, 345f, true))
         assertNull(tabletLayout(599f, 960f, false))
-        assertNull(tabletLayout(720f, 510f, true))
-        assertNull(tabletLayout(1280f, 439f, true))
+        assertEquals(TabletLayout.PhoneColumns, tabletLayout(720f, 510f, true))
+        assertEquals(TabletLayout.PhoneColumns, tabletLayout(1280f, 439f, true))
+        assertEquals(TabletLayout.PhoneColumns, tabletLayout(980f, 460f, true, compactHeight = true))
+        assertNull(tabletLayout(559f, 340f, true))
+        assertNull(tabletLayout(740f, 259f, true))
         assertNull(tabletLayout(800f, 639f, false))
+    }
+
+    @Test fun landscapePhoneDocksTracksOnlyForTimelineTools() {
+        val phone = tabletLayout(798f, 309f, true, compactHeight = true)!!
+        val timeline = phone.panes(798f, 309f, true, true, false, 82f)
+        assertEquals(300f, timeline.inspector!!.value)
+        assertEquals(PhoneTrackDp.toFloat(), timeline.tracks!!.value)
+        val color = phone.panes(798f, 309f, true, false, true, 82f)
+        assertNull(color.tracks)
+        assertNull(color.scope)
+        assertEquals(timeline.inspector, color.inspector)
+        assertNull(phone.panes(798f, 309f, false, true, true, 0f).tracks)
+    }
+
+    @Test fun landscapePhoneKeepsSpaceForTransportAndPictureAfterResizing() {
+        for (width in listOf(560f, 640f, 798f, 914f, 1200f))
+        for (height in listOf(260f, 282f, 309f, 420f, 510f))
+        for (saved in listOf(0f, 1f, 2000f)) {
+            val layout = tabletLayout(width, height, true, compactHeight = true)!!
+            val panes = layout.panes(width, height, true, true, true, 1000f, saved, saved, saved, saved)
+            assertTrue(width - panes.inspector!!.value - DividerDp >= 300f)
+            val rows = panes.tracks!!.value
+            assertTrue(rows >= PhoneTrackDp)
+            val picture = height - PhoneViewerDp - 48f - PhoneDividerDp - TimelineChromeDp - rows
+            assertTrue(picture >= minOf(64f, height - 221f) - .01f)
+        }
     }
 
     @Test fun orientationUsesWindowBeforeSubtractingEditorBars() {
@@ -45,7 +74,7 @@ class TabletLayoutTest {
     }
 
     @Test fun savedSizesAreBoundedForEveryPaneAfterWindowChanges() {
-        for (layout in TabletLayout.entries) {
+        for (layout in listOf(TabletLayout.Columns, TabletLayout.Stacked)) {
             val wide = layout == TabletLayout.Columns
             val width = if (wide) 740f else 600f
             val flags = listOf(true, false)

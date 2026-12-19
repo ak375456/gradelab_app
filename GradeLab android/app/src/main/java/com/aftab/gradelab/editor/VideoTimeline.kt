@@ -136,6 +136,8 @@ internal data class VideoTimeline(
     val markers: List<TimelineMarker> = emptyList(),
     // Older projects omit this map and retain contiguous main-track timing.
     val mainGapsMs: Map<String, Long> = emptyMap(),
+    // Explicit top-to-bottom order, including the main track. Empty preserves legacy projects.
+    val layerOrder: List<String> = emptyList(),
 ) {
     private val mainItems by lazy {
         var time = 0L
@@ -148,13 +150,28 @@ internal data class VideoTimeline(
     val footageDurationMs: Long by lazy { mainItems.lastOrNull()?.endMs ?: 0L }
     val durationMs: Long by lazy { maxOf(footageDurationMs, layers.maxOfOrNull { it.endMs } ?: 0L) }
 
-    val cameraRows by lazy { layers.filter { it.kind == TimelineMedia.Camera }.asReversed() }
+    val cameraRows by lazy { rows.filter { it.kind == TimelineMedia.Camera } }
 
     private val rows by lazy {
-        cameraRows + layers.filter { it.kind.isGraphic }.asReversed() +
+        val defaults = layers.filter { it.kind == TimelineMedia.Camera }.asReversed() +
+            layers.filter { it.kind.isGraphic }.asReversed() +
             layers.filter { it.kind == TimelineMedia.Overlay || it.kind == TimelineMedia.Image }.asReversed() +
             TimelineTrackLayer(MainTrackId, TimelineMedia.Footage, mainTrack, mainItems) +
             layers.filter { it.kind == TimelineMedia.Audio }
+        if (layerOrder.isEmpty()) defaults else {
+            // New tracks keep their native insertion slot without reshuffling existing layers.
+            val byId = defaults.associateBy { it.id }
+            val ordered = layerOrder.distinct().mapNotNull(byId::get).iterator()
+            val known = layerOrder.toSet()
+            defaults.map { if (it.id in known) ordered.next() else it }
+        }
+    }
+
+    // Text normally uses a final overlay pass. Once placed behind a picture it must
+    // participate in the same blend pass as footage, both in the player and in export.
+    val graphicsBelowPicture by lazy {
+        val firstPicture = rows.indexOfFirst { it.kind.isPicture && !it.settings.hidden && it.items.isNotEmpty() }
+        firstPicture >= 0 && rows.indexOfLast { it.kind.isGraphic && !it.settings.hidden && it.items.isNotEmpty() } > firstPicture
     }
 
     private val selections by lazy {
@@ -293,7 +310,7 @@ internal data class VideoTimeline(
                 }.toList()
         }
         // Matte compositions keep their text inputs attached. The compositor reads text visibility live.
-        return cameraRows.isEmpty() == other.cameraRows.isEmpty() &&
+        return layerOrder == other.layerOrder && cameraRows.isEmpty() == other.cameraRows.isEmpty() &&
             durationMs == other.durationMs && needsTextClock() == other.needsTextClock() &&
             usesLayerCompositor() == other.usesLayerCompositor() && usesGraphicsCompositor() == other.usesGraphicsCompositor() &&
             hasTrackMattes() == other.hasTrackMattes() &&
