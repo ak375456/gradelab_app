@@ -481,6 +481,9 @@
     <string name="camera_iso">ISO</string>
     <string name="camera_shutter">Shutter</string>
     <string name="camera_focus">Focus</string>
+    <string name="camera_daylight">Daylight</string>
+    <string name="camera_cloudy">Cloudy</string>
+    <string name="camera_tungsten">Tungsten</string>
     <string name="camera_white_balance">White balance</string>
     <string name="camera_auto">Auto</string>
     <string name="camera_manual">Manual</string>

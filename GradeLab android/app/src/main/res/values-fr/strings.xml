@@ -717,6 +717,9 @@
     <string name="camera_iso">ISO</string>
     <string name="camera_shutter">Obturateur</string>
     <string name="camera_focus">Mise au point</string>
+    <string name="camera_daylight">Jour</string>
+    <string name="camera_cloudy">Nuageux</string>
+    <string name="camera_tungsten">Tungstène</string>
     <string name="camera_white_balance">Balance des blancs</string>
     <string name="camera_auto">Auto</string>
     <string name="camera_manual">Manuel</string>

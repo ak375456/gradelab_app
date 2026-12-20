@@ -58,15 +58,26 @@ class CameraProResDeviceTest {
         val edit = hasText(context.getString(R.string.camera_take_edit)) and isEnabled()
         var capturedId: String? = null
         try {
-            compose.onNodeWithText(context.getString(R.string.camera_open)).performClick()
+            compose.onNodeWithText(context.getString(R.string.home_camera)).performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
             fun choose(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
-            compose.onNodeWithText(context.getString(R.string.camera_format_summary, lens.format.codec.title)).performClick()
-            if (profile == CameraProfile.P3) choose(context.getString(profile.label))
+            fun format() = compose.onNode(hasContentDescription(context.getString(R.string.camera_format), substring = true)).performClick()
+            format()
+            if (profile == CameraProfile.P3) {
+                choose(context.getString(profile.label))
+                compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
+                format()
+            }
+            choose(context.getString(R.string.export_resolution))
             choose("${target.width} × ${target.height}")
+            compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
+            format()
+            choose(context.getString(R.string.export_frame_rate))
             choose("${target.fps} fps")
+            compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
+            format()
+            choose(context.getString(R.string.export_codec))
             choose(target.codec.title)
-            compose.onNodeWithText(context.getString(R.string.done)).performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
             compose.onNode(record).performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(stop).fetchSemanticsNodes().size == 1 }

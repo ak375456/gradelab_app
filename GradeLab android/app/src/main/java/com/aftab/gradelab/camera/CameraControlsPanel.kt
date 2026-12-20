@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,17 +14,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -51,41 +53,57 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-internal enum class CameraAdjustment(val label: Int) {
+internal enum class CameraAdjustment(val label: Int) : CameraPanel {
     Exposure(R.string.camera_exposure), Iso(R.string.camera_iso), Shutter(R.string.camera_shutter),
     WhiteBalance(R.string.camera_white_balance), Focus(R.string.camera_focus),
 }
 
 @Composable
 internal fun CameraDashboard(
-    state: CameraCaptureState, pro: Boolean, current: CameraAdjustment?, enabled: Boolean,
+    state: CameraCaptureState, pro: Boolean, enabled: Boolean,
     select: (CameraAdjustment) -> Unit, modifier: Modifier = Modifier,
 ) {
     val info = state.info ?: return
     val items = if (pro) listOf(CameraAdjustment.Iso, CameraAdjustment.Shutter, CameraAdjustment.WhiteBalance, CameraAdjustment.Focus)
         else listOf(CameraAdjustment.Exposure, CameraAdjustment.WhiteBalance)
-    val shape = RoundedCornerShape(15.dp)
-    Row(modifier.fillMaxWidth().clip(shape).background(Background.copy(alpha = .87f)).border(1.dp, Outline, shape)) {
+    val shape = RoundedCornerShape(13.dp)
+    Row(modifier.fillMaxWidth().clip(shape).background(Panel).border(1.dp, Outline, shape),
+        verticalAlignment = Alignment.CenterVertically) {
         for (item in items) {
-            val selected = current == item
+            if (item != items.first()) Box(Modifier.width(1.dp).height(32.dp).background(Outline))
             val title = stringResource(if (item == CameraAdjustment.WhiteBalance && pro) R.string.camera_wb_short else item.label)
             val value = state.adjustment(item)
             val manual = state.isManual(item)
-            Column(Modifier.weight(1f).heightIn(min = 53.dp)
-                .background(if (selected) Accent.copy(alpha = .15f) else Color.Transparent)
-                .clickable(enabled, role = Role.Button) { select(item) }.semantics { this.selected = selected }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f), color = TextSecondary, style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (manual) "M" else "A", color = if (manual) Accent else TextSecondary,
-                        style = MaterialTheme.typography.labelSmall)
-                }
+            Column(Modifier.weight(1f).heightIn(min = 54.dp)
+                .clickable(enabled, role = Role.Button) { select(item) }.padding(horizontal = 3.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(title, color = TextSecondary, style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(value?.let { cameraFormatter(item, info)(it) } ?: stringResource(R.string.camera_auto),
-                    color = if (selected || manual) Accent else MaterialTheme.colorScheme.onSurface,
+                    color = if (manual) Accent else MaterialTheme.colorScheme.onSurface,
                     fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WhiteBalancePresets(state: CameraCaptureState, enabled: Boolean, change: (CameraControls) -> Unit) {
+    val presets = listOf(R.string.camera_auto to null, R.string.camera_daylight to 5500,
+        R.string.camera_cloudy to 6500, R.string.camera_tungsten to 3200)
+    val range = state.info?.whiteBalanceRange ?: return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)) {
+        for ((label, kelvin) in presets) {
+            if (kelvin != null && kelvin !in range) continue
+            val active = state.controls.whiteBalanceKelvin == kelvin && (state.controls.whiteBalanceTint ?: 0) == 0
+            Box(Modifier.height(48.dp).clickable(enabled, role = Role.RadioButton) {
+                change(state.controls.copy(whiteBalanceKelvin = kelvin, whiteBalanceTint = null))
+            }.semantics { selected = active }, contentAlignment = Alignment.Center) {
+                Text(stringResource(label), Modifier.background(if (active) Accent else Color.Transparent, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp), color = if (active) Background else Color.White,
+                    style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -95,7 +113,7 @@ internal fun CameraDashboard(
 internal fun CameraManualDrawer(
     state: CameraCaptureState, selected: CameraAdjustment, enabled: Boolean,
     angleMode: Boolean, setAngleMode: (Boolean) -> Unit, relativeAngle: Int?, setRelativeAngle: (Int?) -> Unit,
-    flicker: Int?, setFlicker: (Int?) -> Unit, change: (CameraControls) -> Unit, modifier: Modifier = Modifier,
+    flicker: Int?, setFlicker: (Int?) -> Unit, change: (CameraControls) -> Unit, dismiss: () -> Unit,
     focusPeaking: @Composable () -> Unit,
 ) {
     val info = state.info ?: return
@@ -106,11 +124,28 @@ internal fun CameraManualDrawer(
         else if (selected == CameraAdjustment.Exposure) CameraAdjustment.Iso else selected
     val selectedRange = state.adjustmentRange(display)
     val canSelectManual = if (exposure) info.isoRange != null else range != null
-    val title = stringResource(if (exposure) R.string.camera_exposure else selected.label)
-    Column(modifier.fillMaxWidth().background(Panel).verticalScroll(rememberScrollState())
-        .padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    val wb = selected == CameraAdjustment.WhiteBalance
+    var tab by remember(selected) { mutableIntStateOf(selected.label) }
+    val tabs = when {
+        wb && range != null -> listOf(R.string.camera_white_balance, R.string.temperature, R.string.camera_tint)
+        selected == CameraAdjustment.Focus -> listOf(selected.label, R.string.camera_peaking)
+        selected == CameraAdjustment.Shutter && manual -> listOf(selected.label, R.string.camera_speed_units, R.string.camera_flicker)
+        else -> emptyList()
+    }
+    CameraToolRows(dismiss, {
+        if (wb && range != null && tab == selected.label) {
+            CameraToolTitle(selected.label, Modifier.weight(1f))
+            TextButton(enabled = enabled, onClick = { tab = R.string.temperature }) {
+                Text(stringResource(R.string.camera_manual))
+            }
+        } else if (wb && range != null) {
+            Box(Modifier.weight(1f)) { CameraTabs(tabs.drop(1), tab) { tab = it } }
+            TextButton(onClick = { tab = selected.label }) {
+                Text(stringResource(R.string.camera_wb_short))
+            }
+        } else {
+            if (tabs.isNotEmpty()) Box(Modifier.weight(1f)) { CameraTabs(tabs, tab) { tab = it } }
+            else CameraToolTitle(selected.label, Modifier.weight(1f))
             if (canSelectManual && enabled) CameraChoiceStrip(listOf(false, true), manual, {
                 stringResource(if (it) R.string.camera_manual else R.string.camera_auto)
             }) { useManual ->
@@ -121,6 +156,7 @@ internal fun CameraManualDrawer(
                         val sampled = state.adjustment(target) ?: (limits.start + limits.endInclusive) / 2.0
                         change(state.controls.withAdjustment(target, sampled, info))
                     } else {
+                        tab = selected.label
                         if (exposure) {
                             setRelativeAngle(null)
                             setFlicker(null)
@@ -134,11 +170,19 @@ internal fun CameraManualDrawer(
                 }
             }
         }
+    }, R.string.camera_close_adjustment) {
+        if (wb && range != null && tab == selected.label) {
+            WhiteBalancePresets(state, enabled, change)
+            return@CameraToolRows
+        }
+        if (tab == R.string.camera_peaking) {
+            focusPeaking()
+            return@CameraToolRows
+        }
         if (selectedRange == null) {
             Text(stringResource(R.string.camera_manual_unavailable), style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary)
-            if (selected == CameraAdjustment.Focus) focusPeaking()
-            return
+            return@CameraToolRows
         }
         val selectedTitle = stringResource(display.label)
         val sampled = state.adjustment(display) ?: (selectedRange.start + selectedRange.endInclusive) / 2.0
@@ -147,7 +191,7 @@ internal fun CameraManualDrawer(
         val scale = remember(display, selectedRange, useAngle, info.fps, info.evStep) {
             cameraScale(display, selectedRange, useAngle, info.fps, info.evStep)
         }
-        if (selected == CameraAdjustment.Shutter && canSelectManual && manual && enabled) {
+        if (tab == R.string.camera_speed_units && manual && enabled) {
             CameraChoiceStrip(listOf(false, true), angleMode, {
                 stringResource(if (it) R.string.camera_angle_units else R.string.camera_speed_units)
             }) { next ->
@@ -155,17 +199,15 @@ internal fun CameraManualDrawer(
                 if (flicker == null) setRelativeAngle(if (next) shutterAngle(sampled, info.fps).roundToInt() else null)
             }
         }
-        CameraSection(display.label)
-        CameraRuler(selectedTitle, sampled.coerceIn(selectedRange), scale, enabled, format) { value ->
+        if (tab == selected.label || tab == R.string.temperature) CameraRuler(selectedTitle, sampled.coerceIn(selectedRange), scale, enabled, format) { value ->
             if (display == CameraAdjustment.Shutter) {
                 setFlicker(null)
                 setRelativeAngle(if (useAngle) shutterAngle(value, info.fps).roundToInt() else null)
             }
             change(state.controls.withAdjustment(display, value, info))
         }
-        if (display == CameraAdjustment.WhiteBalance) {
+        if (tab == R.string.camera_tint) {
             val limits = info.whiteBalanceTintRange
-            CameraSection(R.string.camera_tint)
             if (limits != null) {
                 val tint = state.controls.whiteBalanceTint ?: state.readings.whiteBalanceTint ?: 0
                 val range = limits.first.toDouble()..limits.last.toDouble()
@@ -177,18 +219,16 @@ internal fun CameraManualDrawer(
                 Text(stringResource(R.string.camera_tint_hint), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             } else Text(stringResource(R.string.camera_tint_unavailable), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
-        if (display == CameraAdjustment.Focus) focusPeaking()
         if (display == CameraAdjustment.Shutter && manual && enabled) {
-            if (useAngle) CameraChoiceStrip(listOf(90, 180, 360), relativeAngle ?: -1, { "${it}°" }) { angle ->
+            if (tab == R.string.camera_speed_units && useAngle) CameraChoiceStrip(listOf(90, 180, 360), relativeAngle ?: -1, { "${it}°" }) { angle ->
                 setRelativeAngle(angle)
                 setFlicker(null)
                 change(state.controls.copy(shutterNs = shutterForAngle(angle, info.fps).roundToLong()))
             }
             val hzOptions = listOf(0, 50, 60).filter { it == 0 || flickerShutter(info.fps, it, selectedRange) != null }
-            if (hzOptions.size > 1) {
-                CameraSection(R.string.camera_flicker)
+            if (tab == R.string.camera_flicker) {
                 CameraChoiceStrip(hzOptions, flicker ?: 0, {
-                    if (it == 0) stringResource(R.string.scope_assist_off) else stringResource(R.string.camera_hz, it)
+                    if (it == 0) stringResource(R.string.timeline_off) else stringResource(R.string.camera_hz, it)
                 }) { hz ->
                     setFlicker(hz.takeIf { it > 0 })
                     if (hz > 0) {
@@ -274,9 +314,8 @@ private fun cameraFormatter(item: CameraAdjustment, info: CameraInfo, angle: Boo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CameraFormatSheet(
+internal fun CameraFormatPanel(
     info: CameraInfo, quality: CameraQuality, stabilization: Boolean, select: (CameraVideoFormat) -> Unit,
     changeQuality: (CameraQuality) -> Unit, changeStabilization: (Boolean) -> Unit, dismiss: () -> Unit,
 ) {
@@ -285,15 +324,11 @@ internal fun CameraFormatSheet(
     val profileFormats = formats.filter { it.profile == format.profile }
     val size = format.width to format.height
     val shapeFormats = profileFormats.filter { it.width == format.width && it.height == format.height }
-    ModalBottomSheet(onDismissRequest = dismiss, containerColor = Panel,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.camera_format), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) }
-            }
-            CameraSection(R.string.camera_profile)
+    val tabs = listOf(R.string.camera_profile, R.string.export_resolution, R.string.export_frame_rate,
+        R.string.export_codec, R.string.camera_quality) + if (info.canStabilize) listOf(R.string.camera_stabilization) else emptyList()
+    var tab by remember { mutableIntStateOf(tabs.first()) }
+    CameraToolRows(dismiss, { CameraTabs(tabs, tab) { tab = it } }) {
+        if (tab == R.string.camera_profile) {
             CameraChoiceStrip(formats.map { it.profile }.distinct(), format.profile, { stringResource(it.label) }) { profile ->
                 formats.filter { it.profile == profile }.minWithOrNull(
                     compareBy<CameraVideoFormat> { if (it.width == format.width && it.height == format.height) 0 else 1 }
@@ -311,12 +346,12 @@ internal fun CameraFormatSheet(
             } else if (format.profile == CameraProfile.Hlg) {
                 Text(stringResource(R.string.camera_hlg_detail), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
-            CameraSection(R.string.export_resolution)
+        } else if (tab == R.string.export_resolution) {
             CameraChoiceStrip(profileFormats.map { it.width to it.height }.distinct(), size, { "${it.first} × ${it.second}" }) { next ->
                 val options = profileFormats.filter { it.width == next.first && it.height == next.second }
                 options.minByOrNull { abs(it.fps - format.fps) * 2 + if (it.codec == format.codec) 0 else 1 }?.let(select)
             }
-            CameraSection(R.string.export_frame_rate)
+        } else if (tab == R.string.export_frame_rate) {
             CameraChoiceStrip(shapeFormats.map { it.fps }.distinct(), format.fps, { "${it} fps" }) { next ->
                 shapeFormats.firstOrNull { it.fps == next && it.codec == format.codec }
                     ?.let(select) ?: shapeFormats.firstOrNull { it.fps == next }?.let(select)
@@ -328,37 +363,39 @@ internal fun CameraFormatSheet(
                 Text(stringResource(R.string.camera_hlg_faster_sdr), color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall)
             }
-            CameraSection(R.string.export_codec)
+        } else if (tab == R.string.export_codec) {
             CameraChoiceStrip(shapeFormats.filter { it.fps == format.fps }.map { it.codec }, format.codec, { it.title }) { codec ->
                 shapeFormats.firstOrNull { it.codec == codec && it.fps == format.fps }?.let(select)
             }
-            CameraSection(R.string.camera_quality)
+        } else if (tab == R.string.camera_quality) {
             if (format.codec.proRes == null) {
                 CameraChoiceStrip(CameraQuality.entries, quality, { stringResource(it.label) }, onSelect = changeQuality)
             } else {
                 Text(stringResource(R.string.camera_prores_detail), color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall)
             }
-            if (info.canStabilize) CameraToggle(R.string.camera_stabilization, stabilization, changeStabilization)
+        } else if (info.canStabilize) {
+            CameraToggle(R.string.camera_stabilization, stabilization, change = changeStabilization)
         }
     }
 }
 
 @Composable
 internal fun CameraMicrophoneCard(
-    level: CameraMicReading?, audio: Boolean, enabled: Boolean, toggle: () -> Unit, modifier: Modifier = Modifier,
+    level: CameraMicReading?, audio: Boolean, enabled: Boolean, toggle: () -> Unit, modifier: Modifier = Modifier, detailed: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(9.dp)
     val stereo = level?.rightDb
-    Column(modifier.clip(shape).background(Background).border(1.dp, Outline, shape)
-        .clickable(enabled, role = Role.Button, onClick = toggle).padding(horizontal = 7.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(if (audio) level?.name ?: stringResource(R.string.camera_microphone) else stringResource(R.string.camera_no_audio),
-            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val description = stringResource(if (audio) R.string.camera_microphone else R.string.camera_mic_enable)
+    Column(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(9.dp))
+        .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = toggle)
+            .semantics { contentDescription = description } else Modifier).padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+        if (!audio) Text(stringResource(R.string.camera_no_audio), color = Color(0xFFFFCE75),
+            style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (audio) {
             CameraMeterLane(level?.leftDb ?: -60f, if (stereo == null) null else "L")
             if (stereo != null) CameraMeterLane(stereo, "R")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (detailed) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (point in listOf("−60", "−10", "0")) Text(point, color = TextSecondary, style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace)
             }
@@ -387,7 +424,7 @@ private fun CameraMeterLane(db: Float, channel: String?) {
 
 @Composable
 internal fun CameraCapacity(
-    freeBytes: Long?, seconds: Long?, onInfo: () -> Unit, modifier: Modifier = Modifier,
+    freeBytes: Long?, seconds: Long?, onInfo: () -> Unit, modifier: Modifier = Modifier, elapsed: String? = null,
 ) {
     val context = LocalContext.current
     Column(modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onInfo).padding(horizontal = 4.dp),
@@ -398,9 +435,10 @@ internal fun CameraCapacity(
             minutes < 60 -> stringResource(R.string.camera_storage_minutes, minutes)
             else -> stringResource(R.string.camera_storage_time, minutes / 60, minutes % 60)
         }
-        Text(time, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge,
+        if (elapsed != null) Text(elapsed, color = RecordRed, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Text(time, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge,
             color = if (seconds != null && seconds < 120) Color(0xFFFFCE75) else MaterialTheme.colorScheme.onSurface)
-        Text(freeBytes?.let { Formatter.formatShortFileSize(context, it) }.orEmpty(),
+        if (elapsed == null) Text(freeBytes?.let { Formatter.formatShortFileSize(context, it) }.orEmpty(),
             color = TextSecondary, style = MaterialTheme.typography.labelSmall)
     }
 }

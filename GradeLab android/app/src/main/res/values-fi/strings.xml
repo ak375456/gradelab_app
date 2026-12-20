@@ -717,6 +717,9 @@
     <string name="camera_iso">ISO</string>
     <string name="camera_shutter">Suljin</string>
     <string name="camera_focus">Tarkennus</string>
+    <string name="camera_daylight">Päivänvalo</string>
+    <string name="camera_cloudy">Pilvinen</string>
+    <string name="camera_tungsten">Hehkulamppu</string>
     <string name="camera_white_balance">Valkotasapaino</string>
     <string name="camera_auto">Automaattinen</string>
     <string name="camera_manual">Käsisäätö</string>

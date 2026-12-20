@@ -717,6 +717,9 @@
     <string name="camera_iso">ISO</string>
     <string name="camera_shutter">Slutare</string>
     <string name="camera_focus">Fokus</string>
+    <string name="camera_daylight">Dagsljus</string>
+    <string name="camera_cloudy">Molnigt</string>
+    <string name="camera_tungsten">Glödlampa</string>
     <string name="camera_white_balance">Vitbalans</string>
     <string name="camera_auto">Auto</string>
     <string name="camera_manual">Manuell</string>

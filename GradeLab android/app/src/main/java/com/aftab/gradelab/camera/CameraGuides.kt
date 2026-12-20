@@ -11,8 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,14 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +45,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.aftab.gradelab.R
 import com.aftab.gradelab.editor.ScopeDisplay
@@ -58,10 +52,8 @@ import com.aftab.gradelab.editor.ScopeFrame
 import com.aftab.gradelab.editor.ScopeMode
 import com.aftab.gradelab.editor.ScopePlot
 import com.aftab.gradelab.editor.ViewerAssist
-import com.aftab.gradelab.ui.theme.Accent
-import com.aftab.gradelab.ui.theme.Background
+import com.aftab.gradelab.editor.WorkspaceGlyphKind
 import com.aftab.gradelab.ui.theme.Outline
-import com.aftab.gradelab.ui.theme.Panel
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlin.math.PI
 import kotlin.math.abs
@@ -70,7 +62,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 internal enum class CameraGrid(val label: Int, val lines: List<Float>) {
-    Off(R.string.scope_assist_off, emptyList()),
+    Off(R.string.timeline_off, emptyList()),
     Thirds(R.string.camera_grid_thirds, listOf(1f / 3, 2f / 3)),
     Quarters(R.string.camera_grid_quarters, listOf(.25f, .5f, .75f)),
     Golden(R.string.camera_grid_golden, listOf(.382f, .618f)),
@@ -102,48 +94,56 @@ internal data class CameraGuides(
     val peakingSensitivity: Int = 45,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal val CameraGuidesSaver = androidx.compose.runtime.saveable.listSaver<CameraGuides, Any>(
+    save = { listOf(it.grid, it.frame, it.center, it.safeArea, it.level, it.scope, it.scopeMode, it.scopeIntensity,
+        it.assist.assist, it.assist.threshold, it.peaking, it.peakingColor, it.peakingSensitivity) },
+    restore = {
+        CameraGuides(it[0] as CameraGrid, it[1] as CameraFrameGuide, it[2] as Boolean, it[3] as Boolean,
+            it[4] as Boolean, it[5] as Boolean, it[6] as ScopeMode, it[7] as Int,
+            ScopeDisplay(it[8] as ViewerAssist, it[9] as Float), it[10] as Boolean, it[11] as CameraPeaking, it[12] as Int)
+    },
+)
+
 @Composable
-internal fun CameraGuideSheet(guides: CameraGuides, change: (CameraGuides) -> Unit, close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close, containerColor = Panel,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.camera_guides), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = close) { Text(stringResource(R.string.done)) }
-            }
-            CameraSection(R.string.camera_grid)
-            CameraChoiceStrip(CameraGrid.entries, guides.grid, { stringResource(it.label) }) { change(guides.copy(grid = it)) }
-            CameraSection(R.string.camera_frame_guide)
-            CameraChoiceStrip(CameraFrameGuide.entries, guides.frame, {
-                if (it.ratio == null) stringResource(R.string.scope_assist_off) else it.title
+internal fun CameraGuidePanel(guides: CameraGuides, change: (CameraGuides) -> Unit, close: () -> Unit) {
+    val tabs = listOf(R.string.camera_grid, R.string.camera_frame_guide, R.string.camera_crosshair,
+        R.string.camera_safe_area, R.string.camera_level, R.string.camera_live_scope,
+        R.string.camera_viewer_assist, R.string.camera_peaking)
+    var tab by remember { mutableStateOf(tabs.first()) }
+    CameraToolRows(close, { CameraTabs(tabs, tab) { tab = it } }) {
+        when (tab) {
+            R.string.camera_grid -> CameraChoiceStrip(CameraGrid.entries, guides.grid, { stringResource(it.label) }) { change(guides.copy(grid = it)) }
+            R.string.camera_frame_guide -> CameraChoiceStrip(CameraFrameGuide.entries, guides.frame, {
+                if (it.ratio == null) stringResource(R.string.timeline_off) else it.title
             }) { change(guides.copy(frame = it)) }
-            CameraToggle(R.string.camera_crosshair, guides.center) { change(guides.copy(center = it)) }
-            CameraToggle(R.string.camera_safe_area, guides.safeArea) { change(guides.copy(safeArea = it)) }
-            CameraToggle(R.string.camera_level, guides.level) { change(guides.copy(level = it)) }
-            CameraToggle(R.string.camera_live_scope, guides.scope) { change(guides.copy(scope = it)) }
-            if (guides.scope) {
-                CameraChoiceStrip(ScopeMode.entries, guides.scopeMode, { stringResource(it.label) }) {
-                    change(guides.copy(scopeMode = it))
-                }
-                CameraSection(R.string.camera_scope_intensity)
-                CameraRuler(stringResource(R.string.camera_scope_intensity), guides.scopeIntensity.toDouble(),
-                    CameraRulerScale.steps(20.0..100.0, 5.0, 4), format = { "${it.roundToInt()}%" }) {
-                    change(guides.copy(scopeIntensity = it.roundToInt()))
-                }
-            }
-            CameraSection(R.string.camera_viewer_assist)
-            CameraChoiceStrip(ViewerAssist.entries, guides.assist.assist, { stringResource(it.label) }) {
-                change(guides.copy(assist = guides.assist.copy(assist = it)))
-            }
-            if (guides.assist.assist == ViewerAssist.Zebras) {
-                CameraRuler(stringResource(R.string.scope_zebra_threshold), guides.assist.threshold * 100.0,
-                    CameraRulerScale.steps(50.0..100.0, 1.0, 10), format = { "${it.roundToInt()}%" }) {
-                    change(guides.copy(assist = guides.assist.copy(threshold = it.toFloat() / 100f)))
+            R.string.camera_crosshair -> CameraToggle(R.string.camera_crosshair, guides.center) { change(guides.copy(center = it)) }
+            R.string.camera_safe_area -> CameraToggle(R.string.camera_safe_area, guides.safeArea) { change(guides.copy(safeArea = it)) }
+            R.string.camera_level -> CameraToggle(R.string.camera_level, guides.level) { change(guides.copy(level = it)) }
+            R.string.camera_live_scope -> {
+                CameraToggle(R.string.camera_live_scope, guides.scope) { change(guides.copy(scope = it)) }
+                if (guides.scope) {
+                    CameraChoiceStrip(ScopeMode.entries, guides.scopeMode, { stringResource(it.label) }) {
+                        change(guides.copy(scopeMode = it))
+                    }
+                    CameraSection(R.string.camera_scope_intensity)
+                    CameraRuler(stringResource(R.string.camera_scope_intensity), guides.scopeIntensity.toDouble(),
+                        CameraRulerScale.steps(20.0..100.0, 5.0, 4), format = { "${it.roundToInt()}%" }) {
+                        change(guides.copy(scopeIntensity = it.roundToInt()))
+                    }
                 }
             }
-            CameraPeakingControls(guides, change)
+            R.string.camera_viewer_assist -> {
+                CameraChoiceStrip(ViewerAssist.entries, guides.assist.assist, { stringResource(it.label) }) {
+                    change(guides.copy(assist = guides.assist.copy(assist = it)))
+                }
+                if (guides.assist.assist == ViewerAssist.Zebras) {
+                    CameraRuler(stringResource(R.string.scope_zebra_threshold), guides.assist.threshold * 100.0,
+                        CameraRulerScale.steps(50.0..100.0, 1.0, 10), format = { "${it.roundToInt()}%" }) {
+                        change(guides.copy(assist = guides.assist.copy(threshold = it.toFloat() / 100f)))
+                    }
+                }
+            }
+            R.string.camera_peaking -> CameraPeakingControls(guides, change)
         }
     }
 }
@@ -179,7 +179,7 @@ internal fun CameraSection(label: Int) {
 @Composable
 internal fun <T> CameraChoiceStrip(
     choices: List<T>, selection: T, label: @Composable (T) -> String, modifier: Modifier = Modifier,
-    onSelect: (T) -> Unit,
+    compact: Boolean = false, onSelect: (T) -> Unit,
 ) {
     Row(modifier.clip(RoundedCornerShape(16.dp)).background(Outline.copy(alpha = .35f))
         .horizontalScroll(rememberScrollState()).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -188,7 +188,7 @@ internal fun <T> CameraChoiceStrip(
             Text(label(choice), Modifier.clip(RoundedCornerShape(13.dp))
                 .background(if (active) Outline else Color.Transparent)
                 .clickable(role = Role.RadioButton) { onSelect(choice) }.semantics { selected = active }
-                .heightIn(min = 42.dp).padding(horizontal = 12.dp, vertical = 11.dp),
+                .heightIn(min = 42.dp).padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 11.dp),
                 color = if (active) MaterialTheme.colorScheme.onSurface else TextSecondary,
                 style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
@@ -196,11 +196,11 @@ internal fun <T> CameraChoiceStrip(
 }
 
 @Composable
-internal fun CameraToggle(label: Int, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun CameraToggle(label: Int, checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, change: (Boolean) -> Unit) {
     val title = stringResource(label)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(checked, change, Modifier.semantics { contentDescription = title })
+        Switch(checked, change, Modifier.semantics { contentDescription = title }, enabled = enabled)
     }
 }
 
@@ -268,17 +268,15 @@ internal fun cameraHorizon(enabled: Boolean, rotation: Int): Float? {
 internal fun CameraScopeCard(
     frame: ScopeFrame?, guides: CameraGuides, expanded: Boolean, toggle: () -> Unit, openSettings: () -> Unit, modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Column(modifier.width(if (expanded) 206.dp else 122.dp).clip(shape).background(Background.copy(alpha = .91f))
-        .border(1.dp, Outline, shape).clickable(role = Role.Button, onClick = toggle).padding(7.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (expanded) stringResource(guides.scopeMode.label) else "Rec.709",
-                Modifier.weight(1f).then(if (expanded) Modifier.clickable(role = Role.Button, onClick = openSettings) else Modifier),
-                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
-            Text(if (expanded) "↙" else "↗", color = Accent)
+    val label = stringResource(guides.scopeMode.label)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (expanded) CameraIcon(WorkspaceGlyphKind.Fit, R.string.camera_guides, click = openSettings)
+        Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = toggle).semantics { contentDescription = label }
+            .padding(vertical = 7.dp)) {
+            if (frame != null) ScopePlot(frame, guides.scopeMode, guides.scopeIntensity / 100f, Modifier.fillMaxSize(), fill = true)
+            else Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
         }
-        val plot = Modifier.fillMaxWidth().height(if (expanded) 86.dp else 44.dp)
-        if (frame != null) ScopePlot(frame, guides.scopeMode, guides.scopeIntensity / 100f, plot, fill = true)
-        else Box(plot)
+        if (expanded) CameraIcon(WorkspaceGlyphKind.Check, R.string.done, click = toggle)
     }
 }

@@ -21,6 +21,9 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -68,6 +71,79 @@ class CameraWorkspaceDeviceTest {
     }
 
     @Test
+    fun controlsStayOutsidePictureAndZoomDismisses() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        assumeTrue(context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+        ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("am start -W -n ${context.packageName}/${MainActivity::class.java.name}"),
+        ).use { it.readBytes() }
+        fun text(id: Int) = compose.onNodeWithText(context.getString(id))
+        fun icon(id: Int) = compose.onNode(hasContentDescription(context.getString(id)))
+        val open = context.getString(R.string.home_camera)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(open).fetchSemanticsNodes().size == 1 }
+        text(R.string.home_camera).performClick()
+        val ready = hasContentDescription(context.getString(R.string.camera_record)) and isEnabled()
+        compose.waitUntil(15_000) { compose.onAllNodes(ready).fetchSemanticsNodes().size == 1 }
+        val picture = compose.onNodeWithTag("camera-picture")
+        val bounds = picture.fetchSemanticsNode().boundsInRoot
+        val record = compose.onNode(ready).fetchSemanticsNode().boundsInRoot
+        fun checkLayout() {
+            val controls = compose.onNodeWithTag("camera-tools").fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.width > 0 && bounds.height > 0 && controls.height > 0)
+            assertEquals(bounds, picture.fetchSemanticsNode().boundsInRoot)
+            assertEquals(bounds, compose.onNodeWithTag("camera-guides").fetchSemanticsNode().boundsInRoot)
+            assertEquals(record, compose.onNode(ready).fetchSemanticsNode().boundsInRoot)
+            assertFalse("Tools $controls overlap picture $bounds", controls.overlaps(bounds))
+            assertFalse(record.overlaps(bounds))
+            assertFalse(record.overlaps(controls))
+        }
+        checkLayout()
+        text(R.string.camera_guides).performClick()
+        text(R.string.camera_frame_guide).performScrollTo().performClick()
+        compose.onNodeWithText("16:9").performScrollTo().performClick()
+        checkLayout()
+        icon(R.string.done).performClick()
+        for (id in listOf(R.string.camera_white_balance, R.string.camera_exposure)) {
+            text(id).performClick()
+            checkLayout()
+            icon(R.string.camera_close_adjustment).performClick()
+        }
+        compose.onNode(hasContentDescription(context.getString(R.string.camera_format), substring = true)).performClick()
+        checkLayout()
+        icon(R.string.done).performClick()
+        icon(R.string.histogram).performClick()
+        checkLayout()
+        icon(R.string.done).performClick()
+        text(R.string.camera_looks).performClick()
+        checkLayout()
+        icon(R.string.done).performClick()
+        compose.onNodeWithText("1×").performClick()
+        val zoom = hasContentDescription(context.getString(R.string.framing_zoom))
+        compose.onNode(zoom).assertExists()
+        checkLayout()
+        picture.performTouchInput { click() }
+        compose.onNode(zoom).assertDoesNotExist()
+        compose.onNodeWithText("1×").performClick()
+        val lens = selectCameraLens(context.getSystemService(CameraManager::class.java), front = false)?.info(0)
+        if (lens != null && 2.5f in lens.zoomRange) {
+            compose.onNode(zoom).performSemanticsAction(SemanticsActions.SetProgress) { it(2.5f) }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(zoom).fetchSemanticsNodes().isEmpty() }
+        if (lens != null && 2.5f in lens.zoomRange) compose.onNodeWithText("2.5×").assertExists()
+        checkLayout()
+        if (compose.onAllNodesWithText(context.getString(R.string.camera_pro)).fetchSemanticsNodes().isEmpty()) {
+            text(R.string.camera_simple).performClick()
+        } else text(R.string.camera_pro).performClick()
+        for (id in listOf(R.string.camera_iso, R.string.camera_shutter, R.string.camera_wb_short, R.string.camera_focus)) {
+            text(id).performClick()
+            checkLayout()
+            icon(R.string.camera_close_adjustment).performClick()
+        }
+        icon(R.string.export_close).performClick()
+    }
+
+    @Test
     fun recordsTheCameraAndOpensTheOriginalWithItsEditableLook() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -94,46 +170,41 @@ class CameraWorkspaceDeviceTest {
             lens?.formats?.any { it.profile == CameraProfile.Hlg } == true)
         Log.i("GradeLabCameraCheck", "Rear camera capabilities: $lens")
         try {
-            val open = context.getString(R.string.camera_open)
+            val open = context.getString(R.string.home_camera)
             compose.waitUntil(15_000) { compose.onAllNodesWithText(open).fetchSemanticsNodes().size == 1 }
-            compose.onNodeWithText(context.getString(R.string.camera_open)).performClick()
+            compose.onNodeWithText(context.getString(R.string.home_camera)).performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
             fun button(label: Int) = compose.onNodeWithText(context.getString(label))
             val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
             fun choice(label: Int) = compose.onNode(hasText(context.getString(label)) and radio)
             fun awaitRecordingReady() = compose.waitUntil(15_000) { compose.onAllNodes(record).fetchSemanticsNodes().size == 1 }
             if (lens?.hasFront == true && lens.hasBack) {
-                button(R.string.camera_main_lens).performClick()
-                button(R.string.camera_front).performClick()
-                compose.waitUntil(15_000) {
-                    compose.onAllNodes(record).fetchSemanticsNodes().size == 1 &&
-                        compose.onAllNodesWithText(context.getString(R.string.camera_selfie_lens)).fetchSemanticsNodes().size == 1
-                }
-                button(R.string.camera_selfie_lens).performClick()
-                button(R.string.camera_rear).performClick()
-                compose.waitUntil(15_000) {
-                    compose.onAllNodes(record).fetchSemanticsNodes().size == 1 &&
-                        compose.onAllNodesWithText(context.getString(R.string.camera_main_lens)).fetchSemanticsNodes().size == 1
+                for (target in listOf(R.string.camera_front, R.string.camera_rear)) {
+                    compose.onNodeWithText("1×").performClick()
+                    compose.onNode(hasContentDescription(context.getString(R.string.camera_lens))).performClick()
+                    button(target).performClick()
+                    awaitRecordingReady()
                 }
             }
 
             var codec = lens?.format?.codec
             if (hlg && lens != null) {
-                compose.onNodeWithText(context.getString(R.string.camera_format_summary, lens.format.codec.title)).performClick()
+                compose.onNode(hasContentDescription(lens.format.codec.title, substring = true)).performClick()
                 choice(R.string.camera_hlg).performClick()
                 compose.waitUntil(15_000) {
                     compose.onAllNodes(record).fetchSemanticsNodes().size == 1 &&
-                        compose.onAllNodesWithText(context.getString(R.string.camera_format_hlg_summary, CameraCodec.Hevc.title))
+                        compose.onAllNodes(hasContentDescription(context.getString(R.string.camera_format_hlg_summary, CameraCodec.Hevc.title), substring = true))
                             .fetchSemanticsNodes().size == 1
                 }
                 codec = CameraCodec.Hevc
             } else if (lens?.formats?.any { it.width == lens.width && it.height == lens.height &&
                     it.fps == lens.fps && it.codec == CameraCodec.Hevc && it.profile == CameraProfile.Sdr } == true) {
-                compose.onNodeWithText(context.getString(R.string.camera_format_summary, lens.format.codec.title)).performClick()
-                compose.onNodeWithText(CameraCodec.Hevc.title).performClick()
+                compose.onNode(hasContentDescription(lens.format.codec.title, substring = true)).performClick()
+                button(R.string.export_codec).performScrollTo().performClick()
+                compose.onNodeWithText(CameraCodec.Hevc.title).performScrollTo().performClick()
                 compose.waitUntil(15_000) {
                     compose.onAllNodes(record).fetchSemanticsNodes().size == 1 &&
-                        compose.onAllNodesWithText(context.getString(R.string.camera_format_summary, CameraCodec.Hevc.title))
+                        compose.onAllNodes(hasContentDescription(context.getString(R.string.camera_format_summary, CameraCodec.Hevc.title), substring = true))
                             .fetchSemanticsNodes().size == 1
                 }
                 codec = CameraCodec.Hevc
@@ -145,17 +216,23 @@ class CameraWorkspaceDeviceTest {
                 val dashboard = hasText(context.getString(dashboardLabel)) and isEnabled()
                 compose.waitUntil(15_000) { compose.onAllNodes(dashboard).fetchSemanticsNodes().size == 1 }
                 compose.onNode(dashboard).performClick()
-                if (supported) {
+                if (supported && dashboardLabel == R.string.camera_wb_short) {
+                    button(R.string.camera_manual).performClick()
+                    compose.onNode(hasContentDescription(title)).performSemanticsAction(SemanticsActions.SetProgress) { it(.41f) }
+                    if (lens?.whiteBalanceTintRange != null) {
+                        button(R.string.camera_tint).performClick()
+                        compose.onNode(hasContentDescription(context.getString(R.string.camera_tint)))
+                            .performSemanticsAction(SemanticsActions.SetProgress) { it(.75f) }
+                    }
+                    button(R.string.camera_wb_short).performClick()
+                    choice(R.string.camera_auto).performClick()
+                } else if (supported) {
                     val manualChoice = hasText(context.getString(R.string.camera_manual)) and radio
                     compose.waitUntil(4_000) { compose.onAllNodes(manualChoice).fetchSemanticsNodes().size == 1 }
                     choice(R.string.camera_manual).performClick()
                     val manual = hasText(context.getString(R.string.camera_manual)) and isSelected()
                     compose.waitUntil(4_000) { compose.onAllNodes(manual).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNode(hasContentDescription(title)).performSemanticsAction(SemanticsActions.SetProgress) { it(.41f) }
-                    if (dashboardLabel == R.string.camera_wb_short && lens?.whiteBalanceTintRange != null) {
-                        compose.onNode(hasContentDescription(context.getString(R.string.camera_tint)))
-                            .performSemanticsAction(SemanticsActions.SetProgress) { it(.75f) }
-                    }
                     if (release) choice(R.string.camera_auto).performClick()
                 }
                 compose.onNode(hasContentDescription(context.getString(R.string.camera_close_adjustment))).performClick()
@@ -179,7 +256,7 @@ class CameraWorkspaceDeviceTest {
             button(R.string.camera_guides).performClick()
             button(R.string.camera_grid_thirds).performClick()
             (hasText(context.getString(R.string.camera_grid_thirds)) and isSelected()).let { compose.onNode(it).assertExists() }
-            button(R.string.done).performClick()
+            compose.onNode(hasContentDescription(context.getString(R.string.done))).performClick()
 
             button(R.string.camera_looks).performClick()
             compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
@@ -187,13 +264,13 @@ class CameraWorkspaceDeviceTest {
             button(R.string.original).assertExists()
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Soft Film").fetchSemanticsNodes().size == 1 }
             compose.onNodeWithText("Soft Film").performClick()
-            button(R.string.saturation).performClick()
+            button(R.string.saturation).performScrollTo().performClick()
             val saturationRuler = compose.onNode(hasContentDescription(context.getString(R.string.saturation)))
             val before = saturationRuler.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
             saturationRuler.performTouchInput { swipeLeft() }
             assertTrue(saturationRuler.fetchSemanticsNode().config[SemanticsProperties.StateDescription] != before)
             saturationRuler.performSemanticsAction(SemanticsActions.SetProgress) { it(.6f) }
-            button(R.string.done).performClick()
+            compose.onNode(hasContentDescription(context.getString(R.string.done))).performClick()
             compose.onNode(record).performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(stop).fetchSemanticsNodes().size == 1 }
             SystemClock.sleep(1_200)

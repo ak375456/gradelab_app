@@ -6,11 +6,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -118,11 +118,11 @@ internal fun CameraRuler(
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     } }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(format(value), Modifier.background(ink.copy(alpha = .16f), CircleShape).padding(horizontal = 13.dp, vertical = 5.dp),
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(format(value), Modifier.background(ink.copy(alpha = .16f), CircleShape).padding(horizontal = 9.dp, vertical = 5.dp),
             color = ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleSmall)
+            style = MaterialTheme.typography.labelLarge, maxLines = 1)
         val gesture = if (!enabled) Modifier else Modifier
             .scrollable(wheel, Orientation.Horizontal)
             .pointerInput(scale) {
@@ -131,7 +131,7 @@ internal fun CameraRuler(
                 }
             }
         Canvas(
-            Modifier.fillMaxWidth().height(48.dp).clip(shape).background(Background).border(1.dp, Outline, shape)
+            Modifier.weight(1f).height(48.dp).clip(shape).background(Background).border(1.dp, Outline, shape)
                 .then(gesture).semantics {
                     contentDescription = label
                     stateDescription = format(value)

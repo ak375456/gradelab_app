@@ -717,6 +717,9 @@
     <string name="camera_iso">ISO</string>
     <string name="camera_shutter">快門</string>
     <string name="camera_focus">對焦</string>
+    <string name="camera_daylight">日光</string>
+    <string name="camera_cloudy">陰天</string>
+    <string name="camera_tungsten">鎢絲燈</string>
     <string name="camera_white_balance">白平衡</string>
     <string name="camera_auto">自動</string>
     <string name="camera_manual">手動</string>
