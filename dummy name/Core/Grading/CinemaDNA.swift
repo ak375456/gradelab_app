@@ -41,6 +41,27 @@ struct CinemaDNA: Codable, Equatable, Sendable {
                          anchors: anchors, lift: lift, palette: b.map(\.swatch))
     }
 
+    /// Reuse the same five tonal bands as reference matching. Keep the correction
+    /// conservative on intentionally dark, bright or strongly coloured frames.
+    static func autoGrade(_ pixels: [Int]) -> AdjustmentLayer? {
+        guard let bands = profile(pixels) else { return nil }
+        let low = bands[0], mid = bands[2], high = bands[4]
+        let range = high.y - low.y
+        let chroma = (bands[1].chroma + mid.chroma + bands[3].chroma) / 3
+        let spread = bands.reduce(Float.zero) { $0 + $1.spread } / 5
+        let neutralWeight = max(0, 1 - spread / 0.35)
+        // Limit lifting as the top band approaches white. Contrast pivots at
+        // middle grey in the layer shader, so protect already deep shadows.
+        let lift = min(0.8, max(0, (0.95 - high.y) * 2))
+        let contrast = min(min(24, low.y * 100), max(-12, (0.62 - range) * 55))
+        return AdjustmentLayer(name: String(localized: "Auto Grade"),
+            exposure: min(lift, max(-0.65, (0.45 - mid.y) * 2.2)),
+            contrast: contrast,
+            temperature: (chroma.z - chroma.x) * 120 * neutralWeight,
+            tint: (chroma.y - (chroma.x + chroma.z) / 2) * 110 * neutralWeight,
+            saturation: min(18, max(-10, (0.22 - spread) * 100)))
+    }
+
     private struct Band {
         var y: Float
         var chroma: SIMD3<Float>

@@ -2914,7 +2914,7 @@ final class EditorViewModel: ObservableObject, GradingModel {
     /// pauses fighting each other.
     private var textAnimationPreview: Task<Void, Never>?
 
-    private var previewSuspendedForExport = false
+    private(set) var previewSuspendedForExport = false
 
     func suspendPreviewForExport() {
         guard !previewSuspendedForExport else { return }

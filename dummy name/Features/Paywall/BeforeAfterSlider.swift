@@ -171,7 +171,7 @@ struct BeforeAfterSlider: View {
 /// question at exactly the right moment — the finger has moved, its direction is
 /// known, and nothing has been claimed yet — so a pan heading up or down fails
 /// itself and the touch goes on to the scroll view, untouched.
-private struct WipeGestures: UIViewRepresentable {
+struct WipeGestures: UIViewRepresentable {
     /// Where the finger is, in the card's own coordinates.
     var onMove: (CGFloat) -> Void
     /// Whether a wipe is in progress, for the handle's grow-on-touch.

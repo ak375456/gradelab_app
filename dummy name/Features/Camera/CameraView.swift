@@ -70,19 +70,29 @@ struct CameraWorkspace: View {
     @ObservedObject var model: CameraViewModel
     @ObservedObject private var store = ProStore.shared
     let onClose: () -> Void
-    @AppStorage("camera.proControls") private var proControls = false
-    @AppStorage("camera.rulerSounds") private var rulerSounds = false
+    @AppStorage("camera.proControls") var proControls = false
+    @AppStorage("camera.rulerSounds") var rulerSounds = false
+    let phone: Bool
+    @State var phonePanel: PhoneCameraPanel?
+    @State var whiteBalanceManual = false
+    @State var guideSection = PhoneGuideSection.grid
+    @State var zoomFrame = CGRect.zero
+    @Environment(\.workspaceHeaderClearance) var clearance
     @State private var tool: CameraTool = .looks
-    @State private var lookSearch = ""
+    @State var lookSearch = ""
     @State private var showsPanel = false
     @State private var focusIndicator: CGPoint?
     @State private var scopeExpanded = false
     @State private var showsFormat = false
     @State private var pinchStart: Double?
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dynamicTypeSize) var typeSize
 
     init(model: CameraViewModel, onClose: @escaping () -> Void, initialTool: CameraTool = .looks,
-         initiallyExpanded: Bool = false, scopeInitiallyExpanded: Bool = false) {
+         initiallyExpanded: Bool = false, scopeInitiallyExpanded: Bool = false,
+         phone: Bool = UIDevice.current.userInterfaceIdiom == .phone, initialPhonePanel: PhoneCameraPanel? = nil) {
+        self.phone = phone
+        _guideSection = State(initialValue: model.assist.focusPeaking ? .peaking : .grid)
+        _phonePanel = State(initialValue: initialPhonePanel ?? (scopeInitiallyExpanded ? .scope : initiallyExpanded ? .tool(initialTool) : nil))
         self.model = model
         self.onClose = onClose
         _tool = State(initialValue: initialTool)
@@ -98,6 +108,8 @@ struct CameraWorkspace: View {
                     .overlay(alignment: .topTrailing) {
                         interfaceToggle.padding(.trailing, 12).padding(.top, 6)
                     }
+            } else if phone {
+                phoneWorkspace(size: geometry.size)
             } else {
                 VStack(spacing: 0) {
                     header
@@ -145,7 +157,7 @@ struct CameraWorkspace: View {
                 }
             }
         }
-        .onChange(of: model.isRecording) { _, recording in if recording { showsPanel = false } }
+        .onChange(of: model.isRecording) { _, recording in if recording { showsPanel = false; phonePanel = nil } }
         .onChange(of: model.canZoom) { _, allowed in if !allowed { pinchStart = nil; model.endZoomGesture() } }
         .onChange(of: proControls) { _, enabled in if !enabled && tool.isManual { tool = .looks; showsPanel = false } }
         .sheet(isPresented: $showsFormat) { CameraFormatSheet(model: model) }
@@ -182,8 +194,9 @@ struct CameraWorkspace: View {
         .reservedRegionHeader()
     }
 
-    private var interfaceToggle: some View {
+    var interfaceToggle: some View {
         Button {
+            if phone { phonePanel = nil }
             withAnimation(.easeInOut(duration: 0.2)) { model.toggleInterface() }
         } label: {
             Image(systemName: model.interfaceHidden ? "eye" : "eye.slash")
@@ -244,7 +257,7 @@ struct CameraWorkspace: View {
         .disabled(!model.canConfigure).accessibilityLabel("Choose camera lens")
     }
 
-    @ViewBuilder private var recordingTime: some View {
+    @ViewBuilder var recordingTime: some View {
         if model.isRecording {
             HStack(spacing: 5) {
                 Circle().fill(.red).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -257,7 +270,7 @@ struct CameraWorkspace: View {
         }
     }
 
-    private var preview: some View {
+    var preview: some View {
         GeometryReader { geometry in
             let rect = CameraGeometry.fittedRect(image: model.previewSize, in: geometry.size)
             ZStack {
@@ -304,7 +317,7 @@ struct CameraWorkspace: View {
                 model.setZoom((pinchStart ?? 1) * value.magnification, gesture: true)
             }.onEnded { _ in pinchStart = nil; model.endZoomGesture() })
             .overlay(alignment: .top) {
-                if model.configuration != nil, !model.interfaceHidden {
+                if !phone, model.configuration != nil, !model.interfaceHidden {
                     VStack(spacing: 6) {
                         CameraLiveDashboard(model: model, pro: proControls, selected: showsPanel && tool.isManual ? tool : nil) { selected in
                             withAnimation(.easeInOut(duration: 0.18)) {
@@ -320,12 +333,12 @@ struct CameraWorkspace: View {
                 }
             }
             .overlay(alignment: geometry.size.height > 320 ? .trailing : .bottomTrailing) {
-                if model.renderer != nil, !scopeExpanded, !model.interfaceHidden {
+                if !phone, model.renderer != nil, !scopeExpanded, !model.interfaceHidden {
                     CameraZoomControls(model: model, vertical: geometry.size.height > 320).padding(8)
                 }
             }
             .overlay(alignment: .topLeading) {
-                if model.scopeSettings.isEnabled, model.renderer != nil, !model.interfaceHidden, geometry.size.height > 150,
+                if !phone, model.scopeSettings.isEnabled, model.renderer != nil, !model.interfaceHidden, geometry.size.height > 150,
                    model.phase == .ready || model.isRecording {
                     let frame = CameraScopeLayout.frame(in: rect, viewport: geometry.size, expanded: scopeExpanded, topInset: 74)
                     CameraScopesView(model: model, expanded: scopeExpanded, showsIntensity: frame.height >= 170) {
@@ -339,7 +352,7 @@ struct CameraWorkspace: View {
                 }
             }
             .overlay(alignment: .top) {
-                if let notice = model.notice, !model.interfaceHidden {
+                if !phone, let notice = model.notice, !model.interfaceHidden {
                     Label(notice, systemImage: "checkmark.circle.fill")
                         .font(AppTypography.callout).padding(12)
                         .background(AppColors.surfaceRaised, in: Capsule()).padding(8)
@@ -417,12 +430,9 @@ struct CameraWorkspace: View {
         }
     }
 
-    private var looksPanel: some View {
+    var looksPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Search looks", text: $lookSearch)
-                .textFieldStyle(.plain).font(AppTypography.callout)
-                .padding(10).background(AppColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel("Search camera looks").disabled(model.isRecording)
+            if !phone { lookSearchField }
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     lookButton(name: String(localized: "Original"), selected: model.currentLook == nil, premium: false) { model.selectLook(nil) }
@@ -452,6 +462,13 @@ struct CameraWorkspace: View {
         }
     }
 
+    var lookSearchField: some View {
+        TextField("Search looks", text: $lookSearch)
+            .textFieldStyle(.plain).font(AppTypography.callout)
+            .padding(10).background(AppColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityLabel("Search camera looks").disabled(model.isRecording)
+    }
+
     private func lookButton(name: String, selected: Bool, premium: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
@@ -460,26 +477,34 @@ struct CameraWorkspace: View {
                 Text(name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
                 if premium { Text("PRO").font(.system(size: 8, weight: .bold)).foregroundStyle(ProStyle.gold) }
             }
-            .frame(width: 100, height: 66)
+            .frame(width: 100, height: phone ? 62 : 66)
             .background(selected ? AppColors.accentMuted : AppColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? AppColors.accent : AppColors.border, lineWidth: 1))
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var exposurePanel: some View {
+    private var shutterUnits: some View {
+        HStack {
+            Text("Shutter").font(AppTypography.headline)
+            Spacer(minLength: 8)
+            Picker("Shutter unit", selection: Binding(get: { model.shutterUnit }, set: model.setShutterUnit)) {
+                ForEach(CameraShutterUnit.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented).frame(width: 150)
+        }.frame(minHeight: 44)
+    }
+
+    var exposurePanel: some View {
         VStack(spacing: 12) {
-            controlMode("Exposure", manual: Binding(get: { model.controls.manualExposure }, set: model.setManualExposure))
-                .disabled(model.configuration?.limits.supportsExposure != true)
+            if !phone {
+                controlMode("Exposure", manual: Binding(get: { model.controls.manualExposure }, set: model.setManualExposure))
+                    .disabled(model.configuration?.limits.supportsExposure != true)
+            }
             if model.controls.manualExposure, let limits = model.configuration?.limits, let fps = model.configuration?.selected.fps {
                 let shutterRange = limits.shutterRange(fps: fps)
-                cameraRuler("ISO", value: control(\.iso), scale: .iso(limits.iso)) { "\(Int($0.rounded()))" }
-                HStack {
-                    Text("Shutter").font(AppTypography.headline)
-                    Spacer(minLength: 8)
-                    Picker("Shutter unit", selection: Binding(get: { model.shutterUnit }, set: model.setShutterUnit)) {
-                        ForEach(CameraShutterUnit.allCases) { Text($0.title).tag($0) }
-                    }.pickerStyle(.segmented).frame(width: 150)
-                }.frame(minHeight: 44)
+                if phonePanel != .shutter {
+                    cameraRuler("ISO", value: control(\.iso), scale: .iso(limits.iso)) { "\(Int($0.rounded()))" }
+                }
+                if !phone { shutterUnits }
                 if model.shutterUnit == .angle {
                     let degreesPerSecond = Double(fps) * 360
                     let angleRange = (shutterRange.lowerBound * degreesPerSecond)...(shutterRange.upperBound * degreesPerSecond)
@@ -493,6 +518,10 @@ struct CameraWorkspace: View {
                 } else {
                     cameraRuler("Shutter speed", value: Binding(get: { model.controls.shutterSeconds }, set: model.setShutterSpeed),
                                 scale: .shutter(shutterRange, fps: fps), format: CameraGeometry.shutterLabel)
+                }
+                if phone { shutterUnits }
+                if phonePanel == .shutter {
+                    cameraRuler("ISO", value: control(\.iso), scale: .iso(limits.iso)) { "\(Int($0.rounded()))" }
                 }
                 HStack(spacing: 8) {
                     ForEach([90, 180, 360], id: \.self) { angle in
@@ -510,18 +539,23 @@ struct CameraWorkspace: View {
                 Text("ISO \(Int(model.telemetry.iso)) · \(CameraGeometry.shutterLabel(model.telemetry.shutter))")
                     .font(AppTypography.caption).foregroundStyle(AppColors.textSecondary)
             }
-            Menu {
-                ForEach(CameraFlicker.allCases) { flicker in
-                    Button { model.setFlicker(flicker) } label: {
-                        if model.controls.flicker == flicker { Label(flicker.title, systemImage: "checkmark") }
-                        else { Text(flicker.title) }
+            if phone {
+                Text("Flicker reduction").font(AppTypography.caption).foregroundStyle(AppColors.textSecondary)
+                phoneFlickerOptions
+            } else {
+                Menu {
+                    ForEach(CameraFlicker.allCases) { flicker in
+                        Button { model.setFlicker(flicker) } label: {
+                            if model.controls.flicker == flicker { Label(flicker.title, systemImage: "checkmark") }
+                            else { Text(flicker.title) }
+                        }
+                        .disabled(flicker != .off && flicker.duration(fps: model.configuration?.selected.fps ?? 30,
+                            range: model.configuration?.limits.shutterRange(fps: model.configuration?.selected.fps ?? 30) ?? (1.0 / 8000)...(1.0 / 30)) == nil)
                     }
-                    .disabled(flicker != .off && flicker.duration(fps: model.configuration?.selected.fps ?? 30,
-                        range: model.configuration?.limits.shutterRange(fps: model.configuration?.selected.fps ?? 30) ?? (1.0 / 8000)...(1.0 / 30)) == nil)
-                }
-            } label: { guideMenuLabel("Flicker reduction", value: model.controls.flicker.title, symbol: "lightbulb") }
-                .buttonStyle(.plain)
-                .disabled(model.configuration?.limits.supportsExposure != true)
+                } label: { guideMenuLabel("Flicker reduction", value: model.controls.flicker.title, symbol: "lightbulb") }
+                    .buttonStyle(.plain)
+                    .disabled(model.configuration?.limits.supportsExposure != true)
+            }
             Text(model.controls.flicker == .off
                  ? String(localized: "Angle follows frame rate. Flicker presets lock exposure to whole lighting cycles.")
                  : String(localized: "\(model.controls.flicker.title) · \(CameraGeometry.shutterLabel(model.controls.shutterSeconds)). ISO is manual. Some LEDs may still flicker."))
@@ -530,10 +564,12 @@ struct CameraWorkspace: View {
             .disabled(model.phase != .ready && model.phase != .recording)
     }
 
-    private var whiteBalancePanel: some View {
+    var whiteBalancePanel: some View {
         VStack(spacing: 12) {
-            controlMode("White balance", manual: Binding(get: { model.controls.manualWhiteBalance }, set: model.setManualWhiteBalance))
-                .disabled(model.configuration?.limits.supportsWhiteBalance != true)
+            if !phone {
+                controlMode("White balance", manual: Binding(get: { model.controls.manualWhiteBalance }, set: model.setManualWhiteBalance))
+                    .disabled(model.configuration?.limits.supportsWhiteBalance != true)
+            }
             Group {
                 cameraRuler("Temperature", value: control(\.temperature) {
                     model.controls.manualWhiteBalance ? nil : model.telemetry.temperature
@@ -548,10 +584,12 @@ struct CameraWorkspace: View {
             .disabled(model.phase != .ready && model.phase != .recording)
     }
 
-    private var focusPanel: some View {
+    var focusPanel: some View {
         VStack(spacing: 12) {
-            controlMode("Focus", manual: Binding(get: { model.controls.manualFocus }, set: model.setManualFocus))
-                .disabled(model.configuration?.limits.supportsFocus != true)
+            if !phone {
+                controlMode("Focus", manual: Binding(get: { model.controls.manualFocus }, set: model.setManualFocus))
+                    .disabled(model.configuration?.limits.supportsFocus != true)
+            }
             cameraRuler("Near → Far", value: control(\.focus) {
                 model.controls.manualFocus ? nil : model.telemetry.focus
             }, scale: .init(range: 0...1, step: 0.01, labelEvery: 5)) { String(format: "%.0f%%", $0 * 100) }
@@ -578,26 +616,34 @@ struct CameraWorkspace: View {
                     ForEach(CameraFrameGuide.allCases) { frame in Text(frame.title).tag(frame) }
                 }
             } label: { guideMenuLabel("Frame", value: model.guides.frame.title, symbol: "aspectratio") }
-            Toggle("Center crosshair", isOn: $model.guides.center)
-            Toggle("90% safe area", isOn: $model.guides.safeArea)
-            Toggle("Horizon level", isOn: $model.guides.level).disabled(!model.level.isAvailable)
-            if !model.level.isAvailable {
-                Text("Motion sensing is unavailable on this device.").font(.caption2).foregroundStyle(AppColors.textTertiary)
-            }
+            compositionToggles
             AppDivider()
             Text("Exposure & monitoring").font(AppTypography.headline)
-            Picker("Exposure aid", selection: $model.assist.mode) {
-                ForEach(ViewerAssist.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
-            if model.assist.mode == .zebras {
-                cameraSlider("Zebra threshold", value: $model.assist.zebraThreshold, range: 50...100,
-                             label: "\(Int(model.assist.zebraThreshold))%")
-            }
-            Toggle("Live scope", isOn: $model.scopeSettings.isEnabled)
+            exposureAids
             CameraPeakingControls(assist: $model.assist)
             Text("Guides help you compose. They never crop the recording. Exposure aids measure the displayed look.")
                 .font(.caption2).foregroundStyle(AppColors.textTertiary).fixedSize(horizontal: false, vertical: true)
         }.font(AppTypography.callout).tint(AppColors.accent).buttonStyle(.plain)
+    }
+
+    @ViewBuilder var compositionToggles: some View {
+        Toggle("Center crosshair", isOn: $model.guides.center)
+        Toggle("90% safe area", isOn: $model.guides.safeArea)
+        Toggle("Horizon level", isOn: $model.guides.level).disabled(!model.level.isAvailable)
+        if !model.level.isAvailable {
+            Text("Motion sensing is unavailable on this device.").font(.caption2).foregroundStyle(AppColors.textTertiary)
+        }
+    }
+
+    @ViewBuilder var exposureAids: some View {
+        Picker("Exposure aid", selection: $model.assist.mode) {
+            ForEach(ViewerAssist.allCases) { Text($0.title).tag($0) }
+        }.pickerStyle(.segmented)
+        if model.assist.mode == .zebras {
+            cameraSlider("Zebra threshold", value: $model.assist.zebraThreshold, range: 50...100,
+                         label: "\(Int(model.assist.zebraThreshold))%")
+        }
+        Toggle("Live scope", isOn: $model.scopeSettings.isEnabled)
     }
 
     private func guideMenuLabel(_ title: LocalizedStringKey, value: String, symbol: String) -> some View {
@@ -638,7 +684,7 @@ struct CameraWorkspace: View {
                              format: @escaping (Double) -> String) -> some View {
         CameraRulerPicker(title: title, value: value, scale: scale,
                           feedbackEnabled: model.phase == .ready && !model.checkingRecordingAccess,
-                          soundsEnabled: rulerSounds, format: format)
+                          soundsEnabled: rulerSounds, compact: phone, format: format)
     }
 
     private func cameraSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, label: String) -> some View {
@@ -647,6 +693,24 @@ struct CameraWorkspace: View {
                 .font(AppTypography.caption)
             Slider(value: value, in: range).frame(minHeight: 44).accessibilityLabel(Text(LocalizedStringKey(title))).accessibilityValue(label)
         }
+    }
+
+    var recordButton: some View {
+        Button { Task { await model.toggleRecording() } } label: {
+            ZStack {
+                Circle().stroke(.white.opacity(0.9), lineWidth: 3).frame(width: 66, height: 66)
+                if model.phase == .starting || model.phase == .finishing || model.checkingRecordingAccess { ProgressView().tint(.white) }
+                else {
+                    RoundedRectangle(cornerRadius: model.phase == .recording ? 5 : 28)
+                        .fill(.red).frame(width: model.phase == .recording ? 26 : 54, height: model.phase == .recording ? 26 : 54)
+                }
+            }.frame(width: 76, height: 76).contentShape(Circle())
+        }
+        .overlay(alignment: .bottom) {
+            if !store.hasPro && !model.isRecording { ProBadge(compact: true).offset(y: 2) }
+        }
+        .buttonStyle(.plain).disabled((!model.canRecord && model.phase != .recording) || model.checkingRecordingAccess)
+        .accessibilityLabel(model.phase == .recording ? String(localized: "Stop recording") : store.hasPro ? String(localized: "Start recording") : String(localized: "Unlock camera recording with Pro"))
     }
 
     private var recordBar: some View {
@@ -658,21 +722,7 @@ struct CameraWorkspace: View {
                            let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     })
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button { Task { await model.toggleRecording() } } label: {
-                    ZStack {
-                        Circle().stroke(.white.opacity(0.9), lineWidth: 3).frame(width: 66, height: 66)
-                        if model.phase == .starting || model.phase == .finishing || model.checkingRecordingAccess { ProgressView().tint(.white) }
-                        else {
-                            RoundedRectangle(cornerRadius: model.phase == .recording ? 5 : 28)
-                                .fill(.red).frame(width: model.phase == .recording ? 26 : 54, height: model.phase == .recording ? 26 : 54)
-                        }
-                    }.frame(width: 76, height: 76).contentShape(Circle())
-                }
-                .overlay(alignment: .bottom) {
-                    if !store.hasPro && !model.isRecording { ProBadge(compact: true).offset(y: 2) }
-                }
-                .buttonStyle(.plain).disabled((!model.canRecord && model.phase != .recording) || model.checkingRecordingAccess)
-                .accessibilityLabel(model.phase == .recording ? String(localized: "Stop recording") : store.hasPro ? String(localized: "Start recording") : String(localized: "Unlock camera recording with Pro"))
+                recordButton
                 CameraStorageIndicator(estimate: model.recordingEstimate, freeBytes: model.telemetry.freeBytes)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }

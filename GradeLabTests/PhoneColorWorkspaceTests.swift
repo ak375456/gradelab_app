@@ -108,6 +108,7 @@ final class PhoneColorWorkspaceTests: XCTestCase {
 
     func testLayerFilmAndScenePanels() throws {
         let model = try makeModel()
+        XCTAssertEqual(Array(model.availablePanels.suffix(7)), [.lut, .skin, .palette, .layers, .scene, .filmLab, .match])
         model.settings = GradeSettings(adjustmentLayers: [AdjustmentLayer(name: "Linked correction", linked: true)],
                                        filmPrint: FilmStock.tungsten.recipe)
         for width in [320, 660] {
@@ -283,6 +284,7 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         let project = ImageProject(displayName: "Color photo", asset: .init(id: UUID(), url: url,
                                                                           metadata: try ImageMetadataReader.read(url: url)))
         let model = try ImageEditorViewModel(project: project)
+        XCTAssertEqual(Array(model.availablePanels.suffix(5)), [.lut, .skin, .palette, .layers, .filmLab])
         let panel = GradingControls(model: model, usesCompactLayout: true, onToggleExpanded: {})
         try host(panel, size: CGSize(width: 393, height: 300), name: "photo-compact-color") { view in
             try self.assertNoHorizontalOverflow(view)
@@ -328,6 +330,66 @@ final class PhoneColorWorkspaceTests: XCTestCase {
                        imageProjectStore: ImageProjectStore(rootURL: root))
     }
 
+    func testHomeLayouts() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProjectStore(rootURL: root)
+        let sample = try XCTUnwrap(Bundle.main.url(forResource: "onboarding-1-before", withExtension: "mp4"))
+        for name in ["HomeCoast", "HomeFilm"] {
+            var project = VideoProject(sourceURL: sample, displayName: "A long project title — " + name,
+                                       metadata: makeVideoMetadata(durationSeconds: 24))
+            let url = try await store.thumbnailURL(for: project.id)
+            try XCTUnwrap(UIImage(named: name)?.jpegData(compressionQuality: 0.8)).write(to: url)
+            project.thumbnailFileName = url.path
+            try await store.save(project)
+        }
+        let coordinator = eventCoordinator(root: root)
+        // The synchronous rendering harness occupies the main actor, so let
+        // the coordinator finish its asynchronous library load first.
+        for _ in 0..<100 where coordinator.projects.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        for name in ["HomeCoast", "HomeCinema", "HomeFilm", "HomeAuto"] {
+            XCTAssertNotNil(UIImage(named: name))
+        }
+        for width in [320, 393, 844, 1024] {
+            // Exercise both action layouts on Catalyst without requiring a camera.
+            try host(HomeView(coordinator: coordinator, openCamera: width < 760 ? {} : nil),
+                     size: CGSize(width: width, height: 850),
+                     name: "home-\(width)") { try self.assertNoHorizontalOverflow($0) }
+        }
+        XCTAssertEqual(coordinator.projects.count, 2)
+        try host(HomeView(coordinator: coordinator, openCamera: {}).dynamicTypeSize(.accessibility2),
+                 size: CGSize(width: 320, height: 800), name: "home-large") {
+            try self.assertNoHorizontalOverflow($0)
+        }
+    }
+
+    func testSampleOpensEditableCopyAndAutoGradeUndoesInOneStep() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coordinator = eventCoordinator(root: root)
+        coordinator.trySampleClip()
+        for _ in 0..<200 where coordinator.screen == .analyzing {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(coordinator.screen, .editor, coordinator.alert?.message ?? "")
+        XCTAssertEqual(coordinator.requestedPanel, .lut)
+        let model = try XCTUnwrap(coordinator.editorModel)
+        XCTAssertTrue(model.project.sourceURL.path.hasPrefix(root.path))
+        XCTAssertEqual(coordinator.projects.count, 1)
+        let original = model.project.timeline
+        let result = await model.applyAutoGrade()
+        XCTAssertNotNil(result)
+        XCTAssertEqual(model.settings.layers.last?.id, result)
+        XCTAssertEqual(model.settings.layers.last?.active, true)
+        model.undo()
+        XCTAssertEqual(model.project.timeline, original)
+        XCTAssertFalse(model.canUndo)
+        coordinator.showHome()
+        XCTAssertNil(coordinator.requestedPanel)
+    }
+
     func testCinemaDNAEventLandingAndURLValidation() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -335,10 +397,10 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         for route in ["https://cinema-dna", "gradelab://other", "gradelab://cinema-dna/file",
                       "gradelab://cinema-dna?project=123", "gradelab://cinema-dna#other"] {
             coordinator.handleEventURL(try XCTUnwrap(URL(string: route)))
-            XCTAssertFalse(coordinator.cinemaDNARequested)
+            XCTAssertNil(coordinator.requestedPanel)
         }
         coordinator.handleEventURL(try XCTUnwrap(URL(string: "GradeLab://Cinema-DNA/")))
-        XCTAssertTrue(coordinator.cinemaDNARequested)
+        XCTAssertEqual(coordinator.requestedPanel, .cinemaDNA)
         XCTAssertEqual(coordinator.screen, .home)
         for size in [CGSize(width: 320, height: 603), CGSize(width: 844, height: 390)] {
             try host(HomeView(coordinator: coordinator), size: size, name: "dna-link-\(Int(size.width))") { view in
@@ -365,12 +427,12 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         XCTAssertEqual(coordinator.screen, .editor)
         let model = try XCTUnwrap(coordinator.editorModel)
         let original = model.project
-        let request = Binding(get: { coordinator.cinemaDNARequested }, set: { coordinator.cinemaDNARequested = $0 })
+        let request = Binding(get: { coordinator.requestedPanel }, set: { coordinator.requestedPanel = $0 })
         let editor = EditorView(model: model, onBack: { _ in }, onShowSource: {}, onSettingsChanged: { _, _ in },
-                                cinemaDNARequest: request)
+                                panelRequest: request)
         try host(editor, size: CGSize(width: 393, height: 800), name: "dna-link-video") { _ in
             XCTAssertEqual(model.selectedPanel, .cinemaDNA)
-            XCTAssertFalse(coordinator.cinemaDNARequested)
+            XCTAssertNil(coordinator.requestedPanel)
             XCTAssertEqual(model.project, original)
             XCTAssertFalse(model.canUndo)
         }
@@ -379,7 +441,7 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         coordinator.openProject(project)
         XCTAssertEqual(coordinator.screen, .editor)
         coordinator.showHome()
-        XCTAssertFalse(coordinator.cinemaDNARequested)
+        XCTAssertNil(coordinator.requestedPanel)
         coordinator.openProject(project)
         XCTAssertEqual(coordinator.screen, .source)
     }
@@ -401,13 +463,13 @@ final class PhoneColorWorkspaceTests: XCTestCase {
         let model = try XCTUnwrap(coordinator.imageEditorModel)
         let original = model.project
         coordinator.handleEventURL(try XCTUnwrap(URL(string: "gradelab://cinema-dna")))
-        let request = Binding(get: { coordinator.cinemaDNARequested }, set: { coordinator.cinemaDNARequested = $0 })
+        let request = Binding(get: { coordinator.requestedPanel }, set: { coordinator.requestedPanel = $0 })
         let editor = ImageEditorView(model: model, onBack: { _ in }, onSettingsChanged: { _, _ in },
-                                     cinemaDNARequest: request)
+                                     panelRequest: request)
         try host(editor, size: CGSize(width: 393, height: 800), name: "dna-link-photo") { _ in
             XCTAssertTrue(coordinator.imageEditorModel === model)
             XCTAssertEqual(model.selectedPanel, .cinemaDNA)
-            XCTAssertFalse(coordinator.cinemaDNARequested)
+            XCTAssertNil(coordinator.requestedPanel)
             XCTAssertEqual(model.project, original)
             XCTAssertFalse(model.canUndo)
         }

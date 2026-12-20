@@ -10,7 +10,7 @@ struct EditorView: View {
     let onBack: (VideoProject) -> Void
     let onShowSource: () -> Void
     let onSettingsChanged: (VideoProject, Bool) -> Void
-    var cinemaDNARequest: Binding<Bool> = .constant(false)
+    var panelRequest: Binding<GradePanel?> = .constant(nil)
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -740,18 +740,18 @@ struct EditorView: View {
             canPresent: scenePhase == .active && shortcutsEnabled && !model.isPreparingTimeline && !model.isImporting,
             settingsMenuTitle: String(localized: "Settings"),
             onOpenSettings: { settingsSheet = true })
-        .onChange(of: cinemaDNARequest.wrappedValue && shortcutsEnabled && !model.isImporting,
+        .onChange(of: panelRequest.wrappedValue != nil && shortcutsEnabled && !model.isImporting,
                   initial: true) { _, requested in
-            guard requested else { return }
-            cinemaDNARequest.wrappedValue = false
+            guard requested, let panel = panelRequest.wrappedValue else { return }
+            panelRequest.wrappedValue = nil
             guard model.canGrade else {
-                model.showStatus(String(localized: "Select an unlocked clip, then open Color → Cinema DNA."))
+                model.showStatus(String(localized: "Select an unlocked clip, then open Color → \(panel.title)."))
                 return
             }
             model.playback.pause()
             model.selectMask(nil)
             select(.color)
-            model.selectedPanel = .cinemaDNA
+            model.selectedPanel = panel
             gradeScrollPosition.scrollTo(edge: .top)
         }
         .onChange(of: colorMode) { _, active in if !active { colorControlsExpanded = false } }

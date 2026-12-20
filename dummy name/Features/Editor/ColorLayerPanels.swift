@@ -14,9 +14,34 @@ extension EditorViewModel {
     }
 }
 
+extension GradingModel {
+    /// Sample the selected picture including its current grade. Analysis never
+    /// writes to a different clip, or over edits made while the GPU was busy.
+    func applyAutoGrade() async -> UUID? {
+        guard let subject = gradeSubjectID, canGrade, !isEditingMaskGrade,
+              settings.layers.count < AdjustmentLayer.limit else { return nil }
+        let base = settings
+        guard let source = await cinemaFrame(), !Task.isCancelled,
+              let preview = try? LookPreviewRenderer(context: renderer.metalContext,
+                                                      colorSpace: ImageDecoder.workingColorSpace) else { return nil }
+        let result = await Task.detached(priority: .userInitiated) { () -> AdjustmentLayer? in
+            guard let input = preview.makeSourceTexture(from: source, maximumEdge: 360),
+                  let frame = preview.render(settings: base, source: input)?.cgImage else { return nil }
+            return CinemaDNA.autoGrade(CinemaDNAPanel<Self>.pixels(frame))
+        }.value
+        guard !Task.isCancelled, let layer = result, gradeSubjectID == subject,
+              canGrade, !isEditingMaskGrade, settings == base else { return nil }
+        var grade = base
+        grade.layers.append(layer)
+        setToolGrade(grade, panel: .layers, dragging: false)
+        return layer.id
+    }
+}
+
 struct AdjustmentLayersPanel<Model: GradingModel>: View {
     @ObservedObject var model: Model
     @State private var selection: UUID?
+    @State private var grading: Task<Void, Never>?
     @State private var dragging = false
     @State private var deleting: AdjustmentLayer?
     @State private var renaming: AdjustmentLayer?
@@ -49,6 +74,28 @@ struct AdjustmentLayersPanel<Model: GradingModel>: View {
                     Button { add([]) } label: { addLabel }.disabled(layers.count >= AdjustmentLayer.limit)
                 }
             }
+            Button {
+                editor?.playback.pause()
+                grading = Task {
+                    let id = await model.applyAutoGrade()
+                    guard !Task.isCancelled else { return }
+                    grading = nil
+                    if let id { selection = id }
+                    else { model.editError = String(localized: "Couldn’t analyze this picture. Choose a visible frame and try again.") }
+                }
+            } label: {
+                HStack {
+                    if grading != nil { ProgressView().controlSize(.small) }
+                    Label("Auto Grade", systemImage: "wand.and.stars")
+                }
+                .font(AppTypography.bodyEmphasized)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(AppColors.accent)
+                .background(AppColors.accentMuted, in: RoundedRectangle(cornerRadius: AppCornerRadius.control))
+            }
+            .buttonStyle(.plain)
+            .disabled(grading != nil || layers.count >= AdjustmentLayer.limit || dragging)
+            .accessibilityHint("Adds an editable color correction layer")
             if layers.isEmpty {
                 Text("Add a layer to adjust the picture without changing the base grade. Layers apply in list order.")
                     .font(.subheadline).foregroundStyle(AppColors.textSecondary)
@@ -93,7 +140,11 @@ struct AdjustmentLayersPanel<Model: GradingModel>: View {
                 Text("Six layers per picture. Remove a layer to add another.").font(.caption)
             }
         }.disabled(!model.canGrade || model.isEditingMaskGrade)
-        .onDisappear { if dragging { model.flushGradeHistory() } }
+        .onDisappear {
+            grading?.cancel()
+            grading = nil
+            if dragging { model.flushGradeHistory() }
+        }
         .sheet(isPresented: $choosing) {
             if let editor {
                 NavigationStack {

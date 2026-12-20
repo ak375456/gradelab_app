@@ -46,7 +46,7 @@ struct CameraAudioMeter: View {
             }
     }
 
-    private var panel: some View {
+    var panel: some View {
         VStack(alignment: .leading, spacing: 4) {
             Group {
                 if hasAudio {
@@ -59,57 +59,7 @@ struct CameraAudioMeter: View {
             .foregroundStyle(hasAudio ? AppColors.textPrimary : AppColors.warning)
             .lineLimit(1).minimumScaleFactor(0.75)
 
-            Canvas { context, size in
-                let gutter: CGFloat = 12
-                let width = max(0, size.width - gutter - 1)
-                let rowHeight: CGFloat = 9
-                let yellowStart = width * CameraAudioScale.position(-10)
-                let redStart = width * CameraAudioScale.position(0)
-                let zones: [(CGFloat, CGFloat, Color)] = [
-                    (0, yellowStart, green), (yellowStart, redStart, yellow), (redStart, width, red)
-                ]
-                for channel in 0..<2 {
-                    let y = CGFloat(channel) * 12 + 1
-                    let available = hasAudio && channel < levels.count
-                    let db = available ? Double(levels[channel]) : -.infinity
-                    let fill = width * CameraAudioScale.position(db)
-                    let bar = CGRect(x: gutter, y: y, width: width, height: rowHeight)
-                    context.fill(Path(bar.insetBy(dx: -1, dy: -1)), with: .color(.black))
-                    for (start, end, color) in zones {
-                        let region = CGRect(x: gutter + start, y: y, width: end - start, height: rowHeight)
-                        context.fill(Path(region), with: .color(color.opacity(hasAudio ? 0.23 : 0.07)))
-                        if available, fill > start {
-                            let active = CGRect(x: gutter + start, y: y, width: min(fill, end) - start, height: rowHeight)
-                            context.fill(Path(active), with: .color(color))
-                        }
-                    }
-                    for edge in [yellowStart, redStart] {
-                        context.fill(Path(CGRect(x: gutter + edge - 0.5, y: y, width: 1, height: rowHeight)), with: .color(.black))
-                    }
-                    if available, db >= 0 {
-                        context.fill(Path(CGRect(x: gutter + redStart, y: y, width: 2, height: rowHeight)), with: .color(red))
-                    }
-                    // A missing second channel stays explicitly unavailable.
-                    if hasAudio, levels.count == 1, channel == 1 {
-                        context.draw(Text("—").font(.system(size: 8)).foregroundStyle(AppColors.textTertiary),
-                                     at: CGPoint(x: gutter + width / 2, y: y + rowHeight / 2))
-                    }
-                    context.draw(Text("\(channel + 1)").font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(available ? AppColors.textPrimary : AppColors.textTertiary),
-                        at: CGPoint(x: 4, y: y + rowHeight / 2))
-                }
-                let fullScale = width >= 190
-                let compactMarks: [Double] = width >= 100 ? [-45, -20, -10, 0] : [-45, -10, 0]
-                let marks = CameraAudioScale.marks.filter { fullScale || compactMarks.contains($0.db) }
-                for mark in marks {
-                    let x = gutter + width * mark.position
-                    context.fill(Path(CGRect(x: x - 0.5, y: 24, width: 1, height: 2)), with: .color(.white.opacity(0.65)))
-                    let anchor: UnitPoint = mark.position == 0 ? .topLeading : mark.position == 1 ? .topTrailing : .top
-                    context.draw(Text("\(Int(mark.db))").font(.system(size: 8, weight: .medium, design: .monospaced))
-                        .foregroundStyle(AppColors.textSecondary), at: CGPoint(x: x, y: 28), anchor: anchor)
-                }
-            }
-            .frame(height: 38)
+            lanes(compact: false).frame(height: 38)
             if !hasAudio {
                 Text("Enable in Settings").font(.system(size: 9)).foregroundStyle(AppColors.warning).lineLimit(1)
             }
@@ -123,7 +73,61 @@ struct CameraAudioMeter: View {
         .accessibilityValue(accessibilityReading)
     }
 
-    private var accessibilityReading: String {
+    func lanes(compact: Bool) -> some View {
+        Canvas { context, size in
+            let gutter: CGFloat = 12
+            let width = max(0, size.width - gutter - 1)
+            let rowHeight: CGFloat = 9
+            let yellowStart = width * CameraAudioScale.position(-10)
+            let redStart = width * CameraAudioScale.position(0)
+            let zones: [(CGFloat, CGFloat, Color)] = [
+                (0, yellowStart, green), (yellowStart, redStart, yellow), (redStart, width, red)
+            ]
+            for channel in 0..<2 {
+                let y = CGFloat(channel) * 12 + 1
+                let available = hasAudio && channel < levels.count
+                let db = available ? Double(levels[channel]) : -.infinity
+                let fill = width * CameraAudioScale.position(db)
+                let bar = CGRect(x: gutter, y: y, width: width, height: rowHeight)
+                context.fill(Path(bar.insetBy(dx: -1, dy: -1)), with: .color(.black))
+                for (start, end, color) in zones {
+                    let region = CGRect(x: gutter + start, y: y, width: end - start, height: rowHeight)
+                    context.fill(Path(region), with: .color(color.opacity(hasAudio ? 0.23 : 0.07)))
+                    if available, fill > start {
+                        let active = CGRect(x: gutter + start, y: y, width: min(fill, end) - start, height: rowHeight)
+                        context.fill(Path(active), with: .color(color))
+                    }
+                }
+                for edge in [yellowStart, redStart] {
+                    context.fill(Path(CGRect(x: gutter + edge - 0.5, y: y, width: 1, height: rowHeight)), with: .color(.black))
+                }
+                if available, db >= 0 {
+                    context.fill(Path(CGRect(x: gutter + redStart, y: y, width: 2, height: rowHeight)), with: .color(red))
+                }
+                // A missing second channel stays explicitly unavailable.
+                if hasAudio, levels.count == 1, channel == 1 {
+                    context.draw(Text("—").font(.system(size: 8)).foregroundStyle(AppColors.textTertiary),
+                                 at: CGPoint(x: gutter + width / 2, y: y + rowHeight / 2))
+                }
+                context.draw(Text("\(channel + 1)").font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(available ? AppColors.textPrimary : AppColors.textTertiary),
+                    at: CGPoint(x: 4, y: y + rowHeight / 2))
+            }
+            guard !compact else { return }
+            let fullScale = width >= 190
+            let compactMarks: [Double] = width >= 100 ? [-45, -20, -10, 0] : [-45, -10, 0]
+            let marks = CameraAudioScale.marks.filter { fullScale || compactMarks.contains($0.db) }
+            for mark in marks {
+                let x = gutter + width * mark.position
+                context.fill(Path(CGRect(x: x - 0.5, y: 24, width: 1, height: 2)), with: .color(.white.opacity(0.65)))
+                let anchor: UnitPoint = mark.position == 0 ? .topLeading : mark.position == 1 ? .topTrailing : .top
+                context.draw(Text("\(Int(mark.db))").font(.system(size: 8, weight: .medium, design: .monospaced))
+                    .foregroundStyle(AppColors.textSecondary), at: CGPoint(x: x, y: 28), anchor: anchor)
+            }
+        }
+    }
+
+    var accessibilityReading: String {
         guard hasAudio else { return "" }
         guard !levels.isEmpty else { return String(localized: "Waiting for microphone levels") }
         return levels.prefix(2).enumerated().map { channel, level in

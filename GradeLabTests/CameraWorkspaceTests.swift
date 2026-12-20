@@ -6,6 +6,71 @@ import XCTest
 
 @MainActor
 final class CameraWorkspaceTests: XCTestCase {
+    func testPhoneCameraKeepsControlsOutsideAllFrameGuides() {
+        for (width, height) in [(320, 480), (375, 647), (393, 759), (430, 839), (568, 300), (734, 372), (844, 390)] {
+            let size = CGSize(width: width, height: height)
+            for large in [false, true] {
+                let layout = PhoneCameraLayout(size: size, largeText: large)
+                let regions = [layout.header, layout.tools, layout.record]
+                XCTAssertGreaterThanOrEqual(layout.tools.height, 110)
+                XCTAssertGreaterThanOrEqual(layout.record.height, 76)
+                for (index, region) in regions.enumerated() {
+                    XCTAssertTrue(CGRect(origin: .zero, size: size).contains(region))
+                    XCTAssertFalse(layout.preview.intersects(region))
+                    for other in regions.dropFirst(index + 1) { XCTAssertFalse(other.intersects(region)) }
+                }
+                for image in [CGSize(width: 9, height: 16), CGSize(width: 16, height: 9), CGSize(width: 4, height: 3)] {
+                    let picture = CameraGeometry.fittedRect(image: image, in: layout.preview.size)
+                        .offsetBy(dx: layout.preview.minX, dy: layout.preview.minY)
+                    for guide in CameraFrameGuide.allCases {
+                        let frame = CameraGeometry.guideRect(aspect: guide.aspect, image: picture)
+                        XCTAssertTrue(layout.preview.insetBy(dx: -0.001, dy: -0.001).contains(frame))
+                    }
+                }
+            }
+        }
+    }
+
+    func testPhoneZoomIncludesCustomValueAndRespectsActiveLensRange() throws {
+        let model = CameraViewModel()
+        model.receive(.configured(configuration()))
+        let lens = try XCTUnwrap(model.currentLens)
+        let stops = PhoneZoomBar.stops(model.zoomStops, lens: lens, range: 1...4, current: 2.5, capacity: 6)
+        XCTAssertEqual(stops.map(\.display), [0.5, 1, 2, 2.5, 3])
+        XCTAssertEqual(stops.first?.lensID, "wide")
+        XCTAssertEqual(stops[3].lensID, "main")
+        XCTAssertEqual(stops[3].factor, 2.5)
+    }
+
+    func testPhoneZoomTimesOutAndKeepsCustomValue() async throws {
+        let model = CameraViewModel()
+        model.receive(.configured(configuration()))
+        model.setZoom(2.5)
+        var collapsed = false
+        let content = PhoneZoomBar(model: model, openLenses: {}, dismiss: { collapsed = true })
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: content)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(1.1))
+        XCTAssertFalse(collapsed)
+        model.setZoom(2.7)
+        try await Task.sleep(for: .seconds(1.2))
+        XCTAssertFalse(collapsed, "The zoom change should restart the two-second timer")
+        try await Task.sleep(for: .seconds(1.1))
+        XCTAssertTrue(collapsed)
+        XCTAssertEqual(model.displayedZoom, 2.7, accuracy: 0.001)
+    }
+
+    func testPhoneCameraDockStatesWithGuides() throws {
+        for (name, panel) in [("default", nil), ("balance", PhoneCameraPanel.tool(.whiteBalance)),
+                              ("zoom", .zoom), ("format", .format), ("guides", .tool(.assist)), ("looks", .tool(.looks))] {
+            try render(size: .init(width: 393, height: 852), tool: .looks, name: "phone-dock-" + name,
+                       scopes: true, pro: panel == .zoom, initialPanel: panel, frameGuide: true)
+        }
+    }
+
     func testCameraRulersKeepHardwareLimitsAndFrameRateStops() {
         let iso = CameraRulerScale.iso(37...1472)
         XCTAssertEqual(iso.values.first, 37)
@@ -174,7 +239,7 @@ final class CameraWorkspaceTests: XCTestCase {
 
     func testPhonePortraitControlsFit() throws { try render(size: .init(width: 320, height: 640), tool: .looks, name: "camera-phone") }
     func testPhoneLandscapeControlsFit() throws { try render(size: .init(width: 844, height: 390), tool: .exposure, name: "camera-landscape") }
-    func testTabletControlsFit() throws { try render(size: .init(width: 1024, height: 768), tool: .whiteBalance, name: "camera-tablet") }
+    func testTabletControlsFit() throws { try render(size: .init(width: 1024, height: 768), tool: .whiteBalance, name: "camera-tablet", phone: false) }
     func testLargeTextFocusControlsFit() throws { try render(size: .init(width: 390, height: 844), tool: .focus, name: "camera-large-type", largeText: true) }
     func testMiniScopeFitsPhonePreview() throws {
         try render(size: .init(width: 390, height: 844), tool: .looks, name: "camera-mini-scope", scopes: true)
@@ -319,7 +384,8 @@ final class CameraWorkspaceTests: XCTestCase {
 
     private func render(size: CGSize, tool: CameraTool, name: String, largeText: Bool = false,
                         scopes: Bool = false, expandedScope: Bool = false, guides: Bool = false, pro: Bool = true, hidden: Bool = false,
-                        monitoring: Bool = false, manual: Bool = false, panelBottom: Bool = false) throws {
+                        monitoring: Bool = false, manual: Bool = false, panelBottom: Bool = false,
+                        initialPanel: PhoneCameraPanel? = nil, frameGuide: Bool = false, phone: Bool = true) throws {
         let previous = UserDefaults.standard.object(forKey: "camera.proControls")
         UserDefaults.standard.set(pro, forKey: "camera.proControls")
         defer { UserDefaults.standard.set(previous, forKey: "camera.proControls") }
@@ -337,9 +403,11 @@ final class CameraWorkspaceTests: XCTestCase {
         model.receive(.telemetry(.init(iso: 640, shutter: 1.0 / 60, temperature: 5200, tint: 4, focus: 0.7,
             audioDB: [-24, -18], microphone: "iPhone Microphone", freeBytes: 25_000_000_000, isHot: guides)))
         if guides { model.guides = .init(grid: .thirds, frame: .square, center: true, safeArea: true) }
+        if frameGuide { model.guides.frame = .wide }
+        if initialPanel == .zoom { model.setZoom(2.5) }
         if hidden { model.toggleInterface() }
         let content = CameraWorkspace(model: model, onClose: {}, initialTool: tool, initiallyExpanded: !scopes,
-                                      scopeInitiallyExpanded: expandedScope)
+                                      scopeInitiallyExpanded: expandedScope, phone: phone, initialPhonePanel: initialPanel)
             .environment(\.dynamicTypeSize, largeText ? .accessibility2 : .large)
         try snapshot(content, size: size, name: name, scrollToBottom: panelBottom)
     }

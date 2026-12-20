@@ -35,6 +35,19 @@ playback/export performance and App Store validation require their own checks.
 `Scripts/` contains host regression harnesses for grading, LUTs, curves,
 Apple Log, sequences, shot matching, noise reduction and audio.
 
+### Sharing a video into GradeLab on iOS
+
+The GradeLab scheme embeds `GradeLabShare` on iPhone and iPad. Both targets
+need signing profiles for `group.com.aftab.gradelab.share`. The app and
+extension inherit the version and build number from the project.
+
+In Photos, share one video to GradeLab. After **Ready to edit**, switch to
+GradeLab and verify the clip opens once in a new project. Try both a cold
+launch and a return to an existing edit. The extension copies the temporary
+movie into the App Group before reporting success. The app reads that copy
+on activation or return to Home and runs the normal importer. Apps that
+offer direct document opening can also deliver a movie through `onOpenURL`.
+
 ## Code map
 
 | Location | Responsibility |

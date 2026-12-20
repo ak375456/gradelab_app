@@ -16,7 +16,7 @@ struct ImageEditorView: View {
     @ObservedObject private var gradeClipboard = GradeClipboard.shared
     let onBack: (ImageProject) -> Void
     let onSettingsChanged: (ImageProject, Bool) -> Void
-    var cinemaDNARequest: Binding<Bool> = .constant(false)
+    var panelRequest: Binding<GradePanel?> = .constant(nil)
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -54,13 +54,13 @@ struct ImageEditorView: View {
                     && !confirmsResetAll && model.editError == nil,
                 settingsMenuTitle: String(localized: "Editor settings"),
                 onOpenSettings: { settingsSheet = true })
-            .onChange(of: cinemaDNARequest.wrappedValue && !model.showsExport && !savingPreset
+            .onChange(of: panelRequest.wrappedValue != nil && !model.showsExport && !savingPreset
                       && !settingsSheet && !help && !infoSheet && !confirmsResetAll, initial: true) { _, requested in
-                guard requested else { return }
-                cinemaDNARequest.wrappedValue = false
+                guard requested, let panel = panelRequest.wrappedValue else { return }
+                panelRequest.wrappedValue = nil
                 model.flushGradeHistory()
                 model.imageTool = .color
-                model.selectedPanel = .cinemaDNA
+                model.selectedPanel = panel
                 gradeScrollPosition.scrollTo(edge: .top)
             }
             .onChange(of: holdingOriginal) { _, value in model.setOriginalVisible(value || comparePinned) }

@@ -1,8 +1,8 @@
 # Camera capture
 
 Home → Open Camera is available on iPhone and iPad. Mac Catalyst keeps its
-existing import workflow. SIMPLE exposes looks and guides; PRO reveals exposure,
-white balance and focus. These are capture controls, independent of StoreKit
+existing import workflow. Simple includes looks, guides, exposure and white
+balance. Pro adds separate ISO, shutter and focus readouts. These are capture controls, independent of StoreKit
 Pro ownership. Everyone can preview camera LUTs, manual controls and all camera
 scopes. **Recording requires an active GradeLab Pro entitlement**, including
 1080p and original-look takes. Record remains tappable for free users and opens
@@ -17,12 +17,12 @@ English, German, Spanish, Finnish, French, Italian, Japanese and Swedish. Camera
 and microphone permission prompts use localized InfoPlist resources. Technical
 codec/profile names, LUT identities and user/system microphone names are retained.
 Indirect enum/slider/dashboard labels resolve through the catalog as well.
-On phones, controls start collapsed. A live dashboard sits at the top of the
-picture: Simple combines exposure and white balance; Pro exposes ISO, shutter,
-white balance and focus separately. Readings come from the current device's
-telemetry, including automatic changes. Tap a readout to open its controls;
-starting a take collapses the drawer. The Simple/Pro selector changes the UI,
-preserving any existing manual locks.
+On iPhone the controls sit below the preview in portrait and beside it in wide
+landscape layouts. The record button, audio meter and storage estimate stay in
+a separate row. Tap a live readout to replace the tools with its controls.
+Longer panels scroll within the same space so the picture and guides stay fixed.
+Starting a take closes the panel. Switching between Simple and Pro preserves
+manual locks. The iPad keeps its dashboard above the picture.
 Exposure offers shutter speed or shutter angle, with 90°/180°/360° shortcuts.
 A manual angle follows FPS changes; speed remains an absolute duration, clamped
 to the sensor and frame period. 50 Hz/60 Hz flicker presets select whole lighting
@@ -34,8 +34,9 @@ overlays for a clean LUT preview. A restore button stays at the top right, with
 a small red dot if a take is running. Capture, zoom and manual settings stay
 unchanged; restoring controls also restores the previous monitoring settings.
 
-The format summary opens a scrollable sheet with separate resolution, FPS,
-color-profile, codec and stabilization sections. Profiles include Rec.709 SDR, 10-bit Rec.2020 HLG HDR, P3 D65 SDR, and
+The format summary opens tabs on iPhone and a scrollable sheet on iPad.
+Sections cover resolution, FPS, color profile, codec, recording quality and
+stabilization. Profiles include Rec.709 SDR, 10-bit Rec.2020 HLG HDR, P3 D65 SDR, and
 native Apple Log / Apple Log 2 when the selected lens exposes them. Unavailable
 profiles and codecs stay dimmed with an explanation. Resolution includes native
 720p, 1080p, 4K and exposed 4:3 sensor modes, with the actual pixel dimensions;
@@ -47,6 +48,9 @@ A format switch never starts a recording.
 Thermal pressure appears as a small amber thermometer. Tap it for the explanation.
 
 Pinch the picture for continuous capture zoom, or use the lens/zoom presets.
+On iPhone, tap the current zoom to reveal presets and the lens chooser.
+Drag across the scale to adjust zoom on the active lens. Tapping outside or
+leaving the scale idle for two seconds collapses it to the current value.
 Zoom uses AVFoundation's device zoom, so preview and original footage match.
 Values are clamped to the selected format's hardware limits and a 10× displayed
 maximum. A 0.5× stop requires an ultra-wide camera. Zoom on the active lens works
@@ -69,10 +73,10 @@ sensitivity. A bounded source-detail filter highlights fine edges before the
 creative LUT, independently of zebras/false colour. High sensitivity can also
 mark noise; peaking is a focusing aid, not a sharpness guarantee. It never enters
 recordings, scope measurements or exported frames.
-The live histogram starts as a small card inside the picture. Tap it to expand
-in place, choose a scope or change its intensity; collapse it with the corner
-button. Expansion stays bounded to preserve the picture in portrait and landscape.
-Guides → Live scope hides it entirely. All camera scopes are free to preview;
+On iPhone the live histogram sits next to Looks and Guides. Tap it to expand
+within the controls, choose a scope or change its intensity. Guides → Exposure
+aid → Live scope toggles visibility. On iPad the histogram expands in place
+inside the picture and Guides → Live scope toggles it. All camera scopes are free to preview;
 the editor's existing Pro-scope policy stays unchanged.
 
 Finishing a take opens a destination sheet. **Edit in GradeLab** creates/opens
@@ -179,7 +183,7 @@ or sample-recorder connection's actual audio channels. Its compact dark panel
 shows numbered lanes, green below −10 dBFS, yellow up to 0 dBFS and a red ceiling
 zone. The nonlinear scale gives more room to readings near the ceiling. +3 is
 display headroom; digital input still clips at 0 dBFS. Narrow panels show fewer
-labels; tap the meter for a small popover with the full scale. Mono leaves the
+labels. Tap the meter for the full scale in the iPhone controls or an iPad popover. Mono leaves the
 second lane unavailable instead of duplicating it. No separate audio processor
 changes recorded sound.
 

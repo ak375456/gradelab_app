@@ -105,7 +105,7 @@ struct CameraScopesView: View {
         }
     }
 
-    @ViewBuilder private func trace(graticule: Bool) -> some View {
+    @ViewBuilder func trace(graticule: Bool) -> some View {
         ZStack {
             if let renderer = model.scopeRenderer, let analyzer = model.scopeAnalyzer {
                 if settings.type == .vectorscope {

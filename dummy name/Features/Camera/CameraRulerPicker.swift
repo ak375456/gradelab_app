@@ -54,21 +54,28 @@ struct CameraRulerPicker: View {
     let scale: CameraRulerScale
     let feedbackEnabled: Bool
     let soundsEnabled: Bool
+    var compact = false
     let format: (Double) -> String
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xSmall) {
-            Text(title).font(AppTypography.sectionLabel).foregroundStyle(AppColors.textSecondary)
-            VStack(spacing: AppSpacing.xSmall) {
-                Text(format(value))
-                    .font(AppTypography.numeric)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(isEnabled ? AppColors.accent : AppColors.textSecondary)
-                    .padding(.horizontal, AppSpacing.compact).padding(.vertical, AppSpacing.xSmall)
-                    .background(AppColors.accentMuted, in: Capsule())
-                    .frame(maxWidth: .infinity)
+            if !compact { Text(title).font(AppTypography.sectionLabel).foregroundStyle(AppColors.textSecondary) }
+            let layout = compact ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: AppSpacing.xSmall))
+            layout {
+                VStack(spacing: 1) {
+                    if compact {
+                        Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(AppColors.textSecondary)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    Text(format(value))
+                        .font(compact ? .system(size: 14, weight: .semibold, design: .monospaced) : AppTypography.numeric)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(isEnabled ? AppColors.accent : AppColors.textSecondary)
+                        .padding(.horizontal, AppSpacing.compact).padding(.vertical, AppSpacing.xSmall)
+                        .background(AppColors.accentMuted, in: Capsule())
+                }.frame(maxWidth: compact ? 105 : .infinity).layoutPriority(1)
                 Track(value: $value, scale: scale, enabled: isEnabled, feedbackEnabled: feedbackEnabled,
                       soundsEnabled: soundsEnabled, reduceMotion: reduceMotion, format: format)
                     .frame(height: 44)

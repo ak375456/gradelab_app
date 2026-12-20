@@ -4,6 +4,7 @@ import UIKit
 
 struct HomeView: View {
     @ObservedObject var coordinator: AppCoordinator
+    var openCamera: (() -> Void)?
     @State private var importPicker = false
     @State private var importingImage = false
     @State private var importFromFiles = AppPlatform.isMac
@@ -25,39 +26,65 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.workspaceHeaderClearance) private var headerClearance
 
-    private var isCinemaDNA: Bool { coordinator.cinemaDNARequested }
+    @State private var wide = false
+    @State private var showsLibrary = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var tool: HomeTool? {
+        HomeTool.allCases.first { $0.panel == coordinator.requestedPanel }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if headerClearance.isActive {
                 header
                     .padding(.horizontal, AppSpacing.standard)
-                    .padding(.top, AppSpacing.large)
+                    .padding(.top, AppSpacing.compact)
                     .reservedRegionHeader()
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.xLarge) {
+                VStack(alignment: .leading, spacing: AppSpacing.large) {
                     if !headerClearance.isActive { header }
-                    if isGradingScreen && !isCinemaDNA {
-                        ScreenGradePanel(grade: $grade, onClose: toggleScreenGrade)
-                            .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+                    if !showsLibrary {
+                        if let tool {
+                            toolLanding(tool)
+                        } else {
+                            if isGradingScreen {
+                                ScreenGradePanel(grade: $grade, onClose: toggleScreenGrade)
+                                    .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+                            }
+                            showcase(wide: wide && typeSize < .xxLarge)
+                        }
+                        pendingCaptures
                     }
-                    if !isCinemaDNA {
-                        unlockPro
-                        if checkedFeedbackBanner && !feedbackBannerDismissed { feedbackBanner }
-                    }
-                    importHero
-                    pendingCaptures
                     recentProjects
+                    if !showsLibrary && tool == nil && checkedFeedbackBanner && !feedbackBannerDismissed {
+                        feedbackBanner
+                    }
                 }
                 .padding(.horizontal, AppSpacing.standard)
-                .padding(.top, AppSpacing.large)
+                .padding(.top, headerClearance.isActive ? AppSpacing.standard : AppSpacing.compact)
                 .padding(.bottom, AppSpacing.xLarge)
-                .frame(maxWidth: AppPlatform.isMac ? 1000 : .infinity)
+                .frame(maxWidth: 1000)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .id(isCinemaDNA)
+            .id(showsLibrary ? "library" : (tool?.panel.rawValue ?? "home"))
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 760 } action: { wide = $0 }
+        .foregroundStyle(AppColors.textPrimary)
+        .onChange(of: coordinator.requestedPanel) { _, _ in showsLibrary = false }
+        .background {
+            // SwiftUI lazily instantiates menu items. Keep key equivalents mounted.
+            ZStack {
+                Button { showImport(images: false) } label: { Color.clear }.workspaceShortcut(.importVideos)
+                Button { showImport(images: true) } label: { Color.clear }.workspaceShortcut(.importPhoto)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 0, height: 0)
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .background(grade.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -154,67 +181,13 @@ struct HomeView: View {
         }
     }
 
-    /// The Pro offer, above the fold on the first screen.
-    ///
-    /// It disappears the moment Pro is owned rather than becoming a receipt: a
-    /// paid customer should not keep seeing the shop. The saving is stated as a
-    /// percentage off the standard lifetime price, which is a real price, and
-    /// no end date is claimed here — the campaign is ended by shipping a build,
-    /// not by a countdown, so a date shown now could easily become a lie.
-    @ViewBuilder
-    private var unlockPro: some View {
-        if !store.hasPro && !store.isCheckingAccess {
-            Button { paywall = true } label: {
-                HStack(spacing: AppSpacing.standard) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(ProStyle.gold)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text("Unlock GradeLab Pro")
-                                .font(AppTypography.bodyEmphasized)
-                                .foregroundStyle(AppColors.textPrimary)
-                            if let lifetime = store.product(for: .lifetime),
-                               store.showsDiscount(lifetime) {
-                                Text("SAVE \(ProConfiguration.lifetimeDiscountPercent)%")
-                                    .font(.system(size: 10, weight: .bold)).tracking(0.6)
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(ProStyle.gold, in: Capsule())
-                            }
-                        }
-                        // Deliberately not naming the rung here. The pill
-                        // already carries the number, and a card that names a
-                        // week goes stale the moment the price moves — which is
-                        // exactly how "launch week" survived into week two.
-                        Text(ProConfiguration.isPromotionalPricing
-                             ? "Introductory price. One purchase, yours forever."
-                             : "4K export, custom LUTs, scopes, curves and more.")
-                            .font(AppTypography.caption)
-                            .foregroundStyle(AppColors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(AppTypography.caption)
-                        .foregroundStyle(ProStyle.goldMuted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(AppSpacing.standard)
-                .background(ProStyle.gold.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(ProStyle.gold.opacity(0.3), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Opens GradeLab Pro")
-        }
-    }
-
     @ViewBuilder private var header: some View {
-        if isCinemaDNA {
-            Button { coordinator.cinemaDNARequested = false } label: {
-                Label("Home", systemImage: "chevron.left")
+        if showsLibrary || tool != nil {
+            Button {
+                if showsLibrary { showsLibrary = false } else { coordinator.requestedPanel = nil }
+            } label: {
+                Label(showsLibrary ? (tool?.title ?? String(localized: "Home")) : String(localized: "Home"),
+                      systemImage: "chevron.left")
                     .font(AppTypography.bodyEmphasized)
                     .frame(minHeight: 44)
             }
@@ -222,34 +195,31 @@ struct HomeView: View {
             .foregroundStyle(grade.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            standardHeader
-        }
-    }
-
-    private var standardHeader: some View {
-        HStack(alignment: .center, spacing: AppSpacing.compact) {
-            GradeLabMark(grade: grade,
-                         isOpen: isGradingScreen,
-                         isInviting: !hasFoundScreenGrade,
-                         action: toggleScreenGrade)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("GradeLab")
-                    .font(AppTypography.display)
-                    .foregroundStyle(AppColors.textPrimary)
-                Text("Professional color grading.")
-                    .font(AppTypography.secondary)
-                    .foregroundStyle(AppColors.textSecondary)
+            HStack(spacing: AppSpacing.small) {
+                GradeLabMark(grade: grade, isOpen: isGradingScreen,
+                             isInviting: !hasFoundScreenGrade, action: toggleScreenGrade)
+                    .padding(.leading, -8)
+                Text(verbatim: "GradeLab").font(.title.bold())
+                    .lineLimit(1).minimumScaleFactor(0.72)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if !store.hasPro && !store.isCheckingAccess {
+                    Button { paywall = true } label: {
+                        Text(verbatim: "PRO").font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ProStyle.gold, lineWidth: 1))
+                            .foregroundStyle(ProStyle.gold)
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Unlock GradeLab Pro")
+                }
+                Button { settings = true } label: {
+                    Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44)
+                }.accessibilityLabel("App settings").padding(.trailing, -8)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button { settings = true } label: { Image(systemName: "gearshape").frame(width: 44, height: 44) }
-                .buttonStyle(.plain).accessibilityLabel("App settings")
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .buttonStyle(.plain)
         }
-        // Two buttons and a title live here now that the mark is a control, so
-        // the row contains its children instead of collapsing them into one
-        // element that would bury both buttons behind the app's name.
-        .accessibilityElement(children: .contain)
     }
 
     private func showImport(images: Bool, alternate: Bool = false) {
@@ -258,128 +228,89 @@ struct HomeView: View {
         importPicker = true
     }
 
-    private var importHero: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.large) {
-            if isCinemaDNA {
-                VStack(alignment: .leading, spacing: AppSpacing.small) {
-                    Label("Cinema DNA", systemImage: "film.stack")
-                        .font(.title.weight(.semibold))
-                        .foregroundStyle(grade.accent)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Start with your video, photo, or a recent project. Then choose a reference photo to match its colors and contrast.")
-                        .font(AppTypography.callout)
-                        .foregroundStyle(AppColors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: AppSpacing.small) {
-                    Text("FROM CAMERA TO FINISH")
-                        .font(AppTypography.sectionLabel)
-                        .tracking(1.15)
-                        .foregroundStyle(grade.accent)
-                    Text("Shape the image.\nKeep the quality.")
-                        .font(.system(.title, design: .default, weight: .semibold))
-                        .foregroundStyle(AppColors.textPrimary)
-                    Text("Import a clip or a photograph, inspect its real format, grade on the GPU, and export at its original dimensions.")
-                        .font(AppTypography.callout)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    @ViewBuilder private func showcase(wide: Bool) -> some View {
+        let tools = HomeTools { coordinator.requestedPanel = $0 }
+        let comparison = HomeComparison(trySample: coordinator.trySampleClip)
+        if wide {
+            HStack(spacing: AppSpacing.large) {
+                comparison.frame(minWidth: 0, maxWidth: .infinity)
+                VStack(spacing: AppSpacing.large) {
+                    actions
+                    tools
+                }.frame(minWidth: 0, maxWidth: .infinity)
             }
-
-            VStack(spacing: AppSpacing.small) {
-                #if !targetEnvironment(macCatalyst)
-                if !AppPlatform.isMac && !isCinemaDNA {
-                    Button(action: coordinator.showCamera) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "camera.fill").font(.system(size: 22))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Open Camera").font(AppTypography.bodyEmphasized)
-                                Text("Manual controls. Live looks. Editable originals.")
-                                    .font(AppTypography.caption).foregroundStyle(AppColors.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(AppTypography.caption)
-                        }
-                        .foregroundStyle(AppColors.textPrimary)
-                        .padding(AppSpacing.standard)
-                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                        .appSurface(fill: grade.surfaceRaised)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Record a video with an editable GradeLab look")
-                }
-                #endif
-                Button { showImport(images: false) } label: {
-                    Label("Import Videos", systemImage: "plus")
-                        .font(AppTypography.bodyEmphasized)
-                        .foregroundStyle(AppColors.editorBackground)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(grade.accent, in: RoundedRectangle(cornerRadius: AppCornerRadius.control, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .workspaceShortcut(.importVideos)
-                .accessibilityHint(AppPlatform.isMac ? "Choose videos from Finder" : "Choose videos from Photos")
-
-                // A photograph goes to the same grading tools, so it is imported
-                // from the same place rather than from a separate corner of the app.
-                Button { showImport(images: true) } label: {
-                    Label("Import Photo", systemImage: "photo")
-                        .font(AppTypography.bodyEmphasized)
-                        .foregroundStyle(AppColors.textPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(grade.surfaceRaised, in: RoundedRectangle(cornerRadius: AppCornerRadius.control, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: AppCornerRadius.control, style: .continuous)
-                                .strokeBorder(AppColors.border, lineWidth: 1)
-                        }
-                }
-                .buttonStyle(.plain)
-                .workspaceShortcut(.importPhoto)
-                .accessibilityHint(AppPlatform.isMac ? "Choose an image from Finder" : "Choose an image from Photos")
-
-                Menu {
-                    Button("Import Videos", systemImage: "film") { showImport(images: false, alternate: true) }
-                    Button("Import Photo", systemImage: "photo") { showImport(images: true, alternate: true) }
-                } label: {
-                    Label(AppPlatform.isMac ? "Import from Photos" : "Import from Files",
-                          systemImage: AppPlatform.isMac ? "photo.on.rectangle" : "folder")
-                        .font(AppTypography.callout)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .frame(minHeight: 44)
-                }
+        } else {
+            VStack(spacing: AppSpacing.standard) {
+                comparison
+                actions
             }
-
-            if isCinemaDNA {
-                if !store.hasPro {
-                    Text("Preview for free. Export with Pro.")
-                        .font(AppTypography.caption)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .frame(maxWidth: .infinity)
-                }
-            } else {
-                HStack(spacing: AppSpacing.standard) {
-                    WorkflowStep(number: "01", label: String(localized: "workflow.step.analyze", defaultValue: "Analyze"))
-                    WorkflowConnector()
-                    WorkflowStep(number: "02", label: String(localized: "workflow.step.grade", defaultValue: "Grade"))
-                    WorkflowConnector()
-                    WorkflowStep(number: "03", label: String(localized: "workflow.step.export", defaultValue: "Export"))
-                }
-            }
+            tools
         }
-        .padding(AppSpacing.large)
-        .background {
-            ZStack {
-                grade.surface
-                TechnicalGrid().opacity(0.28)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if typeSize >= .xxLarge {
+            VStack(spacing: AppSpacing.small) { newProject; camera }
+        } else {
+            HStack(spacing: AppSpacing.small) { newProject; camera }
+        }
+    }
+
+    private var newProject: some View {
+        Menu {
+            imports
+        } label: {
+            Label("New Project", systemImage: "plus")
+                .font(AppTypography.headline)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .foregroundStyle(AppColors.editorBackground)
+                .background(grade.accent, in: RoundedRectangle(cornerRadius: AppCornerRadius.control))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var camera: some View {
+        if let openCamera {
+            Button(action: openCamera) {
+                Label("Camera", systemImage: "camera")
+                    .font(AppTypography.headline)
+                    .padding(.horizontal, AppSpacing.compact)
+                    .frame(minWidth: 112, maxWidth: typeSize >= .xxLarge ? .infinity : 140, minHeight: 52)
+                    .appSurface(cornerRadius: AppCornerRadius.control, fill: grade.surfaceRaised)
+            }.buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var imports: some View {
+        Button("Import Videos", systemImage: "film") { showImport(images: false) }
+        Button("Import Photo", systemImage: "photo") { showImport(images: true) }
+        Menu {
+            Button("Import Videos", systemImage: "film") { showImport(images: false, alternate: true) }
+            Button("Import Photo", systemImage: "photo") { showImport(images: true, alternate: true) }
+        } label: {
+            Label(AppPlatform.isMac ? "Import from Photos" : "Import from Files",
+                  systemImage: AppPlatform.isMac ? "photo.on.rectangle" : "folder")
+        }
+    }
+
+    private func toolLanding(_ tool: HomeTool) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.standard) {
+            Label(tool.title, systemImage: tool.symbol).font(AppTypography.title)
+                .foregroundStyle(grade.accent).accessibilityAddTraits(.isHeader)
+            Text(tool.help).font(AppTypography.callout).foregroundStyle(AppColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if tool == .cinema && !store.hasPro {
+                Text("Preview for free. Export with Pro.").font(AppTypography.caption)
             }
+            newProject
+            Button(action: coordinator.trySampleClip) {
+                Label("Try a sample clip", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }.buttonStyle(.plain).foregroundStyle(grade.accent)
         }
-        .clipShape(RoundedRectangle(cornerRadius: AppCornerRadius.prominent, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: AppCornerRadius.prominent, style: .continuous)
-                .strokeBorder(AppColors.border, lineWidth: 1)
-        }
+        .padding(AppSpacing.standard)
+        .appSurface(fill: grade.surface)
     }
 
     @ViewBuilder private var pendingCaptures: some View {
@@ -433,6 +364,18 @@ struct HomeView: View {
             }
         }
 
+        var thumbnail: String? {
+            switch self {
+            case .video(let project): project.thumbnailFileName
+            case .image(let project): project.thumbnailFileName
+            }
+        }
+
+        var duration: String? {
+            guard case .video(let project) = self else { return nil }
+            return TimecodeFormatter.string(from: project.timeline.duration.seconds)
+        }
+
         var displayName: String {
             switch self {
             case .video(let project): project.displayName
@@ -469,11 +412,20 @@ struct HomeView: View {
 
     private var recentProjects: some View {
         VStack(alignment: .leading, spacing: AppSpacing.compact) {
-            AppSectionHeader("Recent Projects") {
-                if !recents.isEmpty {
-                    Text("\(recents.count)")
-                        .font(AppTypography.numeric)
-                        .foregroundStyle(AppColors.textTertiary)
+            let entries = recents
+            HStack {
+                Text(showsLibrary ? "All Projects" : "Recent Projects")
+                    .font(AppTypography.title).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if !showsLibrary && !entries.isEmpty {
+                    Button { showsLibrary = true } label: {
+                        HStack(spacing: 4) {
+                            Text("View All")
+                            Image(systemName: "chevron.right").font(AppTypography.caption)
+                        }
+                        .font(AppTypography.bodyEmphasized).foregroundStyle(grade.accent)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
             }
 
@@ -488,19 +440,23 @@ struct HomeView: View {
                 .appSurface(fill: grade.surface)
             }
 
-            if !recents.isEmpty {
-                LazyVStack(spacing: AppSpacing.small) {
-                    ForEach(recents) { entry in
-                        row(for: entry)
-                            // One menu for both kinds. A video project used to
-                            // have no way out of the library at all, so its
-                            // imported copy of the footage stayed on the device
-                            // for good.
-                            .contextMenu {
-                                Button("Delete Project", systemImage: "trash", role: .destructive) {
-                                    pendingDeletion = entry
-                                }
+            if !entries.isEmpty {
+                if showsLibrary {
+                    LazyVStack(spacing: AppSpacing.small) {
+                        ForEach(entries) { entry in
+                            HStack(spacing: 0) {
+                                row(for: entry).contextMenu { deleteButton(entry) }
+                                options(entry)
                             }
+                        }
+                    }
+                } else {
+                    let columns = Array(repeating: GridItem(.flexible(), spacing: AppSpacing.compact),
+                                        count: typeSize.isAccessibilitySize ? 1 : (wide ? 4 : 2))
+                    LazyVGrid(columns: columns, spacing: AppSpacing.compact) {
+                        ForEach(entries.prefix(4)) { entry in
+                            projectTile(entry)
+                        }
                     }
                 }
             } else if libraryFailure == nil {
@@ -534,21 +490,77 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
-    private func row(for entry: RecentProject) -> some View {
+    private func deleteButton(_ entry: RecentProject) -> some View {
+        Button("Delete Project", systemImage: "trash", role: .destructive) { pendingDeletion = entry }
+    }
+
+    private func options(_ entry: RecentProject) -> some View {
+        Menu {
+            Button("Open", systemImage: "folder") { open(entry) }
+            deleteButton(entry)
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel("Project options for \(entry.displayName)")
+    }
+
+    private func open(_ entry: RecentProject) {
+        switch entry {
+        case .video(let project): coordinator.openProject(project)
+        case .image(let project): coordinator.openImageProject(project)
+        }
+    }
+
+    private func projectTile(_ entry: RecentProject) -> some View {
+        Button { open(entry) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Color.clear.aspectRatio(1.65, contentMode: .fit)
+                    .background(grade.surfaceRaised)
+                    .overlay {
+                        if let path = entry.thumbnail, let image = UIImage(contentsOfFile: path) {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: entry.duration == nil ? "photo" : "film")
+                                .foregroundStyle(AppColors.textSecondary)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: AppCornerRadius.control))
+                    .allowsHitTesting(false)
+                    .overlay(alignment: .bottomTrailing) {
+                        Group {
+                            if let duration = entry.duration { Text(duration).monospacedDigit() }
+                            else { Image(systemName: "photo") }
+                        }
+                        .font(AppTypography.caption).foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
+                        .padding(8)
+                    }
+                Text(entry.displayName).font(AppTypography.bodyEmphasized)
+                    .lineLimit(1).truncationMode(.middle)
+                    .padding(.trailing, 40).frame(minHeight: 44)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { deleteButton(entry) }
+        .overlay(alignment: .bottomTrailing) { options(entry).padding(.trailing, -6) }
+    }
+
+    @ViewBuilder private func row(for entry: RecentProject) -> some View {
         switch entry {
         case .video(let project):
             Button { coordinator.openProject(project) } label: {
                 ProjectRow(project: project)
             }
             .buttonStyle(.plain)
-            .accessibilityHint(isCinemaDNA ? "Opens Cinema DNA" : "Opens source information")
+            .accessibilityHint(tool != nil ? "Opens the selected tool" : "Opens source information")
         case .image(let project):
             Button { coordinator.openImageProject(project) } label: {
                 ImageProjectRow(project: project)
             }
             .buttonStyle(.plain)
-            .accessibilityHint(isCinemaDNA ? "Opens Cinema DNA" : "Opens the image grading workspace")
+            .accessibilityHint(tool != nil ? "Opens the selected tool" : "Opens the image grading workspace")
         }
     }
 
@@ -558,41 +570,6 @@ struct HomeView: View {
         case .image(let project): coordinator.deleteImageProject(project)
         }
         pendingDeletion = nil
-    }
-}
-
-private struct WorkflowStep: View {
-    let number: String
-    let label: String
-    @Environment(\.homeScreenGrade) private var grade
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(number).font(AppTypography.caption.monospacedDigit()).foregroundStyle(grade.accent)
-            Text(label).font(AppTypography.caption.weight(.medium)).foregroundStyle(AppColors.textSecondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct WorkflowConnector: View {
-    var body: some View {
-        Rectangle().fill(AppColors.separator).frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true)
-    }
-}
-
-private struct TechnicalGrid: View {
-    var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            stride(from: 0.0, through: size.width, by: 28).forEach { x in
-                path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height))
-            }
-            stride(from: 0.0, through: size.height, by: 28).forEach { y in
-                path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            context.stroke(path, with: .color(AppColors.separator), lineWidth: 0.5)
-        }
-        .accessibilityHidden(true)
     }
 }
 

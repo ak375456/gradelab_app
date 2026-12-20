@@ -2,6 +2,7 @@ import Combine
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppCoordinator: ObservableObject {
@@ -37,14 +38,56 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var analyzingMedia: AnalyzingView.Media = .video
     @Published var alert: AlertState?
     // A one-shot destination for this window. Never persist it in a project.
-    @Published var cinemaDNARequested = false
+    @Published var requestedPanel: GradePanel?
+
+    func handleOpenURL(_ url: URL) {
+        guard url.isFileURL else {
+            handleEventURL(url)
+            return
+        }
+        guard !url.hasDirectoryPath, UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true else {
+            present(error: VideoImportError.unsupportedSelection, title: String(localized: "Couldn’t Import Video"))
+            return
+        }
+        guard canOpenSharedVideo else {
+            alert = AlertState(title: String(localized: "Couldn’t Import Video"),
+                               message: String(localized: "Finish the current task in GradeLab, then share the video again."))
+            return
+        }
+        importVideos(from: [.file(url)], origin: .shared)
+    }
+
+    // Multiple iPad windows can become active together. Only one should import the delivery.
+    private static var receivingSharedVideo = false
+
+    private var canOpenSharedVideo: Bool {
+        switch screen {
+        case .home, .source: return true
+        case .editor:
+            return editorModel?.isImporting != true && editorModel?.showsExport != true
+                && editorModel?.previewSuspendedForExport != true
+        case .imageEditor: return imageEditorModel?.showsExport != true
+        default: return false
+        }
+    }
+
+    func receiveSharedVideo(from inbox: SharedVideoInbox) {
+        guard !Self.receivingSharedVideo, canOpenSharedVideo, alert == nil else { return }
+        do {
+            guard let delivery = try inbox.next() else { return }
+            Self.receivingSharedVideo = true
+            importVideos(from: [.file(delivery.movie)], origin: .shared, delivery: delivery)
+        } catch {
+            present(error: error, title: String(localized: "Couldn’t Import Video"))
+        }
+    }
 
     func handleEventURL(_ url: URL) {
         // Accept only the published route. A link cannot supply media, an
         // arbitrary project identifier, or parameters that change a grade.
         let route = url.absoluteString.lowercased()
         guard route == "gradelab://cinema-dna" || route == "gradelab://cinema-dna/" else { return }
-        cinemaDNARequested = true
+        requestedPanel = .cinemaDNA
         if screen == .source { openEditor() }
     }
 
@@ -145,7 +188,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func closeImageEditor(project: ImageProject) {
-        cinemaDNARequested = false
+        requestedPanel = nil
         imageEditorModel = nil
         imageAutosaveTask?.cancel()
         withAnimation(.easeInOut(duration: 0.16)) { screen = .home }
@@ -305,16 +348,50 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    func importVideos(from items: [MediaImportSource]) {
+    func trySampleClip() {
+        guard let url = Bundle.main.url(forResource: "onboarding-1-before", withExtension: "mp4") else {
+            present(error: GradeLabError.assetUnavailable, title: String(localized: "Source Unavailable"))
+            return
+        }
+        // The normal importer creates a private, editable copy and thumbnail.
+        importVideos(from: [.file(url)], origin: .sample)
+    }
+
+    enum VideoImportOrigin { case selection, sample, shared }
+
+    func importVideos(from items: [MediaImportSource], origin: VideoImportOrigin = .selection,
+                      delivery: SharedVideoInbox.Delivery? = nil) {
         guard let item = items.first else { return }
+        let previousScreen = screen
+        if origin == .shared {
+            editorModel?.playback.pause()
+            editorModel?.flushGradeHistory()
+            imageEditorModel?.flushGradeHistory()
+            autosaveTask?.cancel()
+            imageAutosaveTask?.cancel()
+        }
         importTask?.cancel()
         analyzingFileName = nil
+        if origin == .shared, case .file(let url) = item { analyzingFileName = url.lastPathComponent }
         analyzingMedia = .video
         withAnimation(.easeInOut(duration: 0.18)) { screen = .analyzing }
 
         importTask = Task { [weak self] in
+            defer { if delivery != nil { Self.receivingSharedVideo = false } }
             guard let self else { return }
             var importedURLs: [URL] = []
+            if origin == .shared {
+                // Save even a just-edited project whose debounced write hasn't run.
+                // Keep the models until the new project is safely on disk.
+                do {
+                    if let model = self.editorModel { try await self.projectStore.save(model.project) }
+                    if let model = self.imageEditorModel { try await self.imageProjectStore.save(model.project) }
+                } catch {
+                    self.screen = previousScreen
+                    self.present(error: error, title: String(localized: "Project Not Saved"))
+                    return
+                }
+            }
             do {
                 let imported = try await self.importService.importVideo(from: item)
                 importedURLs.append(imported.url)
@@ -328,7 +405,7 @@ final class AppCoordinator: ObservableObject {
 
                 var project = GradeProject(
                     sourceURL: asset.url,
-                    displayName: imported.displayName,
+                    displayName: origin == .sample ? String(localized: "Sample Clip") : imported.displayName,
                     metadata: asset.metadata,
                     sourceRange: asset.sourceRange,
                     frameDuration: asset.frameDuration
@@ -354,18 +431,28 @@ final class AppCoordinator: ObservableObject {
                     project.thumbnailFileName = thumbnailURL.path
                 }
                 try await self.projectStore.save(project)
+                try? delivery?.discard()
                 self.activeProject = project
                 await self.loadProjects()
-                self.showVideoSource()
+                if origin == .shared {
+                    self.editorModel = nil
+                    self.imageEditorModel = nil
+                    self.requestedPanel = nil
+                }
+                if origin == .sample && self.requestedPanel == nil { self.requestedPanel = .lut }
+                self.showVideoSource(startEditing: origin == .shared)
             } catch is CancellationError {
                 for url in importedURLs { try? FileManager.default.removeItem(at: url) }
-                self.screen = .home
+                self.screen = previousScreen
             } catch {
                 for url in importedURLs { try? FileManager.default.removeItem(at: url) }
+                // Do not retry a corrupt movie every time the user foregrounds the app.
+                // Only the extension's staging directory is disposable.
+                try? delivery?.discard()
                 #if DEBUG
                 print("Import failed: \(error)")
                 #endif
-                self.screen = .home
+                self.screen = previousScreen
                 self.present(error: error, title: String(localized: "Couldn’t Import Video"))
             }
         }
@@ -373,7 +460,7 @@ final class AppCoordinator: ObservableObject {
 
     func showHome() {
         // A cancelled source selection should not redirect a later import.
-        if screen == .source || screen == .editor { cinemaDNARequested = false }
+        if screen == .source || screen == .editor { requestedPanel = nil }
         autosaveTask?.cancel()
         imageAutosaveTask?.cancel()
         editorModel?.playback.pause()
@@ -394,9 +481,9 @@ final class AppCoordinator: ObservableObject {
         showVideoSource()
     }
 
-    private func showVideoSource() {
+    private func showVideoSource(startEditing: Bool = false) {
         // Keep the source screen as a fallback for unavailable media.
-        if cinemaDNARequested {
+        if startEditing || requestedPanel != nil {
             screen = .source
             openEditor()
         } else {
@@ -449,7 +536,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func closeEditor(project: VideoProject) {
-        cinemaDNARequested = false
+        requestedPanel = nil
         editorModel?.playback.pause()
         editorModel = nil
         autosaveTask?.cancel()
