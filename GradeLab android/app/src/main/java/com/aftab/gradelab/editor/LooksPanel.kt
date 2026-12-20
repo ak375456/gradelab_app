@@ -77,10 +77,9 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
         val target = source ?: model.lookFrameSource()
         value = target to model.lookFrame(target)
     }
-    val importedSummary = stringResource(R.string.look_imported_summary)
-    val looks = remember(model.looks, model.importedLooks, importedSummary) {
+    val looks = remember(model.looks, model.importedLooks) {
         model.looks.bundled + model.importedLooks.map {
-            LookEntry(it.look, it.name, LookWorkingSpace, importedSummary)
+            LookEntry(it.look, it.name, LookWorkingSpace, R.string.look_imported_summary)
         }
     }
     val none = stringResource(R.string.no_look)
@@ -145,10 +144,11 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
                 neutral = 1f, premium = proLookRequiresAccess(grade.look),
             )
             if (entry != null) {
-                if (entry.summary.isNotEmpty()) {
-                    Text(entry.summary, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                entry.summary?.let { summary ->
+                    Text(stringResource(summary), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
-                Text(stringResource(R.string.look_input_space, entry.input), color = TextSecondary,
+                val input = if (entry.input == LookWorkingSpace) stringResource(R.string.look_working_space) else entry.input
+                Text(stringResource(R.string.look_input_space, input), color = TextSecondary,
                     style = MaterialTheme.typography.labelSmall)
             }
             if (imported != null && entry != null) TextButton(enabled = enabled && !model.importingLook,

@@ -38,6 +38,25 @@ class EditorParityTest {
         assertTrue(lanes.last().sourceStartMs < 2000)
     }
 
+    @Test fun onlyUnbrokenSourceSplitsShareAPreviewDecoder() {
+        val source = asset.copy(hasAudio = false)
+        val inputs = mapOf(asset.id to source)
+        val left = source.fullClip("a").copy(startMs = 120, endMs = 2000)
+        val right = source.fullClip("b").copy(startMs = 2000, endMs = 3600, grade = GradeSettings(look = Look.SoftFilm))
+        fun preview(second: VideoClip): VideoClip? {
+            val timeline = VideoTimeline(listOf(left, second)).withTransition(ClipTransition("a", "b", TransitionStyle.SlideLeft, 480))
+            val main = timeline.trackRows().single()
+            return main.continuousTransitionClip(timeline.transitionSpans(main), inputs, timeline.durationMs)
+        }
+        assertEquals(left.copy(endMs = right.endMs), preview(right))
+        assertNull(preview(right.copy(assetId = "other")))
+        assertNull(preview(right.copy(startMs = 2100)))
+        assertNull(preview(right.copy(speed = NormalClipSpeed * 2)))
+        assertNull(preview(right.copy(reversed = true)))
+        assertNull(preview(right.copy(layerMask = LayerMask())))
+        assertNull(preview(right.copy(grade = GradeSettings(finishing = mapOf(FinishControl.TemporalLuma to 50f)))))
+    }
+
     @Test fun speedRangeAndRampEndpointsUseExactTiming() {
         for (rate in listOf(.0625, .1, .125, 1.0, 8.0, 16.0)) {
             val stored = encodedSpeed(rate)

@@ -10,6 +10,8 @@ import android.view.SurfaceView
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
@@ -332,8 +334,11 @@ class VideoPreviewSurfaceTest {
             InstrumentationRegistry.getInstrumentation().context.assets.open("track-matte-green.mp4").use { input ->
                 store.retimedFile(id).outputStream().use { input.copyTo(it) }
             }
+            val surfaceGeneration = mutableIntStateOf(0)
             compose.setContent {
-                GradeLabTheme { model.state.source?.let { EditorScreen(it, model, {}, false, {}) } }
+                key(surfaceGeneration.intValue) {
+                    GradeLabTheme { model.state.source?.let { EditorScreen(it, model, {}, false, {}) } }
+                }
             }
             compose.runOnIdle { model.openProject(project) }
             awaitFrame(model)
@@ -343,8 +348,14 @@ class VideoPreviewSurfaceTest {
             }
             awaitFrame(model)
             compose.runOnIdle { model.chooseTransition(TransitionStyle.SlideLeft, null) {} }
-            awaitFrame(model)
+            val firstSurface = awaitFrame(model)
+            val pausedAt = compose.runOnIdle {
+                surfaceGeneration.intValue++
+                model.state.playheadMs
+            }
+            assertNotSame(firstSurface, awaitFrame(model))
             val edited = compose.runOnIdle {
+                assertEquals(pausedAt, model.state.playheadMs)
                 assertFalse(model.state.playbackFailed)
                 val updated = requireNotNull(model.state.timeline)
                 assertEquals(TransitionStyle.SlideLeft, updated.transitionAfter(id)?.style)

@@ -1,8 +1,10 @@
 package com.aftab.gradelab.editor
 
-internal enum class VisualBlend(val title: String) {
-    Normal("Normal"), Multiply("Multiply"), Screen("Screen"), Overlay("Overlay"),
-    SoftLight("Soft Light"), HardLight("Hard Light"), Darken("Darken"), Lighten("Lighten")
+import com.aftab.gradelab.R
+
+internal enum class VisualBlend(val title: Int) {
+    Normal(R.string.ui_normal), Multiply(R.string.ui_multiply), Screen(R.string.camera_depth_screen), Overlay(R.string.mask_overlay),
+    SoftLight(R.string.transition_style_soft_light), HardLight(R.string.ui_hard_light), Darken(R.string.ui_darken), Lighten(R.string.ui_lighten)
 }
 
 internal const val VisualBlendShader = """

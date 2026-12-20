@@ -105,7 +105,7 @@ class TextLayerDeviceTest {
     @Test
     fun styleArtworkUsesAFixedTransparentArtboardAndLargerCenteredSamples() {
         val fonts = TextFontLibrary(context)
-        for (name in listOf("Clean", "Yellow label", "Sunset gradient")) {
+        for (name in listOf(R.string.style_clean, R.string.style_yellow_label, R.string.style_sunset)) {
             val bitmap = renderTextStylePreview(textPresets.first { it.title == name }, fonts)
             try {
                 assertEquals(228, bitmap.width)
@@ -114,7 +114,7 @@ class TextLayerDeviceTest {
                 val pixels = IntArray(bitmap.width * bitmap.height)
                 bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                 assertTrue(pixels.count { Color.alpha(it) >= 160 } > 1_200)
-                if (name == "Yellow label") assertTrue(pixels.any {
+                if (name == R.string.style_yellow_label) assertTrue(pixels.any {
                     Color.red(it) > 225 && Color.green(it) > 190 && Color.blue(it) < 35
                 })
             } finally {

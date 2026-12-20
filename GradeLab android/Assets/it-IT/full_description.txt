@@ -1,0 +1,27 @@
+Dai a più riprese la stessa luce calda del tramonto o intensifica il blu del cielo mantenendo naturali i toni della pelle. GradeLab riunisce color grading, fotoritocco e montaggio video multitraccia su Android.
+
+Crea il tuo stile
+Scegli un look incluso, importa una LUT in formato .cube o parti da zero. Confronta il risultato con l’originale, regola l’intensità e salva le impostazioni come preset per il prossimo progetto.
+
+Perfeziona ogni colore
+Usa le ruote colore per raffreddare le ombre e scaldare le alte luci. Regola il contrasto con le curve RGB e modifica tonalità, saturazione e luminanza di un singolo colore. Controlla esposizione e bilanciamento del colore con il monitor della forma d’onda e la parata RGB.
+
+Segui un soggetto in movimento
+Disegna una maschera, sfumane i bordi e fai in modo che segua il soggetto. Illumina un volto o cambia il colore dello sfondo. Con i fotogrammi chiave puoi variare l’effetto nel corso della ripresa.
+
+Dalla ripresa al montaggio
+Guarda l’anteprima delle LUT mentre registri e usa i controlli manuali sui dispositivi compatibili. Taglia le clip, aggiungi titoli e transizioni e mixa l’audio. Uniforma i colori di più riprese usando una clip di riferimento.
+
+Correzione colore automatica e resa cinematografica
+La correzione automatica analizza un fotogramma e applica le regolazioni su un livello modificabile. Regola bilanciamento del bianco, esposizione e contrasto. In Film Lab puoi aggiungere grana e aloni di luce. Riduci il rumore nelle riprese notturne e confronta il risultato con l’originale.
+
+Rimuovi lo sfondo e monta su più livelli
+Isola automaticamente persone e oggetti e rifinisci i bordi con il pennello. Sostituisci uno sfondo verde o blu con il chroma key. Aggiungi testo animato, immagini ed elementi grafici su tracce separate e agganciali al movimento del soggetto.
+
+Stabilizza i video girati a mano libera, crea rallentamenti con le curve di velocità o riproduci le clip al contrario. Ritaglia i video verticali in formato 9:16. Sincronizza i tagli con la musica usando la forma d’onda e i marcatori di ritmo. Regola le voci con l’equalizzatore e abbassa automaticamente la musica durante i dialoghi.
+
+Formati per video e foto
+Salva in MP4 o MOV e scegli H.264, HEVC o ProRes in base al dispositivo. Esporta le foto in JPEG, PNG o HEIC. Alcuni formati ed effetti richiedono la versione Pro.
+
+Opzioni di esportazione
+Con gli strumenti gratuiti puoi esportare video fino a 1080p e foto JPEG a piena risoluzione. Puoi provare gli strumenti Pro in anteprima prima dell’acquisto. Per esportare con LUT importate, Color Warper o riduzione del rumore, oppure per i video oltre i 1080p, serve GradeLab Pro. Formati e risoluzioni disponibili dipendono dal dispositivo.

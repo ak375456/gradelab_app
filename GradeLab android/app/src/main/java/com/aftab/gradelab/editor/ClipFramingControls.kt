@@ -124,12 +124,12 @@ internal fun ClipFramingPanel(model: EditorModel) {
                 color = TextPrimary, style = MaterialTheme.typography.labelLarge)
             Box {
                 TextButton(onClick = { blending = true }, enabled = enabled) {
-                    Text(framing.blend.title)
+                    Text(stringResource(framing.blend.title))
                     WorkspaceGlyph(WorkspaceGlyphKind.ChevronDown, TextSecondary, Modifier.padding(start = 4.dp).size(14.dp))
                 }
                 GradeLabMenu(expanded = blending, onDismissRequest = { blending = false }) {
                     for (mode in VisualBlend.entries) GradeLabMenuItem(
-                        text = { Text(mode.title) },
+                        text = { Text(stringResource(mode.title)) },
                         checked = mode == framing.blend,
                         onClick = {
                             blending = false
@@ -157,9 +157,10 @@ internal fun ClipFramingPanel(model: EditorModel) {
 
 @Composable
 private fun FramingMenuItem(label: Int, checked: Boolean? = null, change: () -> Unit) {
+    val state = stringResource(if (checked == true) R.string.audio_on else R.string.audio_off)
     GradeLabMenuItem(text = { Text(stringResource(label)) }, onClick = change, checked = checked,
         modifier = if (checked == null) Modifier else Modifier.semantics {
-        stateDescription = if (checked) "On" else "Off"
+        stateDescription = state
     })
 }
 

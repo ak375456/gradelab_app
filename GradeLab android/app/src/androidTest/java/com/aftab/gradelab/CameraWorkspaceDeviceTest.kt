@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -180,6 +182,9 @@ class CameraWorkspaceDeviceTest {
             button(R.string.done).performClick()
 
             button(R.string.camera_looks).performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
+            compose.onNode(hasSetTextAction()).performTextInput("sOfT Fi")
+            button(R.string.original).assertExists()
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Soft Film").fetchSemanticsNodes().size == 1 }
             compose.onNodeWithText("Soft Film").performClick()
             button(R.string.saturation).performClick()

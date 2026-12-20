@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,7 +69,6 @@ internal class RelightWorkspace {
     var section by mutableStateOf(RelightSection.Lights)
     var selectedId by mutableStateOf<String?>(null)
     var guides by mutableStateOf(true)
-    var highQuality by mutableStateOf(false)
 
     fun selected(settings: RelightSettings): SceneLight? =
         settings.lights.firstOrNull { it.id == selectedId } ?: settings.lights.firstOrNull()
@@ -98,12 +99,12 @@ private enum class LightingPreset(val label: Int) {
     fun lights(): List<SceneLight> = when (this) {
         SoftKey -> listOf(SceneLight(kind = LightKind.Point, x = .72f, y = .26f, intensity = .8f,
             distance = .48f, radius = .74f, softness = .84f))
-        WarmSunset -> listOf(SceneLight(azimuth = 65f, elevation = 15f, intensity = .9f, warmth = .82f),
-            SceneLight(kind = LightKind.Point, x = .22f, y = .22f, intensity = .26f, warmth = -.38f, radius = .80f))
-        CoolMoonlight -> listOf(SceneLight(azimuth = -38f, elevation = 58f, intensity = .72f, warmth = -.85f))
+        WarmSunset -> listOf(SceneLight(azimuth = 65f, elevation = 15f, intensity = .9f, temperature = warmthKelvin(.82f)),
+            SceneLight(kind = LightKind.Point, x = .22f, y = .22f, intensity = .26f, temperature = warmthKelvin(-.38f), radius = .80f))
+        CoolMoonlight -> listOf(SceneLight(azimuth = -38f, elevation = 58f, intensity = .72f, temperature = warmthKelvin(-.85f)))
         SideLight -> listOf(SceneLight(azimuth = 78f, elevation = 10f, intensity = 1.15f, softness = .28f))
         TopLight -> listOf(SceneLight(azimuth = 0f, elevation = 65f, intensity = .92f, softness = .55f))
-        RimLight -> listOf(SceneLight(azimuth = 116f, elevation = 25f, intensity = 1.2f, warmth = .3f, softness = .64f))
+        RimLight -> listOf(SceneLight(azimuth = 116f, elevation = 25f, intensity = 1.2f, temperature = warmthKelvin(.3f), softness = .64f))
         Dramatic -> listOf(SceneLight(kind = LightKind.Spot, x = .24f, y = .18f, intensity = 1.35f,
             distance = .55f, radius = .34f, softness = .34f).aimAt(MaskUv(.5f, .47f)))
         SoftFill -> listOf(SceneLight(azimuth = 0f, elevation = 0f, intensity = .38f, softness = 1f))
@@ -121,7 +122,6 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
         return
     }
     val settings = state.grade.relight
-    LaunchedEffect(clip.id, settings.analysis) { workspace.highQuality = settings.highQuality }
     var renaming by remember(clip.id) { mutableStateOf<String?>(null) }
     val progress = model.relightProgress
     val light = workspace.selected(settings)
@@ -132,7 +132,7 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
         model.commitGrade()
     }
     fun setup(change: (RelightSettings) -> RelightSettings) {
-        if (settings.analysis == null) model.analyzeRelight(workspace.highQuality, change)
+        if (settings.analysis == null) model.analyzeRelight(model.relightPreviewHigh, change)
         else commit(change)
     }
     fun updateLight(id: String, change: (SceneLight) -> SceneLight) {
@@ -230,13 +230,13 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
                     change = { updateLight(light.id, it) }, finished = model::commitGrade)
             }
             RelightSection.Scene -> {
-                var coverage by remember(clip.id, workspace.highQuality) { mutableStateOf(0) }
-                LaunchedEffect(clip.id, clip.startMs, clip.endMs, workspace.highQuality, model.depthRevision, state.export == null) {
-                    coverage = model.relightCoverage(clip, workspace.highQuality)
+                var coverage by remember(clip.id, model.relightPreviewHigh) { mutableStateOf(0) }
+                LaunchedEffect(clip.id, clip.startMs, clip.endMs, model.relightPreviewHigh, model.depthRevision, state.export == null) {
+                    coverage = model.relightCoverage(clip, model.relightPreviewHigh)
                 }
-                RelightScenePanel(settings, editable, workspace, progress == null, coverage,
+                RelightScenePanel(model, settings, editable, workspace, progress == null, coverage,
                     clear = { model.clearRelightAnalysis(clip) }, analyze = {
-                    model.analyzeRelight(workspace.highQuality)
+                    model.analyzeRelight(model.relightPreviewHigh)
                 }, change = model::editRelight, finished = model::commitGrade)
             }
         }
@@ -244,8 +244,8 @@ internal fun RelightPanel(model: EditorModel, enabled: Boolean, workspace: Relig
 }
 
 @Composable
-private fun RelightTabs(workspace: RelightWorkspace) {
-    val showIcons = LocalDensity.current.fontScale <= 1.25f
+private fun RelightTabs(workspace: RelightWorkspace) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val showIcons = maxWidth >= 380.dp * LocalDensity.current.fontScale
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel)
         .selectableGroup().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         for (section in RelightSection.entries) {
@@ -261,7 +261,7 @@ private fun RelightTabs(workspace: RelightWorkspace) {
             ) {
                 if (showIcons) WorkspaceGlyph(section.glyph, tint, Modifier.size(15.dp))
                 Text(stringResource(section.label), color = tint, style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    textAlign = TextAlign.Center)
             }
         }
     }
@@ -278,7 +278,7 @@ private fun RelightAddTile(type: LightKind, modifier: Modifier, enabled: Boolean
     ) {
         WorkspaceGlyph(type.glyph, if (enabled) Accent else TextSecondary, Modifier.size(18.dp))
         Text(stringResource(type.label), color = tint, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            textAlign = TextAlign.Center)
     }
 }
 
@@ -383,8 +383,12 @@ private fun RelightAdjustPanel(
             }
         }
         RelightGroup(R.string.color) {
-            RelightLightSlider(model, light, RelightField.Warmth, enabled,
-                spectrum = listOf(Color(0xFF759FFF), Color(0xFFD3DAE3), Color(0xFFFDC477)))
+            RelightLightSlider(model, light, RelightField.Temperature, enabled, GradeValueFormat.Kelvin,
+                spectrum = listOf(Color(0xFFFFA445), Color.White, Color(0xFF93B8FF)))
+            TemperaturePresets(light.kelvin, enabled) { kelvin ->
+                model.adjust(RelightLightProperty(light.id, RelightField.Temperature), kelvin)
+                model.commitGrade()
+            }
             RelightLightSlider(model, light, RelightField.Tint, enabled, spectrum = GradeSpectra.forAdjustment(Adjustment.Tint))
             RelightColorFilter(model, light, enabled)
         }
@@ -512,9 +516,10 @@ private fun RelightLightSlider(
         { model.adjust(property, it) }, spectrum, neutral = property.default)
 }
 
+@UnstableApi
 @Composable
 private fun RelightScenePanel(
-    settings: RelightSettings, enabled: Boolean, workspace: RelightWorkspace, idle: Boolean, coverage: Int, clear: () -> Unit, analyze: () -> Unit,
+    model: EditorModel, settings: RelightSettings, enabled: Boolean, workspace: RelightWorkspace, idle: Boolean, coverage: Int, clear: () -> Unit, analyze: () -> Unit,
     change: ((RelightSettings) -> RelightSettings) -> Unit, finished: () -> Unit,
 ) {
     val defaults = RelightSettings()
@@ -529,11 +534,11 @@ private fun RelightScenePanel(
             Text(if (coverage == 0) stringResource(R.string.relight_scene_waiting)
                 else stringResource(R.string.relight_cached, coverage),
                 color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-            GradeSegmentedSelector(listOf(false, true), workspace.highQuality,
+            GradeSegmentedSelector(listOf(false, true), model.relightPreviewHigh,
                 { if (it) R.string.relight_high_size else R.string.relight_fast_size }, enabled) {
-                workspace.highQuality = it
+                model.selectRelightQuality(it)
             }
-            if (coverage < 100 || settings.analysis == null || settings.highQuality != workspace.highQuality) {
+            if (coverage < 100 || settings.analysis == null || settings.highQuality != model.relightPreviewHigh) {
                 TextButton(onClick = analyze, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(when (coverage) {
                         0 -> R.string.relight_analyze
@@ -589,5 +594,28 @@ private fun RelightToggle(label: Int, checked: Boolean, enabled: Boolean, change
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), color = TextSecondary)
         Switch(checked, onCheckedChange = change, enabled = enabled, modifier = Modifier.semantics { contentDescription = title })
+    }
+}
+
+@Composable
+private fun TemperaturePresets(current: Float, enabled: Boolean, set: (Float) -> Unit) {
+    val choices = remember { listOf(3200 to R.string.relight_tungsten, 4300 to R.string.relight_warm,
+        5600 to R.string.relight_daylight, 6500 to R.string.relight_neutral, 8500 to R.string.relight_cool) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((kelvin, name) in choices) {
+            val swatch = remember(kelvin) {
+                val rgb = lightColor(kelvin.toFloat())
+                val peak = rgb.max()
+                Color(swatchChannel(rgb[0] / peak), swatchChannel(rgb[1] / peak), swatchChannel(rgb[2] / peak))
+            }
+            val selected = kotlin.math.abs(current - kelvin) < 25f
+            Row(Modifier.selectable(selected, enabled, Role.RadioButton) { set(kelvin.toFloat()) }
+                .padding(vertical = 8.dp).background(if (selected) Accent.copy(alpha = .18f) else Panel, CircleShape)
+                .heightIn(min = 32.dp).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(12.dp).background(swatch, CircleShape))
+                Text(stringResource(name), color = TextPrimary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }

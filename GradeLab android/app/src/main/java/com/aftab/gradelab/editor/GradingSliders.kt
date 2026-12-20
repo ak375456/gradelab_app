@@ -32,13 +32,14 @@ internal val Adjustment.valueFormat: GradeValueFormat
     get() = if (this == Adjustment.Exposure) GradeValueFormat.Exposure else GradeValueFormat.Signed
 
 internal enum class GradeValueFormat {
-    Signed, Exposure, ExposureEv, Degrees, Percent, Multiplier;
+    Signed, Exposure, ExposureEv, Degrees, Percent, Multiplier, Kelvin;
 
     @Composable
     fun format(value: Float): String = when (this) {
         Signed -> if (value == 0f) "0" else stringResource(R.string.signed_adjustment, value.roundToInt())
         Exposure -> if (value == 0f) "0" else stringResource(R.string.grade_exposure_scale, value)
         ExposureEv -> stringResource(R.string.relight_exposure_value, value)
+        Kelvin -> stringResource(R.string.camera_temperature, value.roundToInt())
         Degrees -> stringResource(R.string.degrees, value.roundToInt())
         Multiplier -> stringResource(R.string.reframe_zoom_value, value)
         Percent -> if (value > 0f && value < .005f) "<1%" else stringResource(R.string.intensity_percent, (value * 100f).roundToInt())

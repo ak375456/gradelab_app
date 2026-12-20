@@ -136,9 +136,12 @@ class HdrCompositionDeviceTest {
     private fun exportLayeredTimeline(color: VideoColor, proRes: Boolean = false) {
         val folder = context.cacheDir.resolve("hdr-composition-${System.nanoTime()}").also { check(it.mkdir()) }
         try {
+            // Keep both edges above hardware encoders' 128 px minimum so the test
+            // verifies composition dimensions without triggering a codec resize.
+            val size = ExportDimensions(320, 192)
             fun image(name: String, ink: Int): Uri {
                 val file = folder.resolve("$name.png")
-                val bitmap = createBitmap(160, 96)
+                val bitmap = createBitmap(size.width, size.height)
                 try {
                     bitmap.eraseColor(ink)
                     file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
@@ -150,7 +153,7 @@ class HdrCompositionDeviceTest {
             val paths = mapOf("red" to image("red", Color.RED), "blue" to image("blue", Color.BLUE),
                 "white" to image("white", Color.WHITE), "green" to image("green", Color.GREEN))
             val assets = paths.keys.associateWith { id ->
-                VideoAsset(id, id, 800, 40, 160, 96, false, type = TimelineMedia.Image,
+                VideoAsset(id, id, 800, 40, size.width, size.height, false, type = TimelineMedia.Image,
                     videoColor = if (id == "red") VideoColor.Hlg else VideoColor.Sdr)
             }
             val outgoing = assets.getValue("red").fullClip("out")
@@ -174,6 +177,7 @@ class HdrCompositionDeviceTest {
                 instrumentation.runOnMainSync {
                     val mime = if (color.isHdr) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
                     val builder = Transformer.Builder(context).setVideoMimeType(mime)
+                        .setEncoderFactory(DefaultEncoderFactory.Builder(context).setEnableFallback(false).build())
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                                 done.complete(Unit)
@@ -184,7 +188,7 @@ class HdrCompositionDeviceTest {
                             }
                         })
                     if (proRes) {
-                        val settings = ExportSettings.Video(ExportDimensions(160, 96), VideoQuality.High,
+                        val settings = ExportSettings.Video(size, VideoQuality.High,
                             color = color, codec = VideoCodec.ProRes422, fps = 25.0)
                         DirectProResExport(settings, timeline.durationMs * 1_000) { !done.isDone }
                             .configure(builder, DefaultEncoderFactory.Builder(context).build())
@@ -195,14 +199,14 @@ class HdrCompositionDeviceTest {
                 if (proRes) {
                     val report = ProResEncoder.inspect(output, expectedColor = color)
                     assertEquals("ProRes 422", report.codec)
-                    assertEquals(ExportDimensions(160, 96), report.size)
+                    assertEquals(size, report.size)
                     return
                 }
                 if (color.isHdr) assertTrue("Exported video did not retain HLG", matchesHdrExport(output, color))
                 val exported = inspectVideo(context, Uri.fromFile(output), "output", "Output")
                 assertEquals(color, exported.videoColor)
-                assertEquals(160, exported.width)
-                assertEquals(96, exported.height)
+                assertEquals(size.width, exported.width)
+                assertEquals(size.height, exported.height)
                 assertTrue(exported.durationMs in 1_550..1_650)
             } finally {
                 instrumentation.runOnMainSync { transformer?.cancel() }

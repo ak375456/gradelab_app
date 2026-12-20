@@ -47,6 +47,27 @@ class MaskTrackingTest {
     }
 
     @Test
+    fun denseTrackingRefinesSizeAndRejectsSceneChanges() {
+        val outline = LocalMask().freehand(listOf(
+            MaskUv(.15f, .15f), MaskUv(.85f, .15f), MaskUv(.85f, .85f), MaskUv(.15f, .85f),
+        ))
+        fun sample(sx: Float, sy: Float) = frame(ByteArray(width * height) { index ->
+            val x = (index % width + .5 - width * .5) / sx
+            val y = (index / width + .5 - height * .5) / sy
+            (128 + 52 * kotlin.math.sin(x * .53 + y * .13) +
+                39 * kotlin.math.cos(y * .78 - x * .2) + 27 * kotlin.math.sin((x - y) * .23)).toInt().toByte()
+        })
+        val anchor = sample(1f, 1f)
+        val matcher = requireNotNull(MaskMatcher.create(anchor, outline))
+        val still = TrackingShift(0, 0)
+        assertEquals(still, matcher.match(anchor, still, refineSize = true))
+        val match = requireNotNull(matcher.match(sample(1.05f, .95f), still, refineSize = true))
+        assertEquals(1.05f, match.widthScale, .015f)
+        assertEquals(.95f, match.heightScale, .015f)
+        assertNull(matcher.match(frame(texturedFrame(1234)), match, refineSize = true))
+    }
+
+    @Test
     fun trackingWindowsBeginAtThePlayheadAndEndInsideTheTrim() {
         val clip = VideoClip("clip", "asset", 500, 1_500)
         val forward = requireNotNull(trackWindow(clip, 1_000, 33, TrackDirection.Forward))

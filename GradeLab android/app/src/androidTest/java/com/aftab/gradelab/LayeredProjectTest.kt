@@ -458,12 +458,12 @@ class LayeredProjectTest {
             assertEquals(2, composition.sequences.size)
             val playback = composition.sequences.first()
             assertEquals(setOf(C.TRACK_TYPE_VIDEO), playback.trackTypes)
-            assertEquals(listOf("before", "after"), playback.editedMediaItems.map { it.mediaItem.mediaId })
-            for (item in playback.editedMediaItems) {
-                assertTrue(item.removeAudio && !item.removeVideo && item.speedProvider == SpeedProvider.DEFAULT)
-                assertEquals(show, item.effects.videoEffects.any { it is TransitionPreviewEffect })
-            }
-            assertEquals(listOf(0L, 2_000L), playback.editedMediaItems.map { it.mediaItem.clippingConfiguration.startPositionMs })
+            val item = playback.editedMediaItems.single()
+            assertEquals("before", item.mediaItem.mediaId)
+            assertTrue(item.removeAudio && !item.removeVideo && item.speedProvider == SpeedProvider.DEFAULT)
+            assertEquals(show, item.effects.videoEffects.any { it is TransitionPreviewEffect })
+            assertEquals(0L, item.mediaItem.clippingConfiguration.startPositionMs)
+            assertEquals(4_000_000L, item.durationUs)
             verifyAudio(composition)
         }
         val export = timelineComposition(project, timeline, { uri }, clockUri = { uri }, exportFps = 25.0) { clip, start ->

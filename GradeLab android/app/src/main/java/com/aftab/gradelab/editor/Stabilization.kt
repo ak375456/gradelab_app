@@ -56,6 +56,12 @@ internal data class Stabilization(
     }
 
     val zoom: Float get() = strengthAndCrop.second.toFloat()
+    val limitedCorrection: Boolean get() = strengthAndCrop.first < strength.toDouble()
+
+    // A failed motion fit starts a new segment. Saved projects already carry these boundaries.
+    val unreliableFrames: Int by lazy {
+        (1 until samples.size).count { samples[it].segment != samples[it - 1].segment }
+    }
 
     fun at(time: Long): CameraCorrection {
         val index = samples.binarySearchBy(time) { it.ms }
@@ -141,7 +147,7 @@ internal fun readStabilization(json: JSONObject): Stabilization? {
     return Stabilization(start, end, aspect, samples, preset, strength.coerceIn(0f, 1f), json.optBoolean("enabled", true))
 }
 
-internal const val MaxStabilizationSamples = 24_000
+internal const val MaxStabilizationSamples = 120_000
 
 internal data class MotionMatch(val x: Double, val y: Double, val dx: Double, val dy: Double)
 internal data class RigidMotion(val x: Double, val y: Double, val roll: Double)

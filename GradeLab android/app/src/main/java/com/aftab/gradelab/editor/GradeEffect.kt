@@ -30,12 +30,14 @@ internal class GradeEffect(
     private val stabilizationBefore: () -> Boolean = { false },
     private val cutouts: CutoutStore? = null,
     private val centeredNoise: Boolean = false,
+    private val pausedPlayhead: (() -> Long?)? = null,
 ) : GlEffect, GradeLabHdrPipeline.LogSource {
     private data class Settings(val clip: VideoClip, val compare: Boolean, val maskMatte: Boolean, val maskMatteId: String?)
 
     @Volatile
     private var settings = Settings(clip, compare, maskMatte, maskMatteId)
 
+    @Volatile var showCutoutMatte = false
     var sceneCamera: ((Long) -> SceneCamera)? = null
 
     var sourceLog: AppleLogProfile? = null
@@ -87,7 +89,7 @@ internal class GradeEffect(
         val clip = current.clip
         val localMs = clipLocalTime(presentationTimeUs, timelineStartMs, clip.durationMs)
         val sourceMs = clip.sourceTimeAt(localMs)
-        val grade = clip.gradeAt(localMs)
+        val grade = clip.gradeAt(localMs).withCutoutMatte(showCutoutMatte)
         val mask = grade.localMask?.resolvedAt(sourceMs)
         val layers = if (grade.masks.any { it.mask.motion.points.isNotEmpty() }) grade.masks.map {
             it.copy(mask = it.mask.resolvedAt(sourceMs))
@@ -97,7 +99,12 @@ internal class GradeEffect(
             relight?.frame(identifier, clip.freezeSourceMs ?: sourceMs)
         } else null
         val resolved = if (grade.localMask === mask && grade.masks === layers) grade else grade.copy(localMask = mask, masks = layers)
-        return FrameGrade(resolved, current.maskMatte, depth, current.maskMatteId, sourceMs)
+        // A decoder may seek past a fractional frame boundary. Keep the paused
+        // matte on the same source clock as the brush and its clear-frame action.
+        val paused = if (resolved.cutout?.strokes.isNullOrEmpty()) null else pausedPlayhead?.invoke()
+        val matteTime = paused?.minus(timelineStartMs)?.takeIf { it in 0 until clip.durationMs }
+            ?.let(clip::sourceTimeAt) ?: sourceMs
+        return FrameGrade(resolved, current.maskMatte, depth, current.maskMatteId, matteTime)
     }
 
     fun matteVisible(): Boolean {
@@ -111,6 +118,15 @@ internal class GradeEffect(
         val frame = frameAt(timeUs)
         val grade = if (frame.maskMatte) frame.grade else frame.grade.withTemporalNoiseFallback()
         renderer.draw(texture, grade, width, height, frame.maskMatte, frame.depth, frame.maskMatteId, frame.sourceMs, sourceLog)
+    }
+
+    // Reuse the GPU pipeline, but read the live grade and keyframe clock of
+    // the clip at this presentation time, including after backwards seeks.
+    fun continuousPreview(gradeAt: (Long) -> GradeEffect): GlEffect = object : GlEffect {
+        override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
+            val renderer = GradeFrameRenderer(looks, { time -> gradeAt(time).frameAt(time) }, useHdr, cutouts, sourceLog)
+            return GradeShader(useHdr, renderer)
+        }
     }
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
@@ -257,7 +273,9 @@ internal class GradeProgram(
     private var cutoutTexture = 0
     private var cutoutFrameKey: Pair<String, Int>? = null
     private var cutoutPath: LocalMask? = null
-    private val cutoutPixels by lazy { ByteBuffer.allocateDirect(CutoutEdge * CutoutEdge * 4) }
+    private var cutoutPixels: java.nio.IntBuffer? = null
+    private var cutoutWidth = 0
+    private var cutoutHeight = 0
     private var cutoutPaintTexture = 0
     private var cutoutPaint: List<CutoutStroke> = emptyList()
     private val cutoutPaintPixels by lazy { ByteBuffer.allocateDirect(CutoutPaintEdge * CutoutPaintEdge * 4) }
@@ -305,6 +323,11 @@ internal class GradeProgram(
         sourceTopLeft: Boolean = photo,
     ) {
         val grade = inputGrade.resolvingFilm()
+        if (grade.cutout?.showMatte == true) {
+            drawGrade(inputTexId, GradeSettings(cutout = grade.cutout), width, height, photo, flip, maskFrame,
+                false, null, sourceMs = sourceMs, sourceTopLeft = sourceTopLeft)
+            return
+        }
         val matte = if (maskMatte) grade.maskAt(maskMatteId) else null
         val selectedLayer = if (matte == null || maskMatteId == null) -1 else grade.masks.indexOfFirst { it.id == maskMatteId }
         val selectedQualifier = grade.masks.getOrNull(selectedLayer)?.qualifier
@@ -381,8 +404,9 @@ internal class GradeProgram(
         program.setFloatUniform("uMaskedGrade", if (maskedGrade) 1f else 0f)
         program.setFloatsUniform("uQualifier", if (qualifier == null) floatArrayOf(0f, -1f, 0f, 0f)
             else floatArrayOf(qualifier.hue, qualifier.width, qualifier.saturation, qualifier.luma))
-        program.setFloatsUniform("uQualifierFade", if (qualifier == null) floatArrayOf(0f, 0f)
-            else floatArrayOf(qualifier.lumaWidth, qualifier.softness))
+        program.setFloatsUniform("uQualifierFade", if (qualifier == null) FloatArray(4)
+            else floatArrayOf(qualifier.lumaWidth, qualifier.softness, qualifier.saturationMax,
+                if (qualifier.inverted) 1f else 0f))
         program.setFloatsUniform("uTexel", floatArrayOf(1f / width, 1f / height))
         if (configuredMaskFrame != maskFrame) {
             program.setFloatsUniform("uMaskFrame", maskFrame.uniform())
@@ -405,21 +429,30 @@ internal class GradeProgram(
         val frame = cutout?.analysis?.takeIf { cutout.mode == CutoutMode.People }?.let { cutouts?.frame(it, time) }
         val key = frame?.let { it.id to it.index }
         if ((key != null && key != cutoutFrameKey) || (polygon != null && polygon != cutoutPath)) {
-            if (cutoutTexture == 0) cutoutTexture = GlUtil.createTexture(CutoutEdge, CutoutEdge, false)
+            val width = frame?.width ?: CutoutEdge
+            val height = frame?.height ?: CutoutEdge
+            if (cutoutTexture == 0 || cutoutWidth != width || cutoutHeight != height) {
+                if (cutoutTexture != 0) GlUtil.deleteTexture(cutoutTexture)
+                cutoutTexture = GlUtil.createTexture(width, height, false)
+                cutoutWidth = width
+                cutoutHeight = height
+                cutoutPixels = ByteBuffer.allocateDirect(width * height * 4).order(java.nio.ByteOrder.nativeOrder()).asIntBuffer()
+            }
             val vertices = polygon?.let { mask ->
                 mask.vertices.map { mask.sourceAt(MaskUv((it.x - .5f) * mask.scaledWidth, (it.y - .5f) * mask.scaledHeight)) }
             }
-            cutoutPixels.clear()
-            for (y in 0 until CutoutEdge) for (x in 0 until CutoutEdge) {
-                val coverage = frame?.coverage?.get(y * CutoutEdge + x)
+            val pixels = requireNotNull(cutoutPixels)
+            pixels.clear()
+            for (y in 0 until height) for (x in 0 until width) {
+                val coverage = frame?.coverage?.get(y * width + x)
                     ?: ((.5f - polygonDistance(requireNotNull(vertices), (x + .5f) / CutoutEdge,
                         (y + .5f) / CutoutEdge) * 5f).coerceIn(0f, 1f) * 255).roundToInt().toByte()
-                cutoutPixels.put(coverage).put(0).put(0).put(0xff.toByte())
+                pixels.put(0xff000000.toInt() or (coverage.toInt() and 255))
             }
-            cutoutPixels.rewind()
+            pixels.rewind()
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cutoutTexture)
-            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, CutoutEdge, CutoutEdge,
-                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, cutoutPixels)
+            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
             cutoutFrameKey = key
             cutoutPath = polygon
         }
@@ -429,10 +462,19 @@ internal class GradeProgram(
             path != null -> 3f
             else -> 0f
         }
-        val offset = path?.motion?.offsetAt(time) ?: MaskUv(0f, 0f)
+        val sample = path?.motion?.sampleAt(time)
+        val offset = sample?.offset ?: MaskUv(0f, 0f)
+        program.setFloatsUniform("uCutoutTransform", floatArrayOf(path?.center?.x ?: 0f, path?.center?.y ?: 0f,
+            sample?.scale?.x ?: 1f, sample?.scale?.y ?: 1f))
         program.setSamplerTexIdUniform("uCutoutMap", cutoutTexture.takeIf { it != 0 } ?: source, 6)
+        val rgb = cutout?.keyRgb
+        fun keyChannel(shift: Int) = if (rgb == null) -1f else ((rgb ushr shift) and 255) / 255f
+        program.setFloatsUniform("uKeyRgb", floatArrayOf(keyChannel(16), keyChannel(8), keyChannel(0)))
         program.setFloatsUniform("uCutout", floatArrayOf(mode, cutout?.hue ?: 0f,
             cutout?.tolerance ?: 0f, cutout?.feather ?: 0f))
+        program.setFloatsUniform("uCutoutOptions", floatArrayOf(
+            if (cutout?.inverted == true && mode > 0f) 1f else 0f, cutout?.smoothness ?: 0f,
+            if (mode == 1f) cutout?.spill ?: 0f else 0f, if (cutout?.showMatte == true) 1f else 0f))
         program.setFloatsUniform("uCutoutOffset", floatArrayOf(offset.x, offset.y, cutout?.refine ?: 0f))
         val strokes = cutout?.strokes.orEmpty().filter { it.appliesAt(time) }
         if (strokes.isNotEmpty() && strokes != cutoutPaint) {
@@ -521,7 +563,7 @@ internal class GradeProgram(
             } else {
                 floatArrayOf(cos(azimuth) * spread, sin(azimuth) * spread, -sin(elevation), light.distance)
             }
-            val color = light.colorGain()
+            val color = light.colorGain(hdr)
             val reach = color[3].coerceAtLeast(.035f)
             val tone = light.tone()
             tone[1] = (.6f + 2.4f * light.falloff) / (reach * reach)
@@ -697,7 +739,10 @@ internal class GradeProgram(
             uniform sampler2D uTexture, uCutoutMap, uCutoutPaintMap;
             uniform float uPaintedCutout;
             uniform vec4 uCutout;
+            uniform vec3 uKeyRgb;
+            uniform vec4 uCutoutOptions;
             uniform vec3 uCutoutOffset;
+            uniform vec4 uCutoutTransform;
             uniform float uSourceTopLeft;
             uniform sampler2D uLook;
             uniform vec4 uAtlas;
@@ -708,7 +753,7 @@ internal class GradeProgram(
             uniform sampler2D uWarp, uDepth, uPolygon;
             uniform float uMaskedGrade, uCorners;
             uniform vec4 uQualifier;
-            uniform vec2 uQualifierFade;
+            uniform vec4 uQualifierFade;
             uniform float uHasDepth;
             uniform vec4 uRelight;
             uniform vec4 uDepthMap, uMaskTile;
@@ -1184,20 +1229,35 @@ internal class GradeProgram(
                 float tone = 1.0 - smoothstep(max(0.0, uQualifierFade.x - soft), uQualifierFade.x + soft,
                     abs(luma - uQualifier.w));
                 if (uQualifierFade.x >= 1.0) tone = 1.0;
-                return weight * hue * saturation * tone;
+                if (uQualifierFade.z < 1.0) {
+                    saturation *= 1.0 - smoothstep(uQualifierFade.z - soft, uQualifierFade.z + soft, hsl.y);
+                }
+                float selected = hue * saturation * tone;
+                return weight * (uQualifierFade.w > 0.5 ? 1.0 - selected : selected);
             }
 
             float foreground(vec3 color) {
                 if (uCutout.x < 0.5) return 1.0;
                 if (uCutout.x < 1.5) {
+                    if (uKeyRgb.r >= 0.0) {
+                        // Compare Cb/Cr without luma so a brightness shift alone keeps the key.
+                        vec3 delta = clamp(color, 0.0, 1.0) - uKeyRgb;
+                        vec2 chroma = vec2(dot(delta, vec3(-0.168736, -0.331264, 0.5)),
+                                           dot(delta, vec3(0.5, -0.418688, -0.081312)));
+                        float low = max(0.0, uCutout.z * 0.5 + uCutoutOffset.z * 0.10);
+                        float softness = max(0.002, uCutoutOptions.y / 3.0 + (uCutout.w - 0.25) * 0.08);
+                        return smoothstep(low, low + softness, length(chroma));
+                    }
                     vec3 hsl = rgbToHsl(clamp(color, 0.0, 1.0));
                     float distance = abs(uCutout.y - hsl.x);
                     float threshold = mix(0.018, 0.19, uCutout.z) + uCutoutOffset.z * 0.035;
-                    float width = mix(0.006, 0.082, uCutout.w);
+                    float width = mix(0.006, 0.082, uCutoutOptions.y);
+                    float feather = mix(0.08, 0.36, uCutout.w);
                     return 1.0 - (1.0 - smoothstep(threshold, threshold + width, min(distance, 1.0 - distance))) *
-                        smoothstep(0.13, 0.43, hsl.y) * smoothstep(0.02, 0.11, hsl.z);
+                        smoothstep(0.28 - feather, 0.28 + feather, hsl.y) * smoothstep(0.02, 0.11, hsl.z);
                 }
                 vec2 uv = sourceUv() - uCutoutOffset.xy;
+                uv = (uv - uCutoutTransform.xy) / uCutoutTransform.zw + uCutoutTransform.xy;
                 if (min(uv.x, uv.y) < 0.0 || max(uv.x, uv.y) > 1.0) return 0.0;
                 float cutoff = 0.5 + uCutoutOffset.z * 0.29;
                 float feather = mix(0.013, 0.24, uCutout.w);
@@ -1217,10 +1277,17 @@ internal class GradeProgram(
                 }
                 vec3 working = uHdr > 0.0 ? packHdr(source.rgb) : source.rgb;
                 float matte = foreground(working);
+                if (uCutoutOptions.x > 0.5) matte = 1.0 - matte;
                 if (uPaintedCutout > 0.0) {
                     vec2 stroke = texture2D(uCutoutPaintMap, sourceUv()).rg;
                     matte = clamp(matte * stroke.x + stroke.y, 0.0, 1.0);
                 }
+                if (uCutoutOptions.w > 0.5) {
+                    gl_FragColor = vec4(vec3(matte * (uHdr > 0.0 ? HDR_WHITE : 1.0)), 1.0);
+                    return;
+                }
+                float spill = uCutoutOptions.z * 4.0 * matte * (1.0 - matte);
+                working = mix(working, vec3(dot(working, gradeLuma())), spill);
                 float alpha = (uPhoto > 0.0 && uMaskedGrade == 0.0 ? 1.0 : source.a) * matte;
                 if (uShowMask > 0.0) {
                     float matte = qualifiedMask(working);
@@ -1235,7 +1302,7 @@ internal class GradeProgram(
                 bool warp = uWarpFlags.x + uWarpFlags.y > 0.0 && uWarpFlags.z > 0.0;
                 bool noise = uNoise.x + uNoise.y > 0.0;
                 bool finish = abs(uVignette.x) + uPrint.x + uPrint.y > 0.0;
-                if (uCubeEdge == 0.0 && uLayerCount == 0.0 && uSelective.w == 0.0 && uDnaAnchors.w == 0.0 && uAdjust == 0.0 && uIntensity == 0.0 && localWeight == 0.0 && !warp && !noise && !finish && uHasDepth == 0.0) {
+                if (spill == 0.0 && uCubeEdge == 0.0 && uLayerCount == 0.0 && uSelective.w == 0.0 && uDnaAnchors.w == 0.0 && uAdjust == 0.0 && uIntensity == 0.0 && localWeight == 0.0 && !warp && !noise && !finish && uHasDepth == 0.0) {
                     gl_FragColor = vec4(source.rgb, alpha);
                     return;
                 }

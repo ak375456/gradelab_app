@@ -377,7 +377,7 @@ internal fun KeyframeHelpDialog(dismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.keyframe_help)) },
-        text = { Text(stringResource(R.string.keyframe_guide)) },
+        text = { KeyframeGuide() },
         confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.close)) } },
         dismissButton = {
             TextButton(onClick = {

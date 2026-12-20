@@ -36,6 +36,7 @@ import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Outline
 import com.aftab.gradelab.ui.theme.TextSecondary
 import com.aftab.gradelab.ui.theme.Viewer
+import kotlin.math.roundToInt
 
 internal val LocalCompactCurveHeight = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
 
@@ -46,6 +47,7 @@ internal fun ToneCurveEditor(
     enabled: Boolean,
     change: (ToneCurve) -> Unit,
     commit: () -> Unit,
+    channel: CurveChannel,
 ) {
     var selection by remember { mutableStateOf<ToneCurvePoint?>(null) }
     val selected = curve.points.indexOf(selection)
@@ -180,6 +182,8 @@ internal fun ToneCurveEditor(
 
     val point = curve.points.getOrNull(selected)
     if (point != null) {
+        Text(stringResource(R.string.curve_input, (point.x * 100).roundToInt()),
+            color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         GradeSlider(
             label = stringResource(R.string.curve_output),
             value = if (curve.shape == CurveShape.Mapping) point.y else (point.y - .5f) * 200f,
@@ -190,14 +194,13 @@ internal fun ToneCurveEditor(
             onFinished = commit,
             neutral = if (curve.shape == CurveShape.Mapping) point.x else 0f,
         )
-    } else if (enabled) {
-        Text(stringResource(R.string.curve_edit_hint), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
     }
     ResetAdvanced(enabled && curve != ToneCurve.neutral(curve.shape)) {
         selection = null
         change(ToneCurve.neutral(curve.shape))
         commit()
     }
+    CurvesGuide(channel)
 }
 
 private fun ToneCurve.showsHandle(index: Int, selected: Int): Boolean {

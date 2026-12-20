@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -37,10 +39,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
@@ -70,6 +74,7 @@ internal fun TimelineActionsMenu(
     clipAction: (LayerSelection, ClipAction) -> Unit,
     selectingClips: Boolean = false,
     toggleClipSelection: (() -> Unit)? = null,
+    expandedActions: Boolean = false,
 ) {
     val state = model.state
     val timeline = state.timeline
@@ -84,6 +89,46 @@ internal fun TimelineActionsMenu(
     var page by remember { mutableStateOf(TimelineMenuPage.Actions) }
     var editingMarker by remember { mutableStateOf<String?>(null) }
     val dismiss = { expanded = false }
+    if (expandedActions && timeline != null) {
+        val editable = canEdit && !selectingClips
+        val id = selection?.item?.clip?.id
+        val selected = editable && id != null && timeline.canEditClip(id)
+        var addMenu by remember { mutableStateOf(false) }
+        Row(Modifier.background(Raised, RoundedCornerShape(10.dp))) {
+            Box {
+                EditorIconButton(WorkspaceGlyphKind.Plus, stringResource(R.string.timeline_menu_add), editable) { addMenu = true }
+                GradeLabMenu(addMenu && editable, { addMenu = false }) {
+                    TimelineAddItems({ addMenu = false }, media, timeline.mainTrack.locked,
+                        addText, addShape, { model.addSceneCamera(it) })
+                }
+            }
+            EditorIconButton(WorkspaceGlyphKind.Split, stringResource(R.string.timeline_split_at_playhead),
+                editable && model.canSplitAtPlayhead(), model::splitAtPlayhead)
+            EditorIconButton(ClipAction.Replace.icon, stringResource(R.string.timeline_replace),
+                selected && (selection?.track?.kind?.isPicture == true || selection?.track?.kind == TimelineMedia.Audio)) {
+                id?.let(model::openClipReplacement)
+            }
+            EditorIconButton(WorkspaceGlyphKind.Transition, stringResource(R.string.timeline_add_transition),
+                editable && trackRows.canAddTransition(), addTransition)
+            EditorIconButton(WorkspaceGlyphKind.Delete, stringResource(R.string.timeline_delete_clip),
+                selected && clipCount > 1) { id?.let(model::removeClip) }
+        }
+        val label = if (model.previewQuality == PreviewQuality.Original) stringResource(R.string.preview_quality_full) else qualityLabel
+        val qualityDescription = stringResource(R.string.preview_quality)
+        Box(Modifier.widthIn(min = 64.dp, max = 88.dp).heightIn(min = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button) {
+                page = TimelineMenuPage.Quality
+                expanded = true
+            }
+            .semantics {
+                contentDescription = qualityDescription
+                stateDescription = qualityLabel
+            }, contentAlignment = Alignment.Center) {
+            Text(label, Modifier.padding(start = 6.dp).background(Raised, CircleShape)
+                .padding(horizontal = 9.dp, vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+        }
+    }
     Box {
         IconButton(
             onClick = {
@@ -171,27 +216,9 @@ internal fun TimelineActionsMenu(
                 }
                 TimelineMenuPage.Markers -> {
                     val markers = timeline?.markers.orEmpty()
-                    if (markers.isEmpty()) {
-                        Text(stringResource(R.string.timeline_no_markers), Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    for (marker in markers) key(marker.id) {
-                        val time = timelineClock(marker.timeMs, tenths = true)
-                        val label = marker.name.ifBlank { time }
-                        GradeLabMenuItem(
-                            text = {
-                                Column {
-                                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    if (marker.name.isNotBlank()) Text(time, color = TextSecondary,
-                                        style = MaterialTheme.typography.labelSmall)
-                                }
-                            },
-                            leadingIcon = { WorkspaceGlyph(WorkspaceGlyphKind.Marker, Color(marker.color.argb), Modifier.size(18.dp)) },
-                            onClick = {
-                                dismiss()
-                                editingMarker = marker.id
-                            },
-                        )
+                    MarkerMenuItems(markers) {
+                        dismiss()
+                        editingMarker = it.id
                     }
                 }
                 TimelineMenuPage.Quality -> for (quality in PreviewQuality.entries) {
@@ -235,8 +262,8 @@ internal fun TrackHeader(
     val defaultTitle = row.defaultTitle(rows)
     val title = settings.name ?: defaultTitle
     val count = row.items.size
-    val summary = stringResource(R.string.timeline_track_summary,
-        pluralStringResource(R.plurals.timeline_clips, count, count), durationLabel(row.endMs))
+    val clipCount = pluralStringResource(R.plurals.timeline_clips, count, count)
+    val summary = stringResource(R.string.timeline_track_summary, clipCount, durationLabel(row.endMs))
     val canCarryAudio = row.kind == TimelineMedia.Audio || row.kind == TimelineMedia.Footage || row.kind == TimelineMedia.Overlay
     var menu by remember { mutableStateOf(false) }
     var submenu by remember { mutableStateOf<TrackMenu?>(null) }
@@ -248,10 +275,29 @@ internal fun TrackHeader(
     ) {
         val phone = LocalPhoneLandscape.current
         if (!phone) {
-            Text(title, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-            Text(summary, Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+                val measurer = rememberTextMeasurer()
+                val titleStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                val detailStyle = MaterialTheme.typography.labelSmall
+                val shortTitle = when {
+                    settings.name != null -> title
+                    row.id == MainTrackId -> stringResource(R.string.video)
+                    row.kind == TimelineMedia.Camera -> title.replace(
+                        stringResource(R.string.scene_camera), stringResource(R.string.home_camera))
+                    row.kind == TimelineMedia.Shape -> stringResource(R.string.shape_track)
+                    else -> title
+                }
+                val visibleTitle = if (measurer.measure(title, titleStyle).size.width <= constraints.maxWidth) title else shortTitle
+                val clock = timelineClock(row.endMs, tenths = row.endMs % 1000L != 0L)
+                val compact = stringResource(R.string.timeline_track_summary, clipCount, clock)
+                val visibleSummary = listOf(summary, compact, "$count · $clock", clock).firstOrNull {
+                    measurer.measure(it, detailStyle).size.width <= constraints.maxWidth
+                } ?: count.toString()
+                Column(Modifier.clearAndSetSemantics { contentDescription = "$title, $summary" }) {
+                    Text(visibleTitle, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(visibleSummary, style = detailStyle, color = TextSecondary, maxLines = 1)
+                }
+            }
         }
         Row(if (phone) Modifier.fillMaxWidth().fillMaxHeight().semantics { contentDescription = "$title, $summary" }
             else Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -475,4 +521,27 @@ internal fun MarkerDialog(
         confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) } },
         dismissButton = { TextButton(onClick = remove) { Text(stringResource(R.string.timeline_remove_marker)) } },
     )
+}
+
+@Composable
+internal fun MarkerMenuItems(markers: List<TimelineMarker>, select: (TimelineMarker) -> Unit) {
+    if (markers.isEmpty()) {
+        Text(stringResource(R.string.timeline_no_markers), Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+    }
+    for (marker in markers) key(marker.id) {
+        val time = timelineClock(marker.timeMs, tenths = true)
+        val label = marker.name.ifBlank { time }
+        GradeLabMenuItem(
+            text = {
+                Column {
+                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (marker.name.isNotBlank()) Text(time, color = TextSecondary,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            leadingIcon = { WorkspaceGlyph(WorkspaceGlyphKind.Marker, Color(marker.color.argb), Modifier.size(18.dp)) },
+            onClick = { select(marker) },
+        )
+    }
 }

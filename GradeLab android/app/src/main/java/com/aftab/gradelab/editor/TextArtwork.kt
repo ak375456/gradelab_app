@@ -1,5 +1,7 @@
 package com.aftab.gradelab.editor
 
+import com.aftab.gradelab.R
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -220,8 +222,13 @@ private fun characterBoundaries(text: String): List<IntRange> {
 }
 
 
-internal enum class TextCanvasAlignment {
-    Left, Center, Right, Top, Middle, Bottom;
+internal enum class TextCanvasAlignment(val label: Int) {
+    Left(R.string.ui_left),
+    Center(R.string.title_center),
+    Right(R.string.ui_right),
+    Top(R.string.title_top),
+    Middle(R.string.camera_depth_middle),
+    Bottom(R.string.title_bottom);
 
     fun adjustment(bounds: RectF) = when (this) {
         Left -> TextField.X to -bounds.left

@@ -44,7 +44,8 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun VideoSourceInfo(
-    asset: VideoAsset, toneMapped: Boolean, load: suspend (VideoAsset) -> VideoMetadata, close: () -> Unit,
+    asset: VideoAsset, toneMapped: Boolean, load: suspend (VideoAsset) -> VideoMetadata,
+    decodeLog: Boolean = true, setDecodeLog: (Boolean) -> Unit = {}, close: () -> Unit,
 ) = key(asset.id) {
     val metadata by produceState<VideoMetadata?>(null, asset) {
         value = try {
@@ -104,6 +105,16 @@ internal fun VideoSourceInfo(
                 DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
                     .withZone(ZoneId.systemDefault()).format(it)
             } ?: unknown, last = true)
+        }
+        asset.appleLog?.let { profile ->
+            MetadataSection(profile.label) {
+                TextSelector(listOf(true, false), decodeLog, {
+                    stringResource(if (it) R.string.log_decode else R.string.log_original)
+                }, enabled = true, choose = setDecodeLog)
+                Text(stringResource(if (decodeLog) R.string.log_decode_detail else R.string.log_original_detail),
+                    Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = if (decodeLog) TextSecondary else Accent)
+            }
         }
         MetadataSection(R.string.color) {
             val profile = log ?: if (asset.videoColor.isHdr) stringResource(asset.videoColor.label)

@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">可変</string>
+    <string name="style_clean">シンプル</string>
+    <string name="style_label">ラベル</string>
+    <string name="style_white">白文字に黒の縁取り</string>
+    <string name="style_black">黒文字に白の縁取り</string>
+    <string name="style_subtitle">字幕</string>
+    <string name="style_sunset">夕焼けグラデーション</string>
+    <string name="style_ocean">海のグラデーション</string>
+    <string name="style_candy">キャンディーグラデーション</string>
+    <string name="style_gold">金色グラデーション</string>
+    <string name="style_chrome">クロムグラデーション</string>
+    <string name="style_yellow_outline">黄色の縁取り</string>
+    <string name="style_yellow_label">黄色のラベル</string>
+    <string name="style_orange_outline">オレンジ色の縁取り</string>
+    <string name="style_orange_label">オレンジ色のラベル</string>
+    <string name="style_blue_outline">青の縁取り</string>
+    <string name="style_blue_label">青のラベル</string>
+    <string name="style_green_outline">緑の縁取り</string>
+    <string name="style_green_label">緑のラベル</string>
+    <string name="style_pink_outline">ピンクの縁取り</string>
+    <string name="style_pink_label">ピンクのラベル</string>
+    <string name="style_purple_outline">紫の縁取り</string>
+    <string name="style_purple_label">紫のラベル</string>
+</resources>

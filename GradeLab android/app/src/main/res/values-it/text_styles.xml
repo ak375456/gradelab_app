@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Variabile</string>
+    <string name="style_clean">Semplice</string>
+    <string name="style_label">Etichetta</string>
+    <string name="style_white">Bianco con bordo nero</string>
+    <string name="style_black">Nero con bordo bianco</string>
+    <string name="style_subtitle">Sottotitolo</string>
+    <string name="style_sunset">Sfumatura tramonto</string>
+    <string name="style_ocean">Sfumatura oceano</string>
+    <string name="style_candy">Sfumatura caramella</string>
+    <string name="style_gold">Sfumatura oro</string>
+    <string name="style_chrome">Sfumatura cromo</string>
+    <string name="style_yellow_outline">Contorno giallo</string>
+    <string name="style_yellow_label">Etichetta gialla</string>
+    <string name="style_orange_outline">Contorno arancione</string>
+    <string name="style_orange_label">Etichetta arancione</string>
+    <string name="style_blue_outline">Contorno blu</string>
+    <string name="style_blue_label">Etichetta blu</string>
+    <string name="style_green_outline">Contorno verde</string>
+    <string name="style_green_label">Etichetta verde</string>
+    <string name="style_pink_outline">Contorno rosa</string>
+    <string name="style_pink_label">Etichetta rosa</string>
+    <string name="style_purple_outline">Contorno viola</string>
+    <string name="style_purple_label">Etichetta viola</string>
+</resources>

@@ -5,12 +5,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -37,7 +38,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
@@ -73,7 +73,7 @@ internal fun ShapeWorkspace(model: EditorModel, transformOnly: Boolean = false) 
     var appearance by rememberSaveable { mutableStateOf(ShapeLook.Fill) }
 
     CompositingColumn {
-        if (!transformOnly) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (!transformOnly) FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
             Box {
                 TextButton(enabled = canAdd, onClick = { add = true }) { Text(stringResource(R.string.shape_add)) }
                 GradeLabMenu(add, { add = false }) {
@@ -130,7 +130,7 @@ internal fun ShapeWorkspace(model: EditorModel, transformOnly: Boolean = false) 
                 ShapeSliders(model, clip, layer, fields, enabled)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.shape_blend), Modifier.weight(1f))
-                    TextSelector(VisualBlend.entries, authored.blend, { it.title }, enabled) { blend ->
+                    TextSelector(VisualBlend.entries, authored.blend, { stringResource(it.title) }, enabled) { blend ->
                         model.editShape(clip.id) { it.copy(blend = blend) }
                     }
                 }
@@ -169,7 +169,7 @@ private fun ShapeTiles(selected: ShapeKind?, enabled: Boolean, choose: (ShapeKin
             val active = selected == kind
             val label = stringResource(kind.label)
             Column(
-                Modifier.width(65.dp).heightIn(min = 62.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.widthIn(min = 65.dp).heightIn(min = 62.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (active) SurfaceHigh else Color.Transparent)
                     .selectable(active, enabled = enabled, role = Role.RadioButton, onClick = { choose(kind) })
                     .padding(horizontal = 3.dp, vertical = 5.dp),
@@ -178,7 +178,7 @@ private fun ShapeTiles(selected: ShapeKind?, enabled: Boolean, choose: (ShapeKin
                 Text(kind.symbol, color = if (active) Accent else TextPrimary, style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.clearAndSetSemantics { })
                 Text(label, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                    style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -354,7 +354,7 @@ internal fun TrackMatteWorkspace(model: EditorModel) {
             Box(Modifier.weight(1.3f)) {
                 TextButton(enabled = enabled && sources.isNotEmpty(), onClick = { sourcesOpen = true }) {
                     Text(matte?.let { name(it.sourceId) } ?: stringResource(R.string.matte_none),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 GradeLabMenu(sourcesOpen, { sourcesOpen = false }) {
                     for (source in sources) {

@@ -1,0 +1,46 @@
+GradeLab combines a multitrack video editor and photo editor with precise color grading tools. Start with Auto Grade on an editable layer, choose a film look or import a 3D .cube LUT.
+
+Color grading and LUTs
+• Adjust exposure, contrast, highlights, shadows, whites, blacks, white balance, tint, saturation, and vibrance.
+
+• Shape color with master and RGB curves, hue and luminance curves, HSL controls, and color wheels for shadows, midtones, highlights, and offset. Remap colors on the Hue/Sat and Chroma/Luma meshes in Color Warper.
+
+• Match a shot to another clip or a reference image. Save and reuse your own grade presets. Grade selected areas with tracked masks, color qualifiers, and local adjustments.
+
+Relight, noise reduction, and scopes
+• Relight footage with on-screen point, spot, and directional lights, including per-light exposure, color, and negative fill. Animate lighting and other adjustments with keyframes.
+
+• Add film grain, halation, bloom, glow, vignette, and fade. Refine clarity and sharpness. Clean up low-light footage with spatial and motion-compensated temporal noise reduction. Measure noise to choose a preset.
+
+• Compare before and after. Check exposure and color with the histogram, waveform, RGB parade, vectorscope, zebras, and false color.
+
+Multitrack video editing
+• Layer video, photos, text, shapes, and audio. Trim, split, and reorder clips. Select and move multiple clips, snap edits, add markers, and step through frames.
+
+• Choose a vertical, square or landscape canvas. Crop, rotate, flip, and reframe footage with animated pan, zoom, and focus blur. Add dissolves, dips, slides, wipes, and other transitions.
+
+• Stabilize handheld footage with adjustable smoothness. Create speed ramps with presets or editable Bézier curves, reverse clips, freeze frames, and smooth slow motion with frame blending or optical flow.
+
+Titles, compositing, and background removal
+• Style animated text with a built-in font library, presets, and curved text. Add shape layers with gradients, outlines, shadows, and glow. Control how layers combine with opacity and blend modes.
+
+• Isolate layers with feathered masks or use a track matte to cut video through text or another layer. Remove backgrounds with automatic person and object cutouts, tracked lasso selections, or green and blue screen chroma key. Refine edges with add and remove brushes.
+
+• Track graphics to movement in a shot. Keyframe a Scene Camera and position layers at different depths for parallax.
+
+Audio editing
+• Import audio, add sound effects, separate audio from clips, and use waveforms and beat markers to time cuts. Mix with volume, pan, fades, EQ, compression, and voice ducking.
+
+• Add echo, reverb, distortion, or bitcrushing. Preserve pitch or let it follow speed when retiming. Export an audio clip as M4A.
+
+Live LUT camera
+• Preview your look while recording and take the original footage into the editor with its grade still editable. Use manual ISO, shutter, focus, white balance, and tint on supported lenses.
+
+• Monitor the shot with guides, a horizon level, focus peaking, live scopes, and microphone meters. Shoot in SDR, 10-bit HLG HDR, or Display P3 SDR on compatible devices, with direct ProRes Proxy, LT, 422, and HQ recording up to 1080p at 30 fps.
+
+Video and photo export
+• Edit supported Apple Log and Apple Log 2 footage. Save MP4 or MOV in H.264 or HEVC, or render ProRes 422 and 422 HQ directly to MOV. Export 10-bit HLG or HDR10 with HEVC or ProRes. Choose resolution, including 4K, frame rate, and bitrate where supported.
+
+• Export graded photos as JPEG, PNG, or HEIC. Free tools support video up to 1080p and full-resolution JPEG photos. Some effects and export options require GradeLab Pro.
+
+Camera controls, recording formats, HDR, and export options depend on your device and source media.

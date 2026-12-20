@@ -24,7 +24,17 @@ internal data class TransitionEdge(val assetId: String, val sourceMs: Long, val 
 
 // Keep the playback clock and audio on the live track. Decode the opposite handle
 // off the render thread. Both planning and rendering use the same sampling grid.
-internal fun TransitionSpan.motionStep() = maxOf(33L, (half + 11) / 12)
+private const val MotionSamplesPerSide = 24
+private const val MotionBytes = 48 * 1024 * 1024
+
+private fun TransitionSpan.motionStep(asset: VideoAsset) = maxOf(16L, asset.frameMs,
+    (half + MotionSamplesPerSide - 1) / MotionSamplesPerSide)
+
+// Fit both nearby transitions into the cache, favoring detail on short transitions.
+internal fun motionPreviewEdge(asset: VideoAsset, samples: Int): Int {
+    val aspect = maxOf(asset.width, asset.height).toDouble() / minOf(asset.width, asset.height).coerceAtLeast(1)
+    return kotlin.math.sqrt(MotionBytes * .96 * aspect / (4 * samples.coerceAtLeast(1))).toInt().coerceIn(256, 720)
+}
 
 internal fun TransitionSpan.motionEdge(incoming: Boolean, timeMs: Long, assets: Map<String, VideoAsset>): TransitionEdge {
     val clip = if (incoming) cut.outgoing.clip else cut.incoming.clip
@@ -33,7 +43,8 @@ internal fun TransitionSpan.motionEdge(incoming: Boolean, timeMs: Long, assets: 
     if (asset.type == TimelineMedia.Image || clip.freezeSourceMs != null || clip.usesTimeMap ||
         clip.retimedPicture != null || clip.reversed) return edge
     val distance = kotlin.math.abs(timeMs - cut.timeMs).coerceAtMost(half)
-    val offset = ((distance + motionStep() / 2) / motionStep() * motionStep()).coerceAtMost(half)
+    val step = motionStep(asset)
+    val offset = ((distance + step / 2) / step * step).coerceAtMost(half)
     if (offset == 0L) return edge
     val source = if (incoming) clip.endMs + (offset * clip.playbackRate).roundToLong()
         else clip.startMs - (offset * clip.playbackRate).roundToLong()
@@ -43,11 +54,14 @@ internal fun TransitionSpan.motionEdge(incoming: Boolean, timeMs: Long, assets: 
 }
 
 internal fun TransitionSpan.motionPlan(assets: Map<String, VideoAsset>): List<TransitionEdge> = buildList {
-    for (index in 1..12) {
-        val offset = minOf(half, index * motionStep())
-        add(motionEdge(false, cut.timeMs - offset, assets))
-        add(motionEdge(true, cut.timeMs + offset, assets))
-        if (offset == half) break
+    for (incoming in listOf(false, true)) {
+        val clip = if (incoming) cut.outgoing.clip else cut.incoming.clip
+        val step = motionStep(assets.getValue(clip.assetId))
+        for (index in 1..MotionSamplesPerSide) {
+            val offset = minOf(half, index * step)
+            add(motionEdge(incoming, cut.timeMs + if (incoming) offset else -offset, assets))
+            if (offset == half) break
+        }
     }
 }.filter { it.motion }.distinct()
 
@@ -73,16 +87,16 @@ internal class TransitionPreviewFrames(private val context: Context, private val
         override fun sizeOf(key: TransitionEdge, value: Bitmap) = value.allocationByteCount
     }
 
-    private val motion = object : LruCache<TransitionEdge, Bitmap>(32 * 1024 * 1024) {
+    private val motion = object : LruCache<TransitionEdge, Bitmap>(MotionBytes) {
         override fun sizeOf(key: TransitionEdge, value: Bitmap) = value.allocationByteCount
     }
 
     operator fun get(edge: TransitionEdge): Bitmap? = if (edge.motion) motion.get(edge) else frames.get(edge)
 
-    suspend fun loadMotion(edges: List<TransitionEdge>, asset: VideoAsset) {
+    suspend fun loadMotion(edges: List<TransitionEdge>, asset: VideoAsset, sampleCount: Int) {
         val missing = edges.filter { this[it] == null }
         if (missing.isEmpty()) return
-        val size = previewDimensions(asset.width, asset.height, 400)
+        val size = previewDimensions(asset.width, asset.height, motionPreviewEdge(asset, sampleCount))
         MediaMetadataRetriever().use { reader ->
             reader.setDataSource(context, uri(asset))
             val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
@@ -120,7 +134,7 @@ internal class TransitionPreviewFrames(private val context: Context, private val
 /** The live picture and its audio continue while the other side is prefetched. */
 @UnstableApi
 internal class TransitionPreviewEffect(
-    private val clipId: String,
+    private val clipAt: (Long) -> String,
     private val spans: List<TransitionSpan>,
     private val frames: TransitionPreviewFrames,
     private val assets: Map<String, VideoAsset>,
@@ -129,13 +143,13 @@ internal class TransitionPreviewEffect(
     private val preserveAlpha: Boolean = !opacityBaked,
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram {
-        return TransitionPreviewShader(clipId, spans, frames, assets, grade, opacityBaked, preserveAlpha, useHdr)
+        return TransitionPreviewShader(clipAt, spans, frames, assets, grade, opacityBaked, preserveAlpha, useHdr)
     }
 }
 
 @UnstableApi
 private class TransitionPreviewShader(
-    private val clipId: String,
+    private val clipAt: (Long) -> String,
     private val spans: List<TransitionSpan>,
     private val frames: TransitionPreviewFrames,
     private val assets: Map<String, VideoAsset>,
@@ -170,6 +184,7 @@ private class TransitionPreviewShader(
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
+            val clipId = clipAt(presentationTimeUs)
             val span = spans.firstOrNull { it.previewSource(clipId, presentationTimeUs) != null }
             val incoming = span?.previewSource(clipId, presentationTimeUs) == true
             val opposite = span?.cut?.let { if (incoming) it.outgoingId else it.incomingId }?.let(grade)
@@ -182,10 +197,12 @@ private class TransitionPreviewShader(
             var alpha = 1f
             if (span != null && opposite != null && bitmap != null) {
                 if (uploaded !== bitmap) {
-                    if (bitmapTexture != 0) GlUtil.deleteTexture(bitmapTexture)
-                    bitmapTexture = GlUtil.createTexture(bitmap.width, bitmap.height, false)
+                    if (bitmapTexture == 0 || uploaded?.width != bitmap.width || uploaded?.height != bitmap.height) {
+                        if (bitmapTexture != 0) GlUtil.deleteTexture(bitmapTexture)
+                        bitmapTexture = GlUtil.createTexture(bitmap.width, bitmap.height, false)
+                    }
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bitmapTexture)
-                    GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+                    GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
                     uploaded = bitmap
                 }
                 val grading = grader ?: opposite.stillGrader().also { grader = it }

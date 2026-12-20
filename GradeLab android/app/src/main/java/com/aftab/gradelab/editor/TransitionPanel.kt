@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -45,8 +47,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
@@ -100,11 +102,16 @@ internal fun TransitionPanel(model: EditorModel, selected: String?, select: (Str
             if (category != TransitionCategory.Basic) {
                 Text(stringResource(category.label), color = TextSecondary, style = MaterialTheme.typography.labelSmall)
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                for (style in TransitionStyle.entries.filter { it.category == category }) key(style) {
-                    TransitionTile(style, (transition?.style ?: TransitionStyle.Cut) == style, editable) {
-                        model.chooseTransition(style, cut?.outgoingId, select)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // Use four columns as a baseline. Longer labels expand into the scrollable row.
+                val spacing = 9.dp
+                val tileWidth = ((maxWidth - spacing * 3) / 4).coerceIn(72.dp, 82.dp)
+                Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    for (style in TransitionStyle.entries.filter { it.category == category }) key(style) {
+                        TransitionTile(style, (transition?.style ?: TransitionStyle.Cut) == style, editable, tileWidth) {
+                            model.chooseTransition(style, cut?.outgoingId, select)
+                        }
                     }
                 }
             }
@@ -113,10 +120,10 @@ internal fun TransitionPanel(model: EditorModel, selected: String?, select: (Str
 }
 
 @Composable
-private fun TransitionTile(style: TransitionStyle, selected: Boolean, enabled: Boolean, choose: () -> Unit) {
+private fun TransitionTile(style: TransitionStyle, selected: Boolean, enabled: Boolean, width: Dp, choose: () -> Unit) {
     val shape = RoundedCornerShape(9.dp)
     val foreground = if (selected) Color.Black else TextPrimary
-    Column(Modifier.size(width = 84.dp, height = 58.dp).clip(shape)
+    Column(Modifier.widthIn(min = width).heightIn(min = 58.dp).clip(shape)
         .background(if (selected) Accent else Color.White.copy(alpha = .07f))
         .border(1.dp, if (selected) Accent else Color.White.copy(alpha = .08f), shape)
         .selectable(selected, enabled, Role.RadioButton, onClick = choose).padding(horizontal = 4.dp),
@@ -124,8 +131,7 @@ private fun TransitionTile(style: TransitionStyle, selected: Boolean, enabled: B
         horizontalAlignment = Alignment.CenterHorizontally) {
         val tint = foreground.copy(alpha = if (enabled) 1f else .45f)
         TransitionGlyph(style, tint)
-        Text(stringResource(style.label), color = tint, maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 1.sp))
+        Text(stringResource(style.label), color = tint, maxLines = 1, style = MaterialTheme.typography.labelSmall)
     }
 }
 

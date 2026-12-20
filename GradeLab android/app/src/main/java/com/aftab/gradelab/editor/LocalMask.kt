@@ -210,4 +210,12 @@ internal data class MaskQualifier(
     val luma: Float = .5f,
     val lumaWidth: Float = .5f,
     val softness: Float = .25f,
-)
+    val saturationMax: Float = 1f,
+    val inverted: Boolean = false,
+) {
+    val lumaMin get() = (luma - lumaWidth).coerceAtLeast(0f)
+    val lumaMax get() = (luma + lumaWidth).coerceAtMost(1f)
+
+    fun withLumaBounds(low: Float, high: Float) =
+        copy(luma = (low + high) / 2, lumaWidth = (high - low) / 2)
+}

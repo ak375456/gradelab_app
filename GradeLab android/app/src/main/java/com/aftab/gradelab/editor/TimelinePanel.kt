@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -122,7 +123,6 @@ import kotlin.math.sqrt
 private val TrackAccent = Color(0xFF47D1C9)
 private val TimelineFileTint = Color(0xFFF9C74F)
 private val TimelinePasteTint = Color(0xFF88C5FF)
-private val TimelineMarkerTint = Color(0xFFC79CFF)
 private val TrackBackground = Color(0xFF101114)
 internal const val DefaultTimelineZoom = 2.0
 private val TimelineZoomRange = 0.0..4.0
@@ -138,7 +138,7 @@ internal fun TimelinePanel(
     clipSelection: Set<String>?,
     onSelectClip: (String) -> Unit,
     focusedTrack: String, onFocus: (String) -> Unit,
-    dockHeight: Dp?, addTransition: () -> Unit,
+    dockHeight: Dp?,
     onAddText: (String?) -> Unit = {},
     onAddShape: (String?) -> Unit = {},
     onClipAction: (LayerSelection, ClipAction) -> Unit,
@@ -149,7 +149,6 @@ internal fun TimelinePanel(
     val state = model.state
     val timeline = state.timeline ?: return
     val rows = remember(timeline) { timeline.trackRows().filter { it.items.isNotEmpty() } }
-    val selected = state.selectedClip?.let(timeline::findClip)
     val enabled = state.ready && !state.importing && state.export == null && state.maskTracking == null
     var observedImport by remember { mutableStateOf(false) }
     LaunchedEffect(state.importing) {
@@ -164,9 +163,6 @@ internal fun TimelinePanel(
         ?: rows.firstOrNull { it.id == MainTrackId } ?: rows.firstOrNull() ?: return
     var showAddTrack by remember { mutableStateOf(false) }
     var editingMarker by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedId = selected?.item?.clip?.id
-    val editable = clipSelection == null && selectedId != null && enabled && timeline.canEditClip(selectedId)
-    val canRemove = editable && rows.sumOf { it.items.size } > 1
     val canSplit = enabled && clipSelection == null && model.canSplitAtPlayhead()
     Column(Modifier.background(TrackBackground)) {
         TimelineTrack(
@@ -184,46 +180,36 @@ internal fun TimelinePanel(
         )
         HorizontalDivider(color = Outline.copy(alpha = .6f))
         if (!compactAudio) {
-            val phone = LocalPhoneLandscape.current
-            val docked = dockHeight != null && !phone
-            val bar = if (docked) {
-                Modifier.align(Alignment.CenterHorizontally).widthIn(max = 580.dp).height(48.dp)
-                    .background(Raised, RoundedCornerShape(10.dp))
-            } else Modifier
-            Row(bar.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    TimelineAction(stringResource(R.string.timeline_add_track), WorkspaceGlyphKind.Plus, enabled && clipSelection == null,
-                        Modifier.fillMaxWidth(), docked = docked) { showAddTrack = true }
-                    TimelineAddMenu(showAddTrack, { showAddTrack = false }, media, timeline.mainTrack.locked,
-                        onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) },
-                        focused = scope.takeIf { phone && it.id != MainTrackId && !it.settings.locked })
-                }
-                TimelineAction(stringResource(R.string.split_clip), WorkspaceGlyphKind.Split, canSplit,
-                    Modifier.weight(if (docked) 1f else .8f), docked = docked, action = model::splitAtPlayhead)
-                if (docked) {
-                    val kind = selected?.track?.kind
-                    TimelineAction(stringResource(R.string.timeline_replace), ClipAction.Replace.icon,
-                        editable && (kind?.isPicture == true || kind == TimelineMedia.Audio),
-                        Modifier.weight(1f), docked = true) { selectedId?.let(model::openClipReplacement) }
-                    TimelineAction(stringResource(R.string.timeline_add_transition), WorkspaceGlyphKind.Transition,
-                        enabled && clipSelection == null && rows.canAddTransition(),
-                        Modifier.weight(1f), docked = true, action = addTransition)
-                    TimelineAction(stringResource(R.string.remove_clip), WorkspaceGlyphKind.Delete, canRemove,
-                        Modifier.weight(1f), docked = true, tint = Destructive) { selectedId?.let(model::removeClip) }
-                }
-                TimelineAction(stringResource(R.string.timeline_snap), WorkspaceGlyphKind.Snap, true,
-                    Modifier.weight(if (docked) 1f else .8f), active = snap, iconOnly = !phone, docked = docked) { onSnap(!snap) }
-                if (phone) {
-                    Row(Modifier.weight(2.6f).background(Raised, RoundedCornerShape(11.dp)),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        TimelineZoomButtons(zoom, onZoom) {
-                            val label = stringResource(R.string.framing_zoom)
-                            EditorSlider(zoom.toFloat(), { onZoom(it.toDouble()) },
-                                TimelineZoomRange.start.toFloat()..TimelineZoomRange.endInclusive.toFloat(),
-                                Modifier.weight(1f).semantics { contentDescription = label })
-                        }
+            val docked = dockHeight != null
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = docked && maxWidth >= 520.dp
+                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val actionWidth = if (wide) Modifier.width(74.dp) else Modifier.weight(1f)
+                    Box(actionWidth) {
+                        TimelineAction(stringResource(R.string.timeline_add_track), WorkspaceGlyphKind.Plus, enabled && clipSelection == null,
+                            Modifier.fillMaxWidth(), docked = docked) { showAddTrack = true }
+                        TimelineAddMenu(showAddTrack, { showAddTrack = false }, media, timeline.mainTrack.locked,
+                            onText = onAddText, onShape = onAddShape, onCamera = { model.addSceneCamera(it) },
+                            focused = scope.takeIf { docked && it.id != MainTrackId && !it.settings.locked })
                     }
-                } else TimelineZoomButtons(zoom, onZoom)
+                    TimelineAction(stringResource(R.string.split_clip), WorkspaceGlyphKind.Split, canSplit,
+                        if (docked) actionWidth else Modifier.weight(.8f), docked = docked, action = model::splitAtPlayhead)
+                    TimelineAction(stringResource(R.string.timeline_snap), WorkspaceGlyphKind.Snap, true,
+                        if (docked) actionWidth else Modifier.weight(.8f), active = snap, iconOnly = !docked, docked = docked) { onSnap(!snap) }
+                    if (docked) {
+                        if (wide) Spacer(Modifier.weight(1f))
+                        val slider = if (wide) Modifier.width(252.dp) else Modifier.weight(2.6f)
+                        Row(slider.background(Raised, RoundedCornerShape(11.dp)),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            TimelineZoomButtons(zoom, onZoom) {
+                                val label = stringResource(R.string.framing_zoom)
+                                EditorSlider(zoom.toFloat(), { onZoom(it.toDouble()) },
+                                    TimelineZoomRange.start.toFloat()..TimelineZoomRange.endInclusive.toFloat(),
+                                    Modifier.weight(1f).semantics { contentDescription = label })
+                            }
+                        }
+                    } else TimelineZoomButtons(zoom, onZoom)
+                }
             }
         }
         if (showTransitionZoom) {
@@ -313,7 +299,8 @@ internal fun TimelineClipTools(
             }
             if (tablet && selected != null && asset != null) {
                 val clip = selected.item.clip
-                val title = clip.shapeLayer?.let { stringResource(it.kind.label) }
+                val title = if (clip.sceneCamera != null) stringResource(R.string.scene_camera)
+                    else clip.shapeLayer?.let { stringResource(it.kind.label) }
                     ?: clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { asset.name }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -343,9 +330,34 @@ internal fun TimelineClipTools(
                 }
                 if (!tablet) TimelineAction(stringResource(R.string.remove_clip), WorkspaceGlyphKind.Delete, canRemove,
                     Modifier.weight(.8f), iconOnly = true, tint = Destructive) { selectedId?.let(model::removeClip) }
-                TimelineAction(stringResource(R.string.timeline_mark), WorkspaceGlyphKind.Marker, enabled,
-                    Modifier.weight(.75f), iconOnly = true, tint = TimelineMarkerTint,
-                    action = model::addMarkerAtPlayhead)
+                Box(Modifier.weight(.75f), contentAlignment = Alignment.Center) {
+                    val current = timeline.markers.firstOrNull { it.timeMs == state.playheadMs }
+                    var list by remember { mutableStateOf(false) }
+                    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+                    val label = stringResource(if (current == null) R.string.timeline_add_marker_at_playhead else R.string.timeline_markers)
+                    Box(Modifier.fillMaxWidth().height(48.dp).combinedClickable(
+                        enabled = enabled, role = Role.Button,
+                        onLongClickLabel = stringResource(R.string.timeline_show_markers),
+                        onLongClick = { list = true },
+                        onClick = { if (current == null) model.addMarkerAtPlayhead() else editing = current.id },
+                    ).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                        val tint = current?.let { Color(it.color.argb) } ?: TextPrimary
+                        WorkspaceGlyph(if (current == null) WorkspaceGlyphKind.AddMarker else WorkspaceGlyphKind.FilledMarker,
+                            if (enabled) tint else TextSecondary, Modifier.size(21.dp))
+                    }
+                    GradeLabMenu(list, { list = false }) {
+                        MarkerMenuItems(timeline.markers) { list = false; editing = it.id }
+                    }
+                    timeline.markers.find { it.id == editing }?.let { marker ->
+                        MarkerDialog(marker, { editing = null }, go = {
+                            editing = null
+                            model.goToMarker(marker.timeMs)
+                        }, remove = {
+                            editing = null
+                            model.removeMarker(marker.id)
+                        }) { model.setMarkerColor(marker.id, it) }
+                    }
+                }
                 if (!tablet) {
                     Box(Modifier.weight(.7f)) {
                         TimelineAction(stringResource(R.string.clip_options), WorkspaceGlyphKind.More, enabled && selectedId != null,
@@ -469,25 +481,30 @@ private fun TimelineAction(
     modifier: Modifier,
     active: Boolean = false,
     docked: Boolean = false,
-    iconOnly: Boolean = docked,
+    iconOnly: Boolean = false,
     tint: Color? = null,
     action: () -> Unit,
 ) {
     val phone = LocalPhoneLandscape.current
-    val iconTint = if (!enabled) TextSecondary.copy(alpha = .36f) else tint ?: if (active) TrackAccent else TextSecondary
+    val iconTint = when {
+        !enabled -> TextSecondary.copy(alpha = .36f)
+        active -> TrackAccent
+        phone && iconOnly -> TextPrimary
+        else -> tint ?: TextSecondary
+    }
     Column(
         modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = action)
             .padding(horizontal = 1.dp, vertical = 4.dp)
-            .then(if (iconOnly) Modifier.semantics {
-                contentDescription = label
+            .semantics {
+                if (iconOnly) contentDescription = label
                 if (glyph == WorkspaceGlyphKind.Snap) selected = active
-            } else Modifier),
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         WorkspaceGlyph(glyph, iconTint, Modifier.size(if (phone || docked) 19.dp else if (iconOnly) 15.dp else 17.dp))
         if (!iconOnly) Text(label, color = iconTint, style = MaterialTheme.typography.labelSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -1108,7 +1125,8 @@ private fun TimelineClip(
 ) {
     val shape = RoundedCornerShape(5.dp)
     val shapeName = clip.shapeLayer?.let { stringResource(it.kind.label) }
-    val name = shapeName ?: clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { asset.name }
+    val name = if (clip.sceneCamera != null) stringResource(R.string.scene_camera)
+        else shapeName ?: clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { asset.name }
     val tint = Color((clip.color ?: row.settings.color).argb)
     val audioOnly = row.kind == TimelineMedia.Audio
     val waveformFraction = row.settings.waveform.fraction
@@ -1167,9 +1185,19 @@ private fun TimelineClip(
             WorkspaceGlyph(glyph, tint, Modifier.align(Alignment.Center).size(21.dp))
         }
         if (labels.showClipNames && visibleWidth >= 32f) {
-            Text(name, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = .68f))
-                .padding(horizontal = 6.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall,
-                color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val style = MaterialTheme.typography.labelSmall
+            // Short graphic clips already have a glyph and a full accessibility description.
+            val caption = if (clip.sceneCamera != null || shapeName != null) {
+                val measurer = rememberTextMeasurer()
+                val available = with(LocalDensity.current) { (visibleWidth.dp - 12.dp).roundToPx() }
+                val shortName = stringResource(if (clip.sceneCamera != null) R.string.home_camera else R.string.shape_track)
+                listOf(name, shortName).firstOrNull { measurer.measure(it, style).size.width <= available }
+            } else name
+            if (caption != null) {
+                Text(caption, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = .68f))
+                    .padding(horizontal = 6.dp, vertical = 3.dp), style = style,
+                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (showWaveform) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(waveformHeight)
@@ -1177,12 +1205,20 @@ private fun TimelineClip(
                 ClipWaveform(model, asset, clip, scale, hiddenStart, visibleWidth, waveformHeight, tint, !row.settings.audioEnabled)
             }
         }
-        val visibleBadges = listOfNotNull(speed.takeIf { visibleWidth > 100f },
-            durationLabel(item.clip.durationMs).takeIf { labels.showClipDurations })
-        if (rowHeight >= 56.dp && visibleWidth > 66f && visibleBadges.isNotEmpty()) {
+        // Keep the chip on one line and leave the trim handles and thumbnail visible.
+        val scaleFactor = LocalDensity.current.fontScale
+        val duration = if (labels.showClipDurations && visibleWidth > 60f + 48f * scaleFactor) {
+            timelineClock(item.clip.durationMs, tenths = item.clip.durationMs < 1000L)
+        } else null
+        val badge = when {
+            speed != null && duration != null && visibleWidth > 60f + 112f * scaleFactor -> "$speed · $duration"
+            speed != null && visibleWidth > 100f -> speed
+            else -> duration
+        }
+        if (rowHeight >= 56.dp && badge != null) {
             Text(
-                visibleBadges.joinToString(" · "),
-                Modifier.align(Alignment.BottomEnd).padding(bottom = rowHeight - pictureHeight + 3.dp, end = 4.dp)
+                badge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = rowHeight - pictureHeight + 3.dp, end = 4.dp)
                     .background(Color.Black.copy(alpha = .7f), CircleShape).padding(horizontal = 5.dp, vertical = 1.dp),
                 color = TextPrimary, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace,
             )

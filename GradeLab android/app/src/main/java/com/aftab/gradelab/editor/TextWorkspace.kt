@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -77,12 +78,20 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private val textSelection = Color(0xFF181E23)
-private enum class TextTab(val title: String, val icon: WorkspaceGlyphKind) {
-    Style("Style", WorkspaceGlyphKind.Look), Font("Font", WorkspaceGlyphKind.Title),
-    Format("Format", WorkspaceGlyphKind.Hsl), Transform("Transform", WorkspaceGlyphKind.Transform),
-    Animation("Animation", WorkspaceGlyphKind.Keyframe), Appearance("Appearance", WorkspaceGlyphKind.Color)
+private enum class TextTab(val title: Int, val icon: WorkspaceGlyphKind) {
+    Style(R.string.ui_style, WorkspaceGlyphKind.Look), Font(R.string.ui_font, WorkspaceGlyphKind.Title),
+    Format(R.string.photo_source_format, WorkspaceGlyphKind.Hsl), Transform(R.string.workspace_transform, WorkspaceGlyphKind.Transform),
+    Animation(R.string.keyframe_animation, WorkspaceGlyphKind.Keyframe), Appearance(R.string.shape_appearance, WorkspaceGlyphKind.Color)
 }
-private enum class TextAppearance { Fill, Gradient, Stroke, Background, Shadow, Glow, Curve }
+private enum class TextAppearance(val label: Int) {
+    Fill(R.string.reframe_fill),
+    Gradient(R.string.mask_gradient),
+    Stroke(R.string.shape_stroke),
+    Background(R.string.canvas_background),
+    Shadow(R.string.shape_shadow),
+    Glow(R.string.finish_glow),
+    Curve(R.string.ui_curve)
+}
 
 @UnstableApi
 @Composable
@@ -111,7 +120,7 @@ internal fun TextWorkspace(model: EditorModel, addText: () -> Unit, editText: (S
             if (clips.isNotEmpty()) {
                 LazyRow(Modifier.weight(1f).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(clips, key = { it.clip.id }) { item ->
-                        val label = item.clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { "Text" }
+                        val label = item.clip.textLayer?.text?.lineSequence()?.firstOrNull().orEmpty().ifBlank { stringResource(R.string.workspace_text) }
                         val id = item.clip.id
                         val checked = if (selecting) id in group else selected?.clip?.id == id
                         TextChoice(label, checked, canAdd && (!selecting || model.canEditText(id)),
@@ -128,7 +137,7 @@ internal fun TextWorkspace(model: EditorModel, addText: () -> Unit, editText: (S
                 if (clips.size > 1 || selecting) TextButton(onClick = {
                     selecting = !selecting
                     model.selectTextGroup(if (selecting) setOfNotNull(selected?.clip?.id) else emptySet())
-                }, enabled = canAdd) { Text(if (selecting) "Done" else "Select") }
+                }, enabled = canAdd) { Text(if (selecting) stringResource(R.string.done) else stringResource(R.string.ui_select)) }
             }
         }
         if (selected?.clip?.textLayer != null) {
@@ -143,9 +152,9 @@ internal fun TextWorkspace(model: EditorModel, addText: () -> Unit, editText: (S
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WorkspaceGlyph(WorkspaceGlyphKind.Title, TextSecondary, Modifier.size(18.dp))
-                Text(if (editingGroup) "${group.size} text layers selected" else evaluated.text.ifEmpty { "Enter text" },
+                Text(if (editingGroup) stringResource(R.string.ui_selected_text_layers_1_d, group.size) else evaluated.text.ifEmpty { stringResource(R.string.ui_enter_text) },
                     Modifier.weight(1f), color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!editingGroup) Text("Edit", color = Accent, style = MaterialTheme.typography.labelLarge)
+                if (!editingGroup) Text(stringResource(R.string.ui_edit), color = Accent, style = MaterialTheme.typography.labelLarge)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -158,7 +167,7 @@ internal fun TextWorkspace(model: EditorModel, addText: () -> Unit, editText: (S
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val tint = if (active) TextPrimary else TextSecondary
                         WorkspaceGlyph(tool.icon, tint, Modifier.size(17.dp))
-                        Text(tool.title, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text(stringResource(tool.title), color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
             }
@@ -182,12 +191,12 @@ internal fun TextWorkspace(model: EditorModel, addText: () -> Unit, editText: (S
                 }
             }
         } else {
-            Text("Add a title or select a text clip in the timeline to edit it.",
+            Text(stringResource(R.string.ui_add_a_title_or_select_a_text),
                 Modifier.padding(horizontal = 6.dp), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
             val clip = selected?.clip
             if (clip?.title != null) {
                 TextButton(onClick = { model.holdTimelinePlayback(); legacy = true },
-                    enabled = canAdd && timeline.canEditClip(clip.id)) { Text("Edit existing title") }
+                    enabled = canAdd && timeline.canEditClip(clip.id)) { Text(stringResource(R.string.ui_edit_existing_title)) }
                 val asset = state.assets[clip.assetId]
                 if (legacy && asset != null) TitleDialog(clip, asset.frameMs, state.playheadMs - selected.timeMs, { legacy = false }) {
                     legacy = false
@@ -218,8 +227,8 @@ internal fun TextInputDock(model: EditorModel, clip: VideoClip, done: () -> Unit
     BackHandler(onBack = done)
     Column(modifier.fillMaxWidth().background(Background).padding(horizontal = 14.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Edit Text", Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = done) { Text("Done") }
+            Text(stringResource(R.string.text_edit), Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = done) { Text(stringResource(R.string.done)) }
         }
         OutlinedTextField(input, { edited ->
             if (edited.text.length <= TextMaximumLength) {
@@ -227,7 +236,7 @@ internal fun TextInputDock(model: EditorModel, clip: VideoClip, done: () -> Unit
                 model.editText(clip.id, includeSelection = false) { it.copy(text = edited.text) }
             }
         }, Modifier.fillMaxWidth().focusRequester(focus),
-            minLines = 1, maxLines = 3, label = { Text("Text content") })
+            minLines = 1, maxLines = 3, label = { Text(stringResource(R.string.ui_text_content)) })
     }
 }
 
@@ -238,16 +247,16 @@ private fun TextChoice(
     Box(Modifier.clip(RoundedCornerShape(13.dp)).background(if (selected) textSelection else Color.Transparent)
         .selectable(selected, enabled, role, onClick = action).heightIn(min = 44.dp).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center) {
-        Text(label.take(44), color = (if (selected) TextPrimary else TextSecondary).copy(alpha = if (enabled) 1f else .48f),
+        Text(label, color = (if (selected) TextPrimary else TextSecondary).copy(alpha = if (enabled) 1f else .48f),
             maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
-private fun <T> TextChoices(options: List<T>, selected: T, enabled: Boolean, label: (T) -> String, choose: (T) -> Unit) {
+private fun <T> TextChoices(options: List<T>, selected: T, enabled: Boolean, label: (T) -> Int, choose: (T) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (option in options) TextChoice(label(option), option == selected, enabled) { choose(option) }
+        for (option in options) TextChoice(stringResource(label(option)), option == selected, enabled) { choose(option) }
     }
 }
 
@@ -287,13 +296,15 @@ private fun TextFontPanel(model: EditorModel, id: String, layer: TextLayer, enab
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = { browsing = true }, enabled = enabled, modifier = Modifier.weight(1f)) {
-            Text(face?.family ?: if (layer.font == null) "System" else "Font unavailable", Modifier.weight(1f),
+            Text(face?.family ?: if (layer.font == null) stringResource(R.string.ui_system) else stringResource(R.string.ui_font_unavailable), Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             WorkspaceGlyph(WorkspaceGlyphKind.ChevronDown, TextSecondary, Modifier.size(15.dp))
         }
-        EditorIconButton(WorkspaceGlyphKind.Back, "Previous font", enabled && families.size > 1) { advance(-1) }
-        EditorIconButton(WorkspaceGlyphKind.NextFrame, "Next font", enabled && families.size > 1) { advance(1) }
-        TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled && !importing) { Text("Import font") }
+        EditorIconButton(WorkspaceGlyphKind.Back, stringResource(R.string.ui_previous_font), enabled && families.size > 1) { advance(-1) }
+        EditorIconButton(WorkspaceGlyphKind.NextFrame, stringResource(R.string.ui_next_font), enabled && families.size > 1) { advance(1) }
+    }
+    TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled && !importing) {
+        Text(stringResource(R.string.ui_import_font))
     }
     if (face != null) {
         var chooseFace by rememberSaveable { mutableStateOf(false) }
@@ -321,9 +332,12 @@ private fun TextFontPanel(model: EditorModel, id: String, layer: TextLayer, enab
     }
 }
 
-private val TextFontFace.displayFace get() = if (variable) "$face (Variable)" else face
+private fun TextFontFace.displayFace(variableLabel: String) = if (variable) "$face ($variableLabel)" else face
+
+@Composable
 private fun faceLabel(face: TextFontFace, group: List<TextFontFace>): String =
-    if (group.count { it.displayFace == face.displayFace } > 1) face.postScript else face.displayFace
+    if (group.count { it.face == face.face && it.variable == face.variable } > 1) face.postScript
+    else face.displayFace(stringResource(R.string.style_variable))
 
 private val textFaceOrder = compareBy<TextFontFace>({ it.face.lowercase() != "regular" }, { it.variable }, { it.face }, { it.id })
 
@@ -333,11 +347,12 @@ private fun TextFontPicker(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var family by rememberSaveable { mutableStateOf<String?>(null) }
-    val filtered = remember(faces, query, family) {
+    val variableLabel = stringResource(R.string.style_variable)
+    val filtered = remember(faces, query, family, variableLabel) {
         when (val group = family) {
             null -> faces.filter {
                 it.family.contains(query, ignoreCase = true) || it.postScript.contains(query, ignoreCase = true) ||
-                    it.displayFace.contains(query, ignoreCase = true)
+                    it.displayFace(variableLabel).contains(query, ignoreCase = true)
             }.groupBy { it.family }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             else -> mapOf(group to faces.filter { it.family == group })
         }
@@ -346,17 +361,18 @@ private fun TextFontPicker(
         Surface(shape = RoundedCornerShape(20.dp), color = Background, tonalElevation = 5.dp) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (family != null) EditorIconButton(WorkspaceGlyphKind.Back, "Font families", true) { family = null }
-                    Text(family ?: "Fonts", Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = dismiss) { Text("Done") }
+                    if (family != null) EditorIconButton(WorkspaceGlyphKind.Back, stringResource(R.string.ui_font_families), true) { family = null }
+                    Text(family ?: stringResource(R.string.ui_fonts), Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) }
                 }
                 if (family == null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                    label = { Text("Search fonts") }, singleLine = true)
+                    label = { Text(stringResource(R.string.ui_search_fonts)) }, singleLine = true)
+                val systemFont = stringResource(R.string.ui_system)
                 key(family) {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
                         if (family == null) {
-                            if (query.isBlank() || "System".contains(query, ignoreCase = true)) {
-                                item { TextFontRow("System", null, selected == null, library) { choose(null) } }
+                            if (query.isBlank() || systemFont.contains(query, ignoreCase = true)) {
+                                item { TextFontRow(systemFont, null, selected == null, library) { choose(null) } }
                             }
                             items(filtered.entries.toList(), key = { it.key }) { (name, group) ->
                                 TextFontRow(name, group.minWith(textFaceOrder), group.any { it.id == selected }, library) {
@@ -396,13 +412,13 @@ private fun TextFontRow(label: String, face: TextFontFace?, selected: Boolean, f
 @UnstableApi
 @Composable
 private fun TextFormatPanel(model: EditorModel, id: String, layer: TextLayer, enabled: Boolean, change: ((TextLayer) -> TextLayer) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        TextChoice("Bold", layer.bold, enabled, Role.Checkbox) { change { it.copy(bold = !it.bold) } }
-        TextChoice("Italic", layer.italic, enabled, Role.Checkbox) { change { it.copy(italic = !it.italic) } }
-        TextChoice("Underline", layer.underline, enabled, Role.Checkbox) { change { it.copy(underline = !it.underline) } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        TextChoice(stringResource(R.string.ui_bold), layer.bold, enabled, Role.Checkbox) { change { it.copy(bold = !it.bold) } }
+        TextChoice(stringResource(R.string.ui_italic), layer.italic, enabled, Role.Checkbox) { change { it.copy(italic = !it.italic) } }
+        TextChoice(stringResource(R.string.ui_underline), layer.underline, enabled, Role.Checkbox) { change { it.copy(underline = !it.underline) } }
     }
     TextChoices(TextCase.entries, layer.letterCase, enabled, TextCase::title) { selected -> change { it.copy(letterCase = selected) } }
-    TextChoices(TextAlignment.entries, layer.alignment, enabled, TextAlignment::name) { align -> change { it.copy(alignment = align) } }
+    TextChoices(TextAlignment.entries, layer.alignment, enabled, TextAlignment::label) { align -> change { it.copy(alignment = align) } }
     for (property in listOf(TextField.Tracking, TextField.LineSpacing, TextField.Width)) TextSetting(model, id, layer, property, enabled)
 }
 
@@ -411,19 +427,19 @@ private fun TextFormatPanel(model: EditorModel, id: String, layer: TextLayer, en
 private fun TextTransformPanel(model: EditorModel, item: PlacedClip, layer: TextLayer, enabled: Boolean, change: ((TextLayer) -> TextLayer) -> Unit) {
     val id = item.clip.id
     var resize by rememberSaveable { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { model.holdTimelinePlayback(); resize = true }, enabled = enabled) {
-            Text("Duration  ${durationLabel(item.clip.durationMs)}")
+            Text(stringResource(R.string.ui_duration_1_s, durationLabel(item.clip.durationMs)))
         }
-        Box(Modifier.weight(1f))
-        TextChoice("Lock aspect", layer.lockAspect, enabled, Role.Checkbox) {
+        TextChoice(stringResource(R.string.ui_lock_aspect), layer.lockAspect, enabled, Role.Checkbox) {
             change { it.copy(lockAspect = !it.lockAspect) }
         }
     }
-    Text("Align to canvas", color = TextSecondary, style = MaterialTheme.typography.labelMedium,
+    Text(stringResource(R.string.ui_align_to_canvas), color = TextSecondary, style = MaterialTheme.typography.labelMedium,
         modifier = Modifier.padding(start = 8.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (target in TextCanvasAlignment.entries) TextChoice(target.name, false, enabled, Role.Button) {
+        for (target in TextCanvasAlignment.entries) TextChoice(stringResource(target.label), false, enabled, Role.Button) {
             model.alignText(id, target)
         }
     }
@@ -437,13 +453,13 @@ private fun TextTransformPanel(model: EditorModel, item: PlacedClip, layer: Text
     if (resize) {
         var duration by rememberSaveable { mutableStateOf((item.clip.durationMs / 1000.0).toString()) }
         val parsed = duration.replace(',', '.').toDoubleOrNull()?.takeIf { it in .1..600.0 }
-        AlertDialog(onDismissRequest = { resize = false }, title = { Text("Duration") }, text = {
-            OutlinedTextField(duration, { duration = it }, Modifier.fillMaxWidth(), label = { Text("Seconds") },
+        AlertDialog(onDismissRequest = { resize = false }, title = { Text(stringResource(R.string.clip_speed_duration)) }, text = {
+            OutlinedTextField(duration, { duration = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ui_seconds)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
         }, confirmButton = { TextButton(enabled = parsed != null, onClick = {
             resize = false
             parsed?.let { model.resizeText(id, (it * 1000).roundToLong()) }
-        }) { Text("Done") } }, dismissButton = { TextButton(onClick = { resize = false }) { Text("Cancel") } })
+        }) { Text(stringResource(R.string.done)) } }, dismissButton = { TextButton(onClick = { resize = false }) { Text(stringResource(R.string.cancel)) } })
     }
 }
 
@@ -455,7 +471,7 @@ private fun TextAnimationPanel(model: EditorModel, id: String, layer: TextLayer,
     val presets = listOf(null) + TextMotionPreset.entries.filter { slot in it.slots }
     LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(presets) { preset ->
-            TextChoice(preset?.title ?: "None", layer.motion[slot] == preset, enabled) {
+            TextChoice(stringResource(preset?.title ?: R.string.transition_none), layer.motion[slot] == preset, enabled) {
                 model.editText(id) { it.copy(motion = it.motion.with(slot, preset)) }
                 model.commitGrade()
                 if (preset != null) model.replayText(id, slot)
@@ -475,7 +491,7 @@ private fun TextAnimationPanel(model: EditorModel, id: String, layer: TextLayer,
             TextMotionSlot.Out -> defaults.outgoingMs / 1_000f
             TextMotionSlot.Loop -> defaults.speed
         }
-        PlainTextSlider(if (isLoop) "Speed" else "Duration", timing, if (isLoop) .25f..3f else .1f..5f,
+        PlainTextSlider(if (isLoop) stringResource(R.string.clip_speed) else stringResource(R.string.clip_speed_duration), timing, if (isLoop) .25f..3f else .1f..5f,
             if (isLoop) "%.1f×".format(timing) else durationLabel((timing * 1_000).toLong()), enabled, {
                 model.editText(id) { layer ->
                     val duration = (it * 1_000).roundToLong()
@@ -487,11 +503,11 @@ private fun TextAnimationPanel(model: EditorModel, id: String, layer: TextLayer,
                     })
                 }
             }, model::commitGrade, resetValue = resetTiming)
-        PlainTextSlider("Strength", layer.motion.strength, 0f..1f,
+        PlainTextSlider(stringResource(R.string.mask_strength), layer.motion.strength, 0f..1f,
             "${(layer.motion.strength * 100).roundToInt()}%", enabled, { strength ->
                 model.editText(id) { it.copy(motion = it.motion.copy(strength = strength)) }
             }, model::commitGrade, resetValue = defaults.strength)
-        TextButton(onClick = { model.replayText(id, slot) }, enabled = enabled) { Text("Replay") }
+        TextButton(onClick = { model.replayText(id, slot) }, enabled = enabled) { Text(stringResource(R.string.ui_replay)) }
     }
 }
 
@@ -500,7 +516,7 @@ private fun TextAnimationPanel(model: EditorModel, id: String, layer: TextLayer,
 private fun TextAppearancePanel(model: EditorModel, id: String, layer: TextLayer, enabled: Boolean, change: ((TextLayer) -> TextLayer) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(TextAppearance.Fill) }
     var color by rememberSaveable { mutableStateOf<TextInk?>(null) }
-    TextChoices(TextAppearance.entries, tab, enabled, TextAppearance::name) { tab = it }
+    TextChoices(TextAppearance.entries, tab, enabled, TextAppearance::label) { tab = it }
     val (inks, controls) = when (tab) {
         TextAppearance.Fill -> listOf(TextInk.Fill) to listOf(TextField.FillOpacity)
         TextAppearance.Gradient -> listOf(TextInk.GradientStart, TextInk.GradientEnd) to listOf(TextField.GradientAngle)
@@ -510,14 +526,14 @@ private fun TextAppearancePanel(model: EditorModel, id: String, layer: TextLayer
         TextAppearance.Glow -> listOf(TextInk.Glow) to listOf(TextField.GlowOpacity, TextField.GlowRadius)
         TextAppearance.Curve -> emptyList<TextInk>() to listOf(TextField.Curve)
     }
-    if (tab == TextAppearance.Gradient) TextChoice("Gradient fill", layer.gradient, enabled, Role.Checkbox) {
+    if (tab == TextAppearance.Gradient) TextChoice(stringResource(R.string.ui_gradient_fill), layer.gradient, enabled, Role.Checkbox) {
         change { it.copy(gradient = !it.gradient) }
     }
     for (ink in inks) KeyframeControl(model, ink, enabled) { editable, diamond ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = editable, role = Role.Button) { color = ink }
                 .heightIn(min = 44.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(ink.title, Modifier.weight(1f), color = TextPrimary)
+                Text(stringResource(ink.label), Modifier.weight(1f), color = TextPrimary)
                 Box(Modifier.size(24.dp).background(Color(layer[ink]), CircleShape).border(1.dp, Outline, CircleShape))
             }
             diamond?.invoke()
@@ -525,7 +541,7 @@ private fun TextAppearancePanel(model: EditorModel, id: String, layer: TextLayer
     }
     controls.forEach { TextSetting(model, id, layer, it, enabled) }
     color?.let { ink ->
-        EditorColorDialog(ink.title, layer[ink], { color = null }) { value ->
+        EditorColorDialog(stringResource(ink.label), layer[ink], { color = null }) { value ->
             color = null
             model.setTextColor(id, ink, value)
         }
@@ -539,17 +555,17 @@ private fun TextKeyframeHeader(model: EditorModel, clip: VideoClip, enabled: Boo
     var clear by rememberSaveable { mutableStateOf(false) }
     val animated = clip.animation.tracks.keys.any { it is TextField || it is TextInk }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { help = true }) { Text("Keyframes") }
+        TextButton(onClick = { help = true }) { Text(stringResource(R.string.ui_keyframes)) }
         Box(Modifier.weight(1f))
-        if (animated) TextButton(onClick = { clear = true }, enabled = enabled) { Text("Remove all") }
+        if (animated) TextButton(onClick = { clear = true }, enabled = enabled) { Text(stringResource(R.string.keyframe_remove_all)) }
     }
-    if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text("Text keyframes") }, text = {
-        Text("Tap the diamond to add a keyframe. Move the playhead, then change the value to animate between the frames.")
-    }, confirmButton = { TextButton(onClick = { help = false }) { Text("Done") } })
-    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("Remove text keyframes?") }, text = {
-        Text("The title keeps the values at the current playhead.")
-    }, confirmButton = { TextButton(onClick = { model.clearAnimation(clip.id); clear = false }) { Text("Remove all") } },
-        dismissButton = { TextButton(onClick = { clear = false }) { Text("Cancel") } })
+    if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text(stringResource(R.string.ui_text_keyframes)) }, text = {
+        Text(stringResource(R.string.ui_tap_the_diamond_to_add_a_keyframe))
+    }, confirmButton = { TextButton(onClick = { help = false }) { Text(stringResource(R.string.done)) } })
+    if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text(stringResource(R.string.ui_remove_text_keyframes)) }, text = {
+        Text(stringResource(R.string.ui_the_title_keeps_the_values_at_the))
+    }, confirmButton = { TextButton(onClick = { model.clearAnimation(clip.id); clear = false }) { Text(stringResource(R.string.keyframe_remove_all)) } },
+        dismissButton = { TextButton(onClick = { clear = false }) { Text(stringResource(R.string.cancel)) } })
 }
 
 @UnstableApi
@@ -579,11 +595,11 @@ private fun TextSetting(model: EditorModel, id: String, layer: TextLayer, field:
         val exactValue = input.replace(',', '.').toFloatOrNull()?.div(factor)?.takeIf { it.isFinite() && it in field.range }
         AlertDialog(onDismissRequest = { exact = false }, title = { Text(label) }, text = {
             OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(),
-                label = { Text(if (asPercent) "Percent" else "Value") }, singleLine = true)
+                label = { Text(if (asPercent) stringResource(R.string.ui_percent) else stringResource(R.string.ui_value)) }, singleLine = true)
         }, confirmButton = { TextButton(enabled = exactValue != null, onClick = {
             exactValue?.let { model.setTextFields(id, listOf(field to it)); model.commitGrade() }
             exact = false
-        }) { Text("Done") } }, dismissButton = { TextButton(onClick = { exact = false }) { Text("Cancel") } })
+        }) { Text(stringResource(R.string.done)) } }, dismissButton = { TextButton(onClick = { exact = false }) { Text(stringResource(R.string.cancel)) } })
     }
 }
 
@@ -649,15 +665,15 @@ internal fun EditorColorDialog(
                     }
                 }
             }
-            PlainTextSlider("Hue", hue, 0f..360f, "${hue.roundToInt()}°", true,
+            PlainTextSlider(stringResource(R.string.hue), hue, 0f..360f, "${hue.roundToInt()}°", true,
                 { hue = it; input = hex(current()) }, spectrum = GradeSpectra.hue(0f, 360f), resetValue = hsv[0])
             val vivid = Color.hsv(hue % 360, 1f, 1f)
-            PlainTextSlider("Saturation", saturation, 0f..1f, "${(saturation * 100).roundToInt()}%", true,
+            PlainTextSlider(stringResource(R.string.saturation), saturation, 0f..1f, "${(saturation * 100).roundToInt()}%", true,
                 { saturation = it; input = hex(current()) }, spectrum = listOf(Color.White, vivid), resetValue = hsv[1])
-            PlainTextSlider("Brightness", brightness, 0f..1f, "${(brightness * 100).roundToInt()}%", true,
+            PlainTextSlider(stringResource(R.string.brightness), brightness, 0f..1f, "${(brightness * 100).roundToInt()}%", true,
                 { brightness = it; input = hex(current()) }, spectrum = listOf(Color.Black, vivid), resetValue = hsv[2])
             if (supportsOpacity) {
-                PlainTextSlider("Opacity", alpha, 0f..1f, "${(alpha * 100).roundToInt()}%", true,
+                PlainTextSlider(stringResource(R.string.mask_opacity), alpha, 0f..1f, "${(alpha * 100).roundToInt()}%", true,
                     { alpha = it; input = hex(current()) },
                     spectrum = listOf(Color.Transparent, Color(current()).copy(alpha = 1f)),
                     resetValue = AndroidColor.alpha(initial) / 255f)
@@ -667,9 +683,9 @@ internal fun EditorColorDialog(
                     input = value.uppercase()
                     parse(input)?.let(::useColor)
                 }
-            }, Modifier.fillMaxWidth(), label = { Text(if (supportsOpacity) "Hex color (RRGGBB or AARRGGBB)"
+            }, Modifier.fillMaxWidth(), label = { Text(if (supportsOpacity) stringResource(R.string.ui_hex_color_rrggbb_or_aarrggbb)
                 else stringResource(R.string.canvas_hex_color)) }, singleLine = true)
         }
-    }, confirmButton = { TextButton(enabled = parsed != null, onClick = { parsed?.let(save) }) { Text("Done") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton(enabled = parsed != null, onClick = { parsed?.let(save) }) { Text(stringResource(R.string.done)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } })
 }

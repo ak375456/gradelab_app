@@ -60,7 +60,8 @@ internal enum class RelightField(
 ) {
     Intensity(R.string.relight_intensity, -1f..2f, .45f, read = SceneLight::intensity, update = { l, v -> l.copy(intensity = v) }),
     Exposure(R.string.exposure, RelightExposureRange, 1f, 20, SceneLight::exposure, { l, v -> l.copy(exposure = v) }),
-    Warmth(R.string.relight_warmth, -1f..1f, 0f, read = SceneLight::warmth, update = { l, v -> l.copy(warmth = v) }),
+    Temperature(R.string.temperature, 1500f..15000f, 6500f, 1, SceneLight::kelvin,
+        { light, value -> light.copy(temperature = value, warmth = 0f) }),
     Softness(R.string.relight_softness, 0f..1f, .5f, read = SceneLight::softness, update = { l, v -> l.copy(softness = v) }),
     Tint(R.string.tint, -1f..1f, 0f, read = SceneLight::tint, update = { l, v -> l.copy(tint = v) }),
     Falloff(R.string.relight_falloff, 0f..1f, .5f, read = SceneLight::falloff, update = { l, v -> l.copy(falloff = v) }),

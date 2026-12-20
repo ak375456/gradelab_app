@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Variable</string>
+    <string name="style_clean">Clean</string>
+    <string name="style_label">Label</string>
+    <string name="style_white">White + black stroke</string>
+    <string name="style_black">Black + white stroke</string>
+    <string name="style_subtitle">Subtitle</string>
+    <string name="style_sunset">Sunset gradient</string>
+    <string name="style_ocean">Ocean gradient</string>
+    <string name="style_candy">Candy gradient</string>
+    <string name="style_gold">Gold gradient</string>
+    <string name="style_chrome">Chrome gradient</string>
+    <string name="style_yellow_outline">Yellow outline</string>
+    <string name="style_yellow_label">Yellow label</string>
+    <string name="style_orange_outline">Orange outline</string>
+    <string name="style_orange_label">Orange label</string>
+    <string name="style_blue_outline">Blue outline</string>
+    <string name="style_blue_label">Blue label</string>
+    <string name="style_green_outline">Green outline</string>
+    <string name="style_green_label">Green label</string>
+    <string name="style_pink_outline">Pink outline</string>
+    <string name="style_pink_label">Pink label</string>
+    <string name="style_purple_outline">Purple outline</string>
+    <string name="style_purple_label">Purple label</string>
+</resources>

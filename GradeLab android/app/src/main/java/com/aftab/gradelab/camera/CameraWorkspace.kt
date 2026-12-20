@@ -40,12 +40,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
@@ -172,7 +183,8 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     var startFailed by remember { mutableStateOf(false) }
     var glFailure by remember { mutableStateOf(false) }
     var previewVersion by remember { mutableIntStateOf(0) }
-    var openLookPicker by remember { mutableStateOf(false) }
+    var openLookPicker by rememberSaveable { mutableStateOf(false) }
+    var lookSearch by rememberSaveable { mutableStateOf("") }
     var adjustment by rememberSaveable { mutableStateOf<CameraAdjustment?>(null) }
     var activeTake by remember { mutableStateOf<CameraTake?>(null) }
     var takeReady by remember { mutableStateOf<CameraTake?>(null) }
@@ -225,7 +237,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     fun startRecording(withMic: Boolean) {
         if (preparing || activeTake != null || camera.phase != CameraPhase.Ready || takeReady != null) return
         if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
-                "Record with live LUT previews and manual focus, white balance and exposure.")) return
+                context.getString(R.string.ui_record_with_live_lut_previews_and_manual_alt))) return
         preparing = true
         adjustment = null
         startFailed = false
@@ -555,7 +567,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
             }
         }
     }
-    if (openLookPicker) CameraLookPicker(looks, look, intensity, saturation, vibrance, { intensity = it },
+    if (openLookPicker) CameraLookPicker(looks, look, lookSearch, { lookSearch = it }, intensity, saturation, vibrance, { intensity = it },
         { saturation = it }, { vibrance = it }, { lookKey = encodeCameraLook(it) }, { openLookPicker = false })
     if (guidesOpen) CameraGuideSheet(guides, { guides = it }) { guidesOpen = false }
     if (formatOpen && info != null) CameraFormatSheet(info, quality, camera.controls.stabilization, { selected ->
@@ -780,20 +792,75 @@ private fun CameraCenterMessage(message: Int, action: Int, modifier: Modifier = 
 
 private data class CameraLook(val id: LookSelection, val name: String)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun CameraLookPicker(
-    looks: List<CameraLook>, selection: LookSelection, intensity: Int, saturation: Int, vibrance: Int,
+    looks: List<CameraLook>, selection: LookSelection, search: String, searchChanged: (String) -> Unit,
+    intensity: Int, saturation: Int, vibrance: Int,
     changeIntensity: (Int) -> Unit, changeSaturation: (Int) -> Unit, changeVibrance: (Int) -> Unit,
     select: (LookSelection) -> Unit, dismiss: () -> Unit,
 ) {
     var active by rememberSaveable { mutableIntStateOf(R.string.camera_look_strength) }
+    val configuration = LocalConfiguration.current
+    val shortWindow = configuration.screenHeightDp < 480 && configuration.screenWidthDp >= 500
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = Panel,
+        dragHandle = { if (!shortWindow) BottomSheetDefaults.DragHandle() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            if (!shortWindow || !WindowInsets.isImeVisible) Row(
+                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(stringResource(R.string.camera_looks), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) }
+            }
+            val focus = LocalFocusManager.current
+            val filtered = remember(search, looks) { looks.filter { matchesCameraLook(it.name, search) } }
+            val results = rememberLazyListState()
+            LaunchedEffect(search) { results.scrollToItem(0) }
+            val searchField: @Composable (Modifier) -> Unit = { modifier ->
+                OutlinedTextField(
+                    value = search, onValueChange = searchChanged, singleLine = true,
+                    placeholder = { Text(stringResource(R.string.camera_search_looks)) },
+                    modifier = modifier, shape = RoundedCornerShape(10.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    trailingIcon = {
+                        if (search.isNotEmpty()) IconButton(onClick = { searchChanged("") }) {
+                            Icon(Icons.Default.Close, stringResource(R.string.camera_clear_search))
+                        }
+                    },
+                )
+            }
+            val choices: @Composable (Modifier) -> Unit = { modifier ->
+                LazyRow(modifier, state = results, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    item {
+                        FilterChip(selected = selection == Look.None, onClick = {
+                            focus.clearFocus()
+                            select(Look.None)
+                        }, label = { Text(stringResource(R.string.original)) })
+                    }
+                    items(filtered, key = { encodeCameraLook(it.id) ?: it.name }) { item ->
+                        FilterChip(selected = selection == item.id, onClick = {
+                            focus.clearFocus()
+                            select(item.id)
+                        }, label = { Text(item.name) })
+                    }
+                    if (filtered.isEmpty() && search.isNotBlank()) item {
+                        Text(stringResource(R.string.camera_no_looks), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                }
+            }
+            // Both the query and matches must fit above a landscape keyboard.
+            if (shortWindow) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    searchField(Modifier.fillMaxWidth(.4f))
+                    choices(Modifier.weight(1f))
+                }
+            } else {
+                searchField(Modifier.fillMaxWidth())
+                choices(Modifier.fillMaxWidth())
             }
             CameraChoiceStrip(listOf(R.string.camera_look_strength, R.string.saturation, R.string.vibrance), active,
                 { stringResource(it) }) { active = it }
@@ -813,14 +880,10 @@ private fun CameraLookPicker(
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 270.dp).padding(horizontal = 12.dp)) {
-            item { CameraLookRow(stringResource(R.string.original), selection == Look.None) { select(Look.None) } }
-            items(looks, key = { encodeCameraLook(it.id) ?: it.name }) { look ->
-                CameraLookRow(look.name, selection == look.id) { select(look.id) }
-            }
-        }
     }
 }
+
+internal fun matchesCameraLook(name: String, query: String) = name.contains(query.trim(), ignoreCase = true)
 
 @Composable
 private fun CameraLookRow(title: String, selected: Boolean, click: () -> Unit) {

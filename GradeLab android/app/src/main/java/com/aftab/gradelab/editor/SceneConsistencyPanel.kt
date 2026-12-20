@@ -38,7 +38,7 @@ internal fun SceneConsistencyPanel(model: EditorModel, enabled: Boolean) {
     fun title(item: PlacedClip) = "%.1fs  ·  %s".format(item.timeMs / 1000f, state.assets[item.clip.assetId]?.name.orEmpty())
     suspend fun measure(clip: VideoClip): ShotProfile? {
         val asset = state.assets[clip.assetId] ?: return null
-        val frames = model.matchClipFrames(clip, asset, true, clip.startMs, fullFrame = true)
+        val frames = model.matchClipFrames(clip, asset, true, clip.startMs)
         return withContext(Dispatchers.Default) { shotProfile(frames.map { it.matchPixels() }) }
     }
     fun analyze() {

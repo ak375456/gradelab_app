@@ -61,13 +61,13 @@ internal fun CubeExportDialog(session: CubeExportSession, looks: LookLibrary, vi
     val snapshot = session.snapshot
     val grade = snapshot.cubeGrade(session.includeLook)
     val features = if (billing.hasPro) emptySet() else proGradeFeatures(grade)
-    val requirement = features.paywallMessage()
+    val requirement = features.paywallMessage()?.localized(androidx.compose.ui.platform.LocalContext.current)
     val enabled = session.busy == 0 && session.pending == null
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         session.picking = false
         val file = session.pending
         session.pending = null
-        val currentRequirement = proGradeRequirement(grade)
+        val currentRequirement = proGradeRequirement(grade)?.localized(context)
         if (uri != null && file != null && (currentRequirement == null || billing.requirePro(currentRequirement))) {
             session.perform(R.string.cube_saving) {
                 withContext(Dispatchers.IO) {

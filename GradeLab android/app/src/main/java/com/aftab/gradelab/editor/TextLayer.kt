@@ -7,8 +7,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal enum class TextCase(val title: String) {
-    Original("Original"), Upper("Uppercase"), Lower("Lowercase"), Title("Title Case");
+internal enum class TextCase(val title: Int) {
+    Original(R.string.original), Upper(R.string.ui_uppercase), Lower(R.string.ui_lowercase), Title(R.string.ui_title_case);
 
     fun apply(text: String): String = when (this) {
         Original -> text
@@ -20,7 +20,12 @@ internal enum class TextCase(val title: String) {
     }
 }
 
-internal enum class TextAlignment { Left, Center, Right, Justified }
+internal enum class TextAlignment(val label: Int) {
+    Left(R.string.ui_left),
+    Center(R.string.title_center),
+    Right(R.string.ui_right),
+    Justified(R.string.ui_justified)
+}
 internal enum class TextField(
     override val label: Int, val range: ClosedFloatingPointRange<Float>, override val default: Float = 0f,
 ) : NumericAnimationProperty {
@@ -105,7 +110,7 @@ internal data class TextLayer(
 private val PresetInks = setOf(TextInk.Fill, TextInk.Stroke, TextInk.Background, TextInk.GradientStart, TextInk.GradientEnd)
 private val PresetFields = setOf(TextField.Stroke, TextField.BackgroundOpacity, TextField.GradientAngle)
 
-internal data class TextPreset(val title: String, val style: TextLayer)
+internal data class TextPreset(@param:androidx.annotation.StringRes val title: Int, val style: TextLayer)
 
 internal val textPresets = buildList {
     fun preset(bold: Boolean, size: Float = 64f, fill: Int = -1, stroke: Int = 0xFF000000.toInt(),
@@ -113,44 +118,50 @@ internal val textPresets = buildList {
         TextLayer(bold = bold).with(TextField.Size, size).with(TextInk.Fill, fill)
             .with(TextInk.Stroke, stroke).with(TextField.Stroke, width).with(TextInk.Background, background)
             .with(TextField.BackgroundOpacity, opacity)
-    add(TextPreset("Clean", preset(false)))
-    add(TextPreset("Label", preset(true, 48f, width = 2f, opacity = .65f)))
-    add(TextPreset("White + black stroke", preset(true, width = 5f)))
-    add(TextPreset("Black + white stroke", preset(true, fill = 0xFF000000.toInt(), stroke = -1, width = 5f)))
-    add(TextPreset("Subtitle", preset(true, 48f, width = 2f, opacity = .7f)))
-    val colors = mapOf("Yellow" to 0xFFFFE600, "Orange" to 0xFFFF7300, "Blue" to 0xFF00A6FF,
-        "Green" to 0xFF33FF26, "Pink" to 0xFFFF1F66, "Purple" to 0xFFA61AFF)
-    for ((name, color) in colors) {
-        add(TextPreset("$name outline", preset(true, fill = color.toInt(), width = 4f)))
-        add(TextPreset("$name label", preset(true, fill = if (name == "Yellow") 0xFF000000.toInt() else -1,
+    add(TextPreset(R.string.style_clean, preset(false)))
+    add(TextPreset(R.string.style_label, preset(true, 48f, width = 2f, opacity = .65f)))
+    add(TextPreset(R.string.style_white, preset(true, width = 5f)))
+    add(TextPreset(R.string.style_black, preset(true, fill = 0xFF000000.toInt(), stroke = -1, width = 5f)))
+    add(TextPreset(R.string.style_subtitle, preset(true, 48f, width = 2f, opacity = .7f)))
+    val colors = listOf(
+        Triple(R.string.style_yellow_outline, R.string.style_yellow_label, 0xFFFFE600),
+        Triple(R.string.style_orange_outline, R.string.style_orange_label, 0xFFFF7300),
+        Triple(R.string.style_blue_outline, R.string.style_blue_label, 0xFF00A6FF),
+        Triple(R.string.style_green_outline, R.string.style_green_label, 0xFF33FF26),
+        Triple(R.string.style_pink_outline, R.string.style_pink_label, 0xFFFF1F66),
+        Triple(R.string.style_purple_outline, R.string.style_purple_label, 0xFFA61AFF),
+    )
+    for ((outline, label, color) in colors) {
+        add(TextPreset(outline, preset(true, fill = color.toInt(), width = 4f)))
+        add(TextPreset(label, preset(true, fill = if (label == R.string.style_yellow_label) 0xFF000000.toInt() else -1,
             background = color.toInt(), opacity = 1f)))
     }
     val gradients = listOf(
-        Triple("Sunset", 0xFFFFD933, 0xFFFF3359), Triple("Ocean", 0xFF59FFF2, 0xFF2659FF),
-        Triple("Candy", 0xFFFF73F2, 0xFF8C80FF), Triple("Gold", 0xFFFFF28C, 0xFFBF800D),
-        Triple("Chrome", 0xFFFFFFFF, 0xFF738099),
+        Triple(R.string.style_sunset, 0xFFFFD933, 0xFFFF3359), Triple(R.string.style_ocean, 0xFF59FFF2, 0xFF2659FF),
+        Triple(R.string.style_candy, 0xFFFF73F2, 0xFF8C80FF), Triple(R.string.style_gold, 0xFFFFF28C, 0xFFBF800D),
+        Triple(R.string.style_chrome, 0xFFFFFFFF, 0xFF738099),
     )
     for ((name, start, end) in gradients) {
-        val style = preset(true, width = if (name == "Gold" || name == "Chrome") 4f else 0f)
+        val style = preset(true, width = if (name == R.string.style_gold || name == R.string.style_chrome) 4f else 0f)
             .copy(gradient = true).with(TextInk.GradientStart, start.toInt()).with(TextInk.GradientEnd, end.toInt())
-            .with(TextField.GradientAngle, if (name == "Candy") 0f else 90f)
-        add(TextPreset("$name gradient", style))
+            .with(TextField.GradientAngle, if (name == R.string.style_candy) 0f else 90f)
+        add(TextPreset(name, style))
     }
 }
 
-internal enum class TextMotionSlot(val title: String) { In("In"), Out("Out"), Loop("Loop") }
+internal enum class TextMotionSlot(val title: Int) { In(R.string.trim_in), Out(R.string.trim_out), Loop(R.string.ui_loop) }
 
-internal enum class TextMotionPreset(val title: String, val slots: Set<TextMotionSlot> = setOf(TextMotionSlot.In, TextMotionSlot.Out)) {
-    Fade("Fade"), SlideUp("Slide Up"), SlideDown("Slide Down"), SlideLeft("Slide Left"), SlideRight("Slide Right"),
-    Pop("Pop"), Zoom("Zoom"), Scale("Scale"), Rotate("Rotate"), Rise("Rise", setOf(TextMotionSlot.In)),
-    Sink("Sink", setOf(TextMotionSlot.Out)), Typewriter("Typewriter", setOf(TextMotionSlot.In)), Wipe("Wipe"),
-    Tracking("Tracking"), Blur("Blur"), CharacterPop("Character Pop", setOf(TextMotionSlot.In)),
-    CharacterFade("Character Fade", setOf(TextMotionSlot.Out)),
-    Pulse("Pulse", setOf(TextMotionSlot.Loop)), Breathing("Breathing", setOf(TextMotionSlot.Loop)),
-    Float("Float", setOf(TextMotionSlot.Loop)), Bounce("Bounce", setOf(TextMotionSlot.Loop)),
-    Swing("Swing", setOf(TextMotionSlot.Loop)), Wiggle("Wiggle", setOf(TextMotionSlot.Loop)),
-    Wave("Wave", setOf(TextMotionSlot.Loop)), Flicker("Flicker", setOf(TextMotionSlot.Loop)),
-    TrackingPulse("Tracking Pulse", setOf(TextMotionSlot.Loop)),
+internal enum class TextMotionPreset(val title: Int, val slots: Set<TextMotionSlot> = setOf(TextMotionSlot.In, TextMotionSlot.Out)) {
+    Fade(R.string.finish_fade), SlideUp(R.string.transition_style_slide_up), SlideDown(R.string.transition_style_slide_down), SlideLeft(R.string.transition_style_slide_left), SlideRight(R.string.transition_style_slide_right),
+    Pop(R.string.ui_pop), Zoom(R.string.reframe_zoom), Scale(R.string.text_scale), Rotate(R.string.ui_rotate), Rise(R.string.ui_rise, setOf(TextMotionSlot.In)),
+    Sink(R.string.ui_sink, setOf(TextMotionSlot.Out)), Typewriter(R.string.ui_typewriter, setOf(TextMotionSlot.In)), Wipe(R.string.ui_wipe),
+    Tracking(R.string.mask_tracking_section), Blur(R.string.ui_blur), CharacterPop(R.string.ui_character_pop, setOf(TextMotionSlot.In)),
+    CharacterFade(R.string.ui_character_fade, setOf(TextMotionSlot.Out)),
+    Pulse(R.string.ui_pulse, setOf(TextMotionSlot.Loop)), Breathing(R.string.ui_breathing, setOf(TextMotionSlot.Loop)),
+    Float(R.string.ui_float, setOf(TextMotionSlot.Loop)), Bounce(R.string.transition_style_bounce, setOf(TextMotionSlot.Loop)),
+    Swing(R.string.ui_swing, setOf(TextMotionSlot.Loop)), Wiggle(R.string.ui_wiggle, setOf(TextMotionSlot.Loop)),
+    Wave(R.string.transition_style_wave, setOf(TextMotionSlot.Loop)), Flicker(R.string.ui_flicker, setOf(TextMotionSlot.Loop)),
+    TrackingPulse(R.string.ui_tracking_pulse, setOf(TextMotionSlot.Loop)),
 }
 
 internal data class TextMotion(

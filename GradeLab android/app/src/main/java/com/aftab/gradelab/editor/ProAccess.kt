@@ -1,26 +1,28 @@
 package com.aftab.gradelab.editor
 
-internal enum class ProExportFeature(val title: String, val freeAlternative: String) {
-    Resolution("Resolution above 1080p", "Choose 1080p or 720p. Turn off “Use canvas size and frame rate” if needed."),
-    ProRes("ProRes", "Choose HEVC or H.264."),
-    FrameRate("Custom frame rate", "Choose “Canvas frame rate”."),
-    Bitrate("Manual bitrate", "In Advanced, turn off “Set bitrate manually”."),
-    Png("PNG export", "Choose JPEG. Full resolution stays free."),
-    Heic("HEIC export", "Choose JPEG. Full resolution stays free."),
-    Camera("Scene Camera", "Hide the camera layer."),
-    Reframe("Reframe", "Remove Reframe from the clip."),
-    Stabilization("Stabilization", "Turn off stabilization for the clip."),
-    Font("Premium or imported font", "Choose a free font for your title."),
-    CinemaDNA("Cinema DNA", "Remove the reference look."),
-    CustomLut("Custom LUT", "Remove the imported LUT or set Strength to zero."),
-    PremiumLook("Premium look", "Choose a free look or set Strength to zero."),
-    ColorCurves("Color curves", "Reset the color curves. Master and RGB curves are free."),
-    Warper("Color Warper", "Reset the warper or set Strength to zero."),
-    Noise("Noise reduction", "Reset Luma and Chroma in noise reduction."),
-    Bloom("Bloom", "Set Bloom to zero in Effects."),
-    Glow("Glow", "Set Glow to zero in Effects."),
-    Halation("Halation", "Set Halation to zero in Effects."),
-    Grain("Grain", "Set Grain to zero in Effects."),
+import com.aftab.gradelab.R
+
+internal enum class ProExportFeature(val title: Int, val freeAlternative: Int) {
+    Resolution(R.string.ui_resolution_above_1080p, R.string.ui_choose_1080p_or_720p_turn_off_use),
+    ProRes(R.string.ui_prores, R.string.ui_choose_hevc_or_h_264),
+    FrameRate(R.string.ui_custom_frame_rate, R.string.ui_choose_canvas_frame_rate),
+    Bitrate(R.string.ui_manual_bitrate, R.string.ui_in_advanced_turn_off_set_bitrate_manually),
+    Png(R.string.ui_png_export, R.string.ui_choose_jpeg_full_resolution_stays_free),
+    Heic(R.string.ui_heic_export, R.string.ui_choose_jpeg_full_resolution_stays_free),
+    Camera(R.string.scene_camera, R.string.ui_hide_the_camera_layer),
+    Reframe(R.string.reframe_tool, R.string.ui_remove_reframe_from_the_clip),
+    Stabilization(R.string.ui_stabilization, R.string.ui_turn_off_stabilization_for_the_clip),
+    Font(R.string.ui_premium_or_imported_font, R.string.ui_choose_a_free_font_for_your_title),
+    CinemaDNA(R.string.cinema_dna, R.string.ui_remove_the_reference_look),
+    CustomLut(R.string.ui_custom_lut, R.string.ui_remove_the_imported_lut_or_set_strength),
+    PremiumLook(R.string.ui_premium_look, R.string.ui_choose_a_free_look_or_set_strength),
+    ColorCurves(R.string.ui_color_curves, R.string.ui_reset_the_color_curves_master_and_rgb),
+    Warper(R.string.ui_color_warper, R.string.ui_reset_the_warper_or_set_strength_to),
+    Noise(R.string.ui_noise_reduction, R.string.ui_reset_luma_and_chroma_in_noise_reduction),
+    Bloom(R.string.finish_bloom, R.string.ui_set_bloom_to_zero_in_effects),
+    Glow(R.string.finish_glow, R.string.ui_set_glow_to_zero_in_effects),
+    Halation(R.string.finish_halation, R.string.ui_set_halation_to_zero_in_effects),
+    Grain(R.string.finish_grain, R.string.ui_set_grain_to_zero_in_effects),
 }
 
 internal val proEffects = mapOf(
@@ -69,7 +71,7 @@ internal fun proExportFeatures(
 }
 
 /** Recheck the actual edit at the file-writing boundary, independently of the dialog snapshot. */
-internal fun proExportRequirement(settings: ExportSettings, configuration: ExportState.Configuring, edit: EditorEdit): String? =
+internal fun proExportRequirement(settings: ExportSettings, configuration: ExportState.Configuring, edit: EditorEdit): ExportRequirement? =
     proExportFeatures(settings, configuration, edit.proUsage().features).paywallMessage()
 
 internal fun EditorEdit.proUsage(): ProEditUsage {
@@ -136,16 +138,20 @@ internal fun isProChoice(option: Any?): Boolean = when (option) {
     else -> false
 }
 
-internal const val CinemaDNAProMessage =
-    "Upgrade to GradeLab Pro to export with Cinema DNA, or remove the look to export without it."
-
-internal fun Set<ProExportFeature>.paywallMessage(): String? = when {
-    isEmpty() -> null
-    singleOrNull() == ProExportFeature.CinemaDNA -> CinemaDNAProMessage
-    else -> joinToString(separator = "\n", prefix = "Unlock GradeLab Pro for this export.\n") { "• ${it.title}" }
+internal data class ExportRequirement(val features: Set<ProExportFeature>) {
+    fun localized(context: android.content.Context): String {
+        if (this == CinemaDNAProMessage) return context.getString(R.string.ui_upgrade_to_gradelab_pro_to_export_with)
+        return features.joinToString(separator = "\n", prefix = context.getString(R.string.ui_unlock_gradelab_pro_for_this_export) + "\n") {
+            "• ${context.getString(it.title)}"
+        }
+    }
 }
 
-internal fun proGradeRequirement(grade: GradeSettings): String? = proGradeFeatures(grade).paywallMessage()
+internal val CinemaDNAProMessage = ExportRequirement(setOf(ProExportFeature.CinemaDNA))
+
+internal fun Set<ProExportFeature>.paywallMessage() = if (isEmpty()) null else ExportRequirement(this)
+
+internal fun proGradeRequirement(grade: GradeSettings) = proGradeFeatures(grade).paywallMessage()
 
 internal fun proGradeFeatures(grade: GradeSettings): Set<ProExportFeature> = EditorEdit(photoGrade = grade).proUsage().features
 

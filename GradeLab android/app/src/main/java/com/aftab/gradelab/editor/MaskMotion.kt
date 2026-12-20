@@ -61,7 +61,7 @@ internal data class TrackWindow(val anchorMs: Long, val targetMs: Long, val step
 
 internal fun trackWindow(clip: VideoClip, sourceMs: Long, frameMs: Long, direction: TrackDirection): TrackWindow? {
     val anchor = sourceMs.coerceIn(clip.startMs, clip.endMs - 1)
-    val target = if (direction == TrackDirection.Forward) clip.endMs - 1 else clip.startMs
+    val target = if ((direction == TrackDirection.Forward) != clip.reversed) clip.endMs - 1 else clip.startMs
     if (kotlin.math.abs(anchor - target) < frameMs) return null
     return TrackWindow(anchor, target, maxOf(125L, frameMs * 2))
 }
@@ -86,4 +86,17 @@ internal fun readMaskMotion(samples: JSONArray?): MaskMotion {
         MaskMotionPoint(time, MaskUv(x.coerceIn(-1f, 1f), y.coerceIn(-1f, 1f)), MaskUv(scale(3), scale(4)))
     }.distinctBy { it.sourceMs }.sortedBy { it.sourceMs }
     return MaskMotion(points)
+}
+
+internal data class TrackingContinuation(val clipId: String, val maskId: String?, val layerId: String?, val direction: TrackDirection)
+
+internal fun AnimationProperty.isMaskGeometry(maskId: String?, layer: Boolean): Boolean =
+    if (layer) this is LayerMaskField else this is MaskGeometryControl && id == maskId
+
+/** Bake just the displayed geometry. All other masks and local grading tracks survive. */
+internal fun VideoClip.clearMaskGeometry(localMs: Long, maskId: String?, layer: Boolean): VideoClip {
+    val remaining = animation.copy(tracks = animation.tracks.filterKeys { !it.isMaskGeometry(maskId, layer) })
+    if (layer) return copy(layerMask = layerMaskAt(localMs), animation = remaining)
+    val mask = gradeAt(localMs).maskAt(maskId)?.resolvedAt(sourceTimeAt(localMs)) ?: return this
+    return copy(grade = grade.withMask(maskId) { mask }, animation = remaining)
 }

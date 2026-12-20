@@ -54,11 +54,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
+import com.aftab.gradelab.ui.theme.Panel
 import com.aftab.gradelab.feedback.SettingsSupport
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Background
@@ -69,7 +69,7 @@ import com.aftab.gradelab.ui.theme.TextSecondary
 internal enum class WorkspaceGlyphKind {
     Timeline, Title, Audio, Color, Transform, Speed, Transition, Canvas, Photo, Folder, Undo, Redo, PreviousFrame, NextFrame,
     Back, More, Help, Fit, Compare, Scopes, ChevronDown, Split, Trim, Plus, Minus, Keyframe, KeyframeAnimated, KeyframeSet, BothDirections,
-    Lock, Unlock, Eye, EyeOff, Eyedropper, Volume, VolumeOff, Snap, Marker, Copy, Paste, Delete, Share, Check, Stop,
+    Lock, Unlock, Eye, EyeOff, Eyedropper, Volume, VolumeOff, Snap, Marker, AddMarker, FilledMarker, Copy, Paste, Delete, Share, Check, Stop,
     Light, Temperature, Curves, Hsl, Wheel, Look, Mask, Warper, Noise, Vignette, Effects, Shape, Matte, None, Layers, Raise, Lower,
 }
 
@@ -131,7 +131,7 @@ internal fun WorkspaceModeBar(
                             if (isProChoice(item)) ProBadge(Modifier.padding(start = 4.dp))
                         }
                         Text(stringResource(item.title), color = tint, style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+                            modifier = Modifier.padding(top = 2.dp))
                     }
                 }
             }
@@ -339,12 +339,28 @@ internal fun WorkspaceGlyph(kind: WorkspaceGlyphKind, tint: Color, modifier: Mod
                 line(21f, 8f, 16f, 12f)
                 line(16f, 12f, 21f, 16f)
             }
-            WorkspaceGlyphKind.Marker -> {
+            WorkspaceGlyphKind.FilledMarker -> {
+                drawPath(androidx.compose.ui.graphics.Path().apply {
+                    moveTo(6 * unit, 4 * unit)
+                    lineTo(18 * unit, 4 * unit)
+                    lineTo(18 * unit, 19 * unit)
+                    lineTo(12 * unit, 15 * unit)
+                    lineTo(6 * unit, 19 * unit)
+                    close()
+                }, tint)
+            }
+            WorkspaceGlyphKind.Marker, WorkspaceGlyphKind.AddMarker -> {
                 line(6f, 4f, 18f, 4f)
                 line(18f, 4f, 18f, 19f)
                 line(18f, 19f, 12f, 15f)
                 line(12f, 15f, 6f, 19f)
                 line(6f, 19f, 6f, 4f)
+                if (kind == WorkspaceGlyphKind.AddMarker) {
+                    drawCircle(tint, 5f * unit, point(18f, 5f))
+                    val ink = Color.Black
+                    drawLine(ink, point(15.5f, 5f), point(20.5f, 5f), stroke)
+                    drawLine(ink, point(18f, 2.5f), point(18f, 7.5f), stroke)
+                }
             }
             WorkspaceGlyphKind.Copy, WorkspaceGlyphKind.Paste -> {
                 outline(7f, 7f, 13f, 13f)
@@ -552,12 +568,13 @@ internal fun EditorSettingsDialog(
         title = { Text(stringResource(R.string.settings)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val paywallIntro = stringResource(R.string.ui_make_every_frame_your_own_with_gradelab)
                 val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
                 TextButton(onClick = {
                     dismiss()
-                    pro.requestedFeature = "Make every frame your own with GradeLab Pro."
+                    pro.requestedFeature = paywallIntro
                 }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (pro.hasPro) "GradeLab Pro · Manage membership" else "Explore GradeLab Pro")
+                    Text(stringResource(if (pro.hasPro) R.string.ui_gradelab_pro_manage_membership else R.string.pro_open))
                 }
                 if (pro.canTestFreeVersion) {
                     Row(
@@ -569,22 +586,31 @@ internal fun EditorSettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Test free version")
-                            Text("Preview free limits without changing your purchase.", color = TextSecondary,
+                            Text(stringResource(R.string.ui_test_free_version))
+                            Text(stringResource(R.string.ui_preview_free_limits_without_changing_your_purchase), color = TextSecondary,
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = pro.testingFreeVersion, onCheckedChange = null, enabled = !pro.purchasing)
                     }
                 }
                 HorizontalDivider()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.compact_color))
-                        Text(stringResource(R.string.compact_color_detail), color = TextSecondary,
-                            style = MaterialTheme.typography.bodySmall)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.color_workspace_title))
+                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp))
+                        .padding(3.dp).selectableGroup()) {
+                        for (option in listOf(true, false)) {
+                            val selected = option == compact
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) Accent.copy(alpha = .16f) else Color.Transparent)
+                                .selectable(selected, role = Role.RadioButton) { changeCompact(option) }
+                                .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                                Text(stringResource(if (option) R.string.color_workspace_compact else R.string.color_workspace_classic),
+                                    color = if (selected) Accent else TextSecondary, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
-                    Switch(checked = compact, onCheckedChange = changeCompact)
+                    Text(stringResource(R.string.compact_color_detail), color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

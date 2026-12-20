@@ -303,6 +303,7 @@ internal class ProjectStore(private val context: Context) {
                 put(writeClip(clip).apply { timeline.mainGapsMs[clip.id]?.let { put("gapBeforeMs", it) } })
             } })
             json.put("mainTrack", writeTrack(timeline.mainTrack))
+            if (!timeline.decodeAppleLog) json.put("decodeAppleLog", false)
             if (timeline.layerOrder.isNotEmpty()) json.put("layerOrder", JSONArray(timeline.layerOrder))
             json.put("layers", JSONArray().apply {
                 timeline.layers.forEach { layer ->
@@ -336,8 +337,8 @@ internal class ProjectStore(private val context: Context) {
         val ids = project.assets.keys + project.id
         ids.forEach { id ->
             mediaFile(id, project.kind).delete()
-            for (high in listOf(false, true)) {
-                File(context.noBackupFilesDir, "relight/${depthKey(id, high)}.depth").delete()
+            for (key in depthCacheKeys(id)) {
+                File(context.noBackupFilesDir, "relight/$key.depth").delete()
             }
             if (project.kind == MediaKind.Video) preparedLogFile(id).delete()
         }
@@ -419,6 +420,7 @@ internal class ProjectStore(private val context: Context) {
         val item = JSONObject().put("id", clip.id).put("asset", clip.assetId)
             .put("inMs", clip.startMs).put("outMs", clip.endMs)
             .put("volume", clip.audio.volume).put("grade", writeGrade(clip.grade))
+            .put("match", clip.savedMatch?.let { JSONObject().put("before", writeGrade(it.before)).put("after", writeGrade(it.after)) })
             .put("locked", clip.locked).put("audioOnly", clip.audioOnly).put("audioSeparated", clip.audioSeparated)
         clip.sceneCamera?.let { camera ->
             item.put("sceneCamera", JSONObject().apply {
@@ -569,6 +571,11 @@ internal class ProjectStore(private val context: Context) {
             LayerColor.entries.firstOrNull { it.name == entry.optString("color") },
             entry.optBoolean("audioOnly"), entry.optBoolean("audioSeparated"),
             entry.optJSONObject("textLayer")?.let(::readTextLayer),
+            savedMatch = entry.optJSONObject("match")?.let { match ->
+                val before = match.optJSONObject("before") ?: return@let null
+                val after = match.optJSONObject("after") ?: return@let null
+                SavedMatch.capture(readGrade(before), readGrade(after))
+            },
             speed = if (video || asset.type == TimelineMedia.Audio) {
                 entry.optInt("speed", NormalClipSpeed).coerceIn(ClipSpeedRange)
             } else NormalClipSpeed,
@@ -642,7 +649,8 @@ internal class ProjectStore(private val context: Context) {
         val layerOrder = if (order == null) emptyList() else
             (0 until order.length()).map { order.optString(it) }.filter(trackIds::contains).distinct()
         var timeline = VideoTimeline(clips, mainTrack = readTrack(json.optJSONObject("mainTrack"), TimelineMedia.Footage),
-            layers = tracks, markers = markers, mainGapsMs = gaps, layerOrder = layerOrder)
+            layers = tracks, markers = markers, mainGapsMs = gaps, layerOrder = layerOrder,
+            decodeAppleLog = json.optBoolean("decodeAppleLog", true))
         val transitions = json.optJSONArray("transitions")
         for (index in 0 until (transitions?.length() ?: 0)) {
             val entry = transitions?.optJSONObject(index) ?: continue
@@ -714,7 +722,10 @@ internal class ProjectStore(private val context: Context) {
             RelightField.entries.map { RelightLightProperty(light.id, it) } + RelightFilter(light.id)
         }
         return GradeAnimation((AnimationProperties + layerProperties + lightProperties).mapNotNull { parameter ->
-            val stored = json.optJSONArray(parameter.key) ?: return@mapNotNull null
+            val legacy = parameter is RelightLightProperty && parameter.field == RelightField.Temperature &&
+                !json.has(parameter.key)
+            val key = if (legacy) parameter.key.substringBeforeLast('.') + ".Warmth" else parameter.key
+            val stored = json.optJSONArray(key) ?: return@mapNotNull null
             val frames = (0 until minOf(stored.length(), GradeAnimation.MaxFrames)).mapNotNull frame@{ index ->
                 val frame = stored.optJSONArray(index) ?: return@frame null
                 val ms = frame.optLong(0, -1)
@@ -726,7 +737,7 @@ internal class ProjectStore(private val context: Context) {
                     is NumericAnimationProperty -> {
                         val number = frame.optDouble(1).toFloat()
                         if (!number.isFinite()) return@frame null
-                        AnimationValue.Number(parameter.normalized(number))
+                        AnimationValue.Number(parameter.normalized(if (legacy) warmthKelvin(number) else number))
                     }
                 }
                 val interpolation = KeyframeInterpolation.entries.find { it.name == frame.optString(2) }
@@ -762,7 +773,9 @@ internal class ProjectStore(private val context: Context) {
                     json.put("cutout", JSONObject().put("mode", cutout.mode.name)
                         .put("hue", cutout.hue.toDouble()).put("tolerance", cutout.tolerance.toDouble())
                         .put("feather", cutout.feather.toDouble()).put("refine", cutout.refine.toDouble())
-                        .put("analysis", cutout.analysis).also { entry ->
+                        .put("smoothness", cutout.smoothness.toDouble()).put("spill", cutout.spill.toDouble())
+                        .put("inverted", cutout.inverted).put("analysis", cutout.analysis).also { entry ->
+                            cutout.keyRgb?.let { entry.put("keyRgb", it) }
                             cutout.lasso?.let { entry.put("lasso", writeMask(it)) }
                             cutout.trackingLostMs?.let { entry.put("trackingLostMs", it) }
                             if (cutout.corrections.isNotEmpty()) entry.put("corrections", JSONArray().apply {
@@ -771,6 +784,7 @@ internal class ProjectStore(private val context: Context) {
                             if (cutout.strokes.isNotEmpty()) entry.put("strokes", JSONArray().apply {
                                 cutout.strokes.forEach { stroke ->
                                     put(JSONObject().put("brush", stroke.brush.name).put("radius", stroke.radius.toDouble())
+                                        .put("softness", stroke.softness.toDouble())
                                         .put("aspect", stroke.aspect.toDouble()).put("startMs", stroke.startMs).put("endMs", stroke.endMs)
                                         .put("points", JSONArray().apply { stroke.points.forEach {
                                             put(JSONArray().put(it.x.toDouble()).put(it.y.toDouble()))
@@ -893,7 +907,9 @@ internal class ProjectStore(private val context: Context) {
         return BackgroundRemoval(mode, number("hue", 1f / 3), number("tolerance", .35f),
             number("feather", .25f), number("refine", 0f, -1f..1f), readMask(json.optJSONObject("lasso")),
             json.optString("analysis").takeIf { runCatching { UUID.fromString(it) }.isSuccess }, corrections, strokes,
-            json.optLong("trackingLostMs", -1).takeIf { it >= 0 })
+            json.optLong("trackingLostMs", -1).takeIf { it >= 0 }, json.optBoolean("inverted", false),
+            number("smoothness", number("feather", .25f)), number("spill", 0f),
+            keyRgb = json.optInt("keyRgb", -1).takeIf { it in 0..0xffffff })
     }
 
     private fun readCutoutStroke(json: JSONObject?): CutoutStroke? {
@@ -911,7 +927,8 @@ internal class ProjectStore(private val context: Context) {
             val y = point.optDouble(1).toFloat()
             if (x in 0f..1f && y in 0f..1f) MaskUv(x, y) else null
         }
-        return if (points.isEmpty()) null else CutoutStroke(brush, points, radius, aspect, start, end)
+        return if (points.isEmpty()) null else CutoutStroke(brush, points, radius, aspect, start, end,
+            json.optDouble("softness", .3).toFloat().takeIf { it in 0f..1f } ?: .3f)
     }
 
     private fun writeRelight(relight: RelightSettings) = JSONObject()
@@ -931,6 +948,7 @@ internal class ProjectStore(private val context: Context) {
                     .put("x", light.x.toDouble()).put("y", light.y.toDouble())
                     .put("azimuth", light.azimuth.toDouble()).put("elevation", light.elevation.toDouble())
                     .put("intensity", light.intensity.toDouble()).put("warmth", light.warmth.toDouble())
+                    .put("temperature", light.temperature?.toDouble())
                     .put("name", light.name).put("maskId", light.maskId)
                     .put("filter", light.filter).put("tint", light.tint.toDouble())
                     .put("aimX", light.aimX?.toDouble()).put("aimY", light.aimY?.toDouble())
@@ -970,6 +988,7 @@ internal class ProjectStore(private val context: Context) {
                 aimY = if (light.has("aimY")) light.number("aimY", .5f, RelightAimRange) else null,
                 shadowResponse = light.number("shadowResponse", 0f), specular = light.number("specular", 0f),
                 roughness = light.number("roughness", .6f), lightWrap = light.number("lightWrap", 0f),
+                temperature = light.optDouble("temperature").toFloat().takeIf { it in RelightField.Temperature.range },
             )
         }.distinctBy { it.id }, json.number("strength", 1f),
             json.number("highlightProtection", if (json.optBoolean("highlights", true)) 1f else 0f),
@@ -1072,7 +1091,8 @@ internal class ProjectStore(private val context: Context) {
 
 private fun writeQualifier(q: MaskQualifier) = JSONObject()
     .put("hue", q.hue.toDouble()).put("width", q.width.toDouble()).put("saturation", q.saturation.toDouble())
-    .put("luma", q.luma.toDouble()).put("lumaWidth", q.lumaWidth.toDouble()).put("softness", q.softness.toDouble())
+    .put("luma", q.luma.toDouble()).put("saturationMax", q.saturationMax.toDouble()).put("inverted", q.inverted)
+    .put("lumaWidth", q.lumaWidth.toDouble()).put("softness", q.softness.toDouble())
 
 private fun readQualifier(json: JSONObject?): MaskQualifier? {
     if (json == null) return null
@@ -1081,5 +1101,6 @@ private fun readQualifier(json: JSONObject?): MaskQualifier? {
         return if (value.isFinite()) value.coerceIn(range) else default
     }
     return MaskQualifier(value("hue", 0f), value("width", .12f, 0.02f..0.5f),
-        value("saturation", 0f), value("luma", .5f), value("lumaWidth", .5f, .02f..1f), value("softness", .25f))
+        value("saturation", 0f), value("luma", .5f), value("lumaWidth", .5f), value("softness", .25f),
+        maxOf(value("saturation", 0f), value("saturationMax", 1f)), json.optBoolean("inverted", false))
 }

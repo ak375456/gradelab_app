@@ -40,7 +40,7 @@ internal fun ProPreviewNote(feature: String) {
     if (ProBilling.get(LocalContext.current).hasPro) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ProBadge()
-        Text("Preview $feature freely · Pro to export", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.ui_preview_1_s_freely_pro_to_export, feature), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -73,15 +73,15 @@ internal fun ProExportCard(
             Text(pluralStringResource(R.plurals.pro_export_hint, features.size), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         for ((stock, textures) in usage.film) {
-            RequirementRow("Film Lab · ${stock.title}", "Adds " + textures.joinToString { it.title })
+            RequirementRow("Film Lab · ${stock.title}", stringResource(R.string.ui_adds_1_s, textures.map { stringResource(it.title) }.joinToString()))
         }
         if (usage.film.isNotEmpty()) {
-            Text("The stock adds these even when Effects sliders are at zero. In Film Lab, tap “Remove Pro texture” to keep the color and fade for free.",
+            Text(stringResource(R.string.ui_the_stock_adds_these_even_when_effects),
                 color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         for (feature in features) {
             if (feature in usage.features && feature !in usage.direct) continue
-            RequirementRow(feature.title, feature.freeAlternative)
+            RequirementRow(stringResource(feature.title), stringResource(feature.freeAlternative))
         }
     }
 }

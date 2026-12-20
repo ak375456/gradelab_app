@@ -42,6 +42,24 @@ internal data class CinemaDNA(
                 controls[0], controls[1], controls[2], controls[3])
         }
 
+        fun autoGrade(pixels: IntArray, name: String): AdjustmentLayer? {
+            val bands = profile(pixels) ?: return null
+            val low = bands.first().y
+            val high = bands.last().y
+            val (red, green, blue) = List(3) { channel ->
+                (1..3).sumOf { bands[it].chroma[channel].toDouble() }.toFloat() / 3f
+            }
+            val spread = bands.map { it.spread }.average().toFloat()
+            val neutral = (1f - spread / .35f).coerceAtLeast(0f)
+            val lift = ((.95f - high) * 2).coerceIn(0f, .8f)
+            return AdjustmentLayer(name,
+                exposure = ((.45f - bands[2].y) * 2.2f).coerceIn(-.65f, lift),
+                contrast = ((.62f - (high - low)) * 55).coerceIn(-12f, minOf(24f, low * 100)),
+                temperature = (blue - red) * 120 * neutral,
+                tint = (green - (red + blue) / 2) * 110 * neutral,
+                saturation = ((.22f - spread) * 100).coerceIn(-10f, 18f))
+        }
+
         fun match(source: IntArray, reference: IntArray): CinemaDNA? {
             val a = profile(source) ?: return null
             val b = profile(reference) ?: return null

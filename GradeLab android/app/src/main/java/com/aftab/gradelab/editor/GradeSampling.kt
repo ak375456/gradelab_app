@@ -9,7 +9,7 @@ internal sealed interface GradeSampleTarget {
     data class Qualifier(val maskId: String) : GradeSampleTarget
 }
 
-internal data class GradeColorSample(val hue: Float, val saturation: Float, val luma: Float) {
+internal data class GradeColorSample(val hue: Float, val saturation: Float, val luma: Float, val rgb: Int? = null) {
     fun inPlane(plane: WarpPlane) = when (plane) {
         WarpPlane.HueSaturation -> MaskUv(hue, saturation)
         WarpPlane.ChromaLuma -> MaskUv(saturation, luma)
@@ -26,10 +26,12 @@ internal data class GradeColorSample(val hue: Float, val saturation: Float, val 
                 green -> (blue - red) / chroma + 2f
                 else -> (red - green) / chroma + 4f
             }
+            fun channel(v: Float) = (v.coerceIn(0f, 1f) * 255 + .5f).toInt()
             return GradeColorSample(
                 (sector / 6f + 1f) % 1f,
                 if (chroma <= .0001f) 0f else (chroma / (1f - abs(2f * lightness - 1f))).coerceIn(0f, 1f),
                 .2126f * red + .7152f * green + .0722f * blue,
+                (channel(red) shl 16) or (channel(green) shl 8) or channel(blue),
             )
         }
     }

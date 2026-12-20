@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Muuttuva</string>
+    <string name="style_clean">Pelkistetty</string>
+    <string name="style_label">Tunniste</string>
+    <string name="style_white">Valkoinen mustalla reunalla</string>
+    <string name="style_black">Musta valkoisella reunalla</string>
+    <string name="style_subtitle">Tekstitys</string>
+    <string name="style_sunset">Auringonlaskun liukuväri</string>
+    <string name="style_ocean">Meren liukuväri</string>
+    <string name="style_candy">Karkin liukuväri</string>
+    <string name="style_gold">Kultainen liukuväri</string>
+    <string name="style_chrome">Kromiliukuväri</string>
+    <string name="style_yellow_outline">Keltainen ääriviiva</string>
+    <string name="style_yellow_label">Keltainen tunniste</string>
+    <string name="style_orange_outline">Oranssi ääriviiva</string>
+    <string name="style_orange_label">Oranssi tunniste</string>
+    <string name="style_blue_outline">Sininen ääriviiva</string>
+    <string name="style_blue_label">Sininen tunniste</string>
+    <string name="style_green_outline">Vihreä ääriviiva</string>
+    <string name="style_green_label">Vihreä tunniste</string>
+    <string name="style_pink_outline">Vaaleanpunainen ääriviiva</string>
+    <string name="style_pink_label">Vaaleanpunainen tunniste</string>
+    <string name="style_purple_outline">Violetti ääriviiva</string>
+    <string name="style_purple_label">Violetti tunniste</string>
+</resources>

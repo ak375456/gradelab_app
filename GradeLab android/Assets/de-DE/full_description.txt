@@ -1,0 +1,27 @@
+Gib mehreren Clips das gleiche warme Abendlicht oder verstärke das Blau des Himmels, ohne Hauttöne zu verfälschen. GradeLab vereint Farbkorrektur, Fotobearbeitung und Videoschnitt mit mehreren Spuren auf Android.
+
+Dein eigener Look
+Wähle einen integrierten Look, importiere eine LUT im .cube-Format oder gestalte deine eigene Farbstimmung. Vergleiche das Ergebnis mit dem Original, passe die Stärke an und speichere es als Vorlage.
+
+Einzelne Farben verfeinern
+Mit den Farbrädern kannst du Schatten kühler und Lichter wärmer wirken lassen. Forme den Kontrast mit RGB-Kurven. Passe Farbton, Sättigung und Helligkeit für einzelne Farben an. Mit Wellenform und RGB-Parade prüfst du Belichtung und Farbbalance.
+
+Bewegungen verfolgen
+Zeichne eine Maske, mache die Kanten weicher und lass die Maske deinem Motiv folgen. Helle ein Gesicht auf oder ändere die Hintergrundfarbe. Mit Keyframes steuerst du, wie sich der Effekt im Laufe der Zeit verändert.
+
+Von der Aufnahme bis zum Schnitt
+Sieh dir LUTs schon beim Filmen an und nutze auf unterstützten Geräten die manuelle Kamerasteuerung. Kürze Clips, füge Titel und Übergänge hinzu und mische den Ton. Gleiche die Farben mehrerer Aufnahmen an einen Referenzclip an.
+
+Automatische Farbkorrektur und Filmlook
+Die automatische Farbkorrektur analysiert ein Bild und legt die Korrektur auf einer eigenen Ebene ab. Passe Weißabgleich, Belichtung und Kontrast an. Im Film Lab kannst du Filmkorn dosieren und helle Kanten sanft leuchten lassen. Reduziere Bildrauschen bei Nachtaufnahmen und kontrolliere Details im Vorher-Nachher-Vergleich.
+
+Hintergrund entfernen und Videos schneiden
+Stelle Personen oder Objekte automatisch frei und verfeinere die Ränder mit dem Pinsel. Für Greenscreen-Aufnahmen steht Chroma Key zur Verfügung. Platziere Text und Grafiken auf eigenen Videospuren und lass sie der Bewegung im Bild folgen.
+
+Stabilisiere verwackelte Aufnahmen, erstelle Zeitlupen mit Geschwindigkeitskurven oder spiele Clips rückwärts ab. Wähle für kurze Hochformatvideos einen Bildausschnitt im Format 9:16. Stimme den Schnitt mit Wellenformen und Beat-Markern auf die Musik ab. Mit dem Equalizer und der automatischen Musikabsenkung bleiben Stimmen verständlich.
+
+Video- und Fotoformate
+Speichere Videos als MP4 oder MOV und wähle je nach Gerät H.264, HEVC oder ProRes. Für Fotos stehen JPEG, PNG und HEIC zur Verfügung. Einige Formate und Effekte erfordern Pro.
+
+Export
+Mit den kostenlosen Werkzeugen exportierst du Videos bis 1080p und JPEG-Fotos in voller Auflösung. Pro-Werkzeuge kannst du vor dem Kauf in der Vorschau ausprobieren. Für den Export mit importierten LUTs, Color Warper oder Rauschreduzierung sowie für Videos über 1080p benötigst du GradeLab Pro. Formate und Auflösungen hängen vom Gerät ab.

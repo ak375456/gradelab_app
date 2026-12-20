@@ -31,6 +31,7 @@ import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Panel
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun LayerNote(text: String) {
@@ -98,6 +99,25 @@ internal fun AdjustmentLayersPanel(model: EditorModel, enabled: Boolean) {
                 }
             }
         }
+        val scope = rememberCoroutineScope()
+        var analyzing by remember { mutableStateOf(false) }
+        var failed by remember(state.selectedClip) { mutableStateOf(false) }
+        FilledTonalButton(enabled = enabled && !analyzing && layers.size < MaxAdjustmentLayers, onClick = {
+            analyzing = true
+            failed = false
+            scope.launch {
+                try {
+                    val layer = model.autoGrade()
+                    if (layer == null) failed = true else {
+                        write(layers + layer)
+                        selection = layer.id
+                    }
+                } finally {
+                    analyzing = false
+                }
+            }
+        }) { Text(stringResource(if (analyzing) R.string.match_analyzing else R.string.auto_grade)) }
+        if (failed) LayerNote(stringResource(R.string.auto_grade_failed))
         if (layers.isEmpty()) LayerNote(stringResource(R.string.adjustment_intro))
         layers.forEachIndexed { index, layer ->
             Row(Modifier.fillMaxWidth().background(if (current == layer) Accent.copy(alpha = .18f) else Panel,
@@ -218,9 +238,9 @@ internal fun FilmTextureNotice(film: FilmPrint?, enabled: Boolean, change: (Film
             ProBadge()
             Text("Film Lab · ${film.stock.title}", style = MaterialTheme.typography.titleSmall)
         }
-        LayerNote("This stock adds ${effects.joinToString { it.title }} separately from the Effects sliders. Color and fade are free.")
+        LayerNote(stringResource(R.string.ui_this_stock_adds_1_s_separately_from, effects.map { stringResource(it.title) }.joinToString()))
         TextButton(enabled = enabled, onClick = { change(film.withoutTexture()); commit() },
-            modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove Pro texture") }
+            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_remove_pro_texture)) }
     }
 }
 
@@ -259,11 +279,11 @@ internal fun FilmLabControls(film: FilmPrint?, enabled: Boolean, change: (FilmPr
         }
         if (film == null) {
             LayerNote(if (ProBilling.get(LocalContext.current).hasPro) stringResource(R.string.film_intro)
-                else "Stock color and fade are free. Each stock includes Pro texture you can remove before export.")
+                else stringResource(R.string.ui_stock_color_and_fade_are_free_each))
         } else {
             val initial = FilmPrint(film.stock)
             if (!ProBilling.get(LocalContext.current).hasPro && film.textureFeatures().isEmpty()) {
-                LayerNote(if (film.mix == 0f) "Mix is zero. This stock has no effect." else "Color and fade only · Free")
+                LayerNote(if (film.mix == 0f) stringResource(R.string.ui_mix_is_zero_this_stock_has_no) else stringResource(R.string.ui_color_and_fade_only_free))
             }
             FilmTextureNotice(film, enabled, change, commit)
             GradeSlider(stringResource(R.string.audio_mix), film.mix, 0f..1f, GradeValueFormat.Percent, enabled,

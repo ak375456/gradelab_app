@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.res.stringResource
 import com.aftab.gradelab.R
 import com.aftab.gradelab.editor.WorkspaceGlyph
 import com.aftab.gradelab.editor.WorkspaceGlyphKind
@@ -71,29 +72,29 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                             TextButton(onClick = dismiss, enabled = !busy,
                                 modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = .07f), CircleShape),
                                 contentPadding = PaddingValues(0.dp)) {
-                                Text("×", color = Color.White, fontSize = 28.sp, modifier = Modifier.semantics { contentDescription = "Close paywall" })
+                                Text("×", color = Color.White, fontSize = 28.sp, modifier = Modifier.semantics { contentDescription = activity.getString(R.string.ui_close_paywall) })
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Comparison(Modifier.fillMaxWidth().heightIn(max = heroHeight).aspectRatio(1.5f))
-                            Text("Drag to compare. Every look in GradeLab is this one gesture away.", color = Secondary,
+                            Text(stringResource(R.string.ui_drag_to_compare_every_look_in_gradelab), color = Secondary,
                                 fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                            Text(if (store.hasPro) "You’re ready to create." else "Your color. Without limits.",
+                            Text(if (store.hasPro) stringResource(R.string.ui_you_re_ready_to_create) else stringResource(R.string.ui_your_color_without_limits),
                                 color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 37.sp)
-                            Text(if (store.hasPro && store.hasLifetime) "Lifetime Pro is yours. Thank you for supporting GradeLab."
-                                else if (store.hasPro && store.hasSubscription) "Your subscription unlocks every Pro feature."
-                                else store.requestedFeature ?: "Make every frame your own with GradeLab Pro.", color = Secondary, fontSize = 16.sp)
+                            Text(if (store.hasPro && store.hasLifetime) stringResource(R.string.ui_lifetime_pro_is_yours_thank_you_for)
+                                else if (store.hasPro && store.hasSubscription) stringResource(R.string.ui_your_subscription_unlocks_every_pro_feature)
+                                else store.requestedFeature ?: stringResource(R.string.ui_make_every_frame_your_own_with_gradelab), color = Secondary, fontSize = 16.sp)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Benefit(WorkspaceGlyphKind.Photo, "Pro camera recording", "Record with live LUT previews and manual controls. Camera previews and controls stay free.")
-                            Benefit(WorkspaceGlyphKind.Look, "Color with character", "Cinema DNA reference matching, premium looks and your own LUTs")
-                            Benefit(WorkspaceGlyphKind.Timeline, "A professional finish", "4K and original-resolution export, your own frame rate and bitrate, and ProRes where supported")
-                            Benefit(WorkspaceGlyphKind.Title, "Make it personal", "Import custom fonts for your titles")
+                            Benefit(WorkspaceGlyphKind.Photo, stringResource(R.string.ui_pro_camera_recording), stringResource(R.string.ui_record_with_live_lut_previews_and_manual))
+                            Benefit(WorkspaceGlyphKind.Look, stringResource(R.string.ui_color_with_character), stringResource(R.string.ui_cinema_dna_reference_matching_premium_looks_and))
+                            Benefit(WorkspaceGlyphKind.Timeline, stringResource(R.string.ui_a_professional_finish), stringResource(R.string.ui_4k_and_original_resolution_export_your_own))
+                            Benefit(WorkspaceGlyphKind.Title, stringResource(R.string.ui_make_it_personal), stringResource(R.string.ui_import_custom_fonts_for_your_titles))
                         }
                         if (store.hasPro) {
-                            Button(onClick = dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Back to creating") }
+                            Button(onClick = dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.ui_back_to_creating)) }
                             if (store.hasSubscription) TextButton(onClick = { uri.openUri(manage) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Manage subscription")
+                                Text(stringResource(R.string.ui_manage_subscription))
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -106,30 +107,30 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                                     shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = ProAccent, contentColor = Color.Black)) {
                                     if (busy || store.checkingAccess) CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
-                                    Text(if (price == null) { if (store.loading) "Loading prices…" else "Plan unavailable" }
-                                        else if (selection == ProPlan.Lifetime) "Unlock Lifetime · ${price.formatted}"
-                                        else "Subscribe · ${price.formatted} / ${selection.billingUnit}",
+                                    Text(if (price == null) { if (store.loading) stringResource(R.string.ui_loading_prices) else stringResource(R.string.ui_plan_unavailable) }
+                                        else if (selection == ProPlan.Lifetime) stringResource(R.string.ui_unlock_lifetime_1_s, price.formatted)
+                                        else stringResource(R.string.ui_subscribe_1_s_2_s, price.formatted, stringResource(selection.billingUnit)),
                                         fontWeight = FontWeight.SemiBold)
                                 }
-                                Text(if (store.testingFreeVersion) "Checkout and restore are off while you test the free version."
-                                    else if (selection == ProPlan.Lifetime) "One purchase. No subscription."
-                                    else "Payment is charged to your Google Play account. Renews automatically until cancelled. Manage or cancel in Google Play.",
+                                Text(if (store.testingFreeVersion) stringResource(R.string.ui_checkout_and_restore_are_off_while_you)
+                                    else if (selection == ProPlan.Lifetime) stringResource(R.string.ui_one_purchase_no_subscription)
+                                    else stringResource(R.string.ui_payment_is_charged_to_your_google_play),
                                     color = Secondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }
                             Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = .04f), RoundedCornerShape(14.dp)).padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Made by one person", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text("GradeLab is an independent app. Pro supports continued development and the next update.", color = Secondary, fontSize = 12.sp)
+                                Text(stringResource(R.string.ui_made_by_one_person), color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.ui_gradelab_is_an_independent_app_pro_supports), color = Secondary, fontSize = 12.sp)
                             }
                         }
-                        store.message?.let { Text(it, color = ProAccent, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                        store.message?.let { Text(stringResource(it), color = ProAccent, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                         if (store.prices.size < ProPlan.entries.size && !store.loading) {
-                            TextButton(onClick = store::refresh, modifier = Modifier.fillMaxWidth()) { Text("Retry loading prices") }
+                            TextButton(onClick = store::refresh, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_retry_loading_prices)) }
                         }
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                            TextButton(onClick = store::restore, enabled = !busy && !store.checkingAccess && !store.testingFreeVersion) { Text("Restore purchases") }
-                            TextButton(onClick = { uri.openUri("${Site}terms.html") }) { Text("Terms") }
-                            TextButton(onClick = { uri.openUri("${Site}privacy.html") }) { Text("Privacy") }
+                            TextButton(onClick = store::restore, enabled = !busy && !store.checkingAccess && !store.testingFreeVersion) { Text(stringResource(R.string.ui_restore_purchases)) }
+                            TextButton(onClick = { uri.openUri("${Site}terms.html") }) { Text(stringResource(R.string.ui_terms)) }
+                            TextButton(onClick = { uri.openUri("${Site}privacy.html") }) { Text(stringResource(R.string.ui_privacy)) }
                         }
                     }
                 }
@@ -161,6 +162,7 @@ internal fun ProPlan.standardPriceLabel(currency: String, micros: Long): String?
 @Composable
 private fun PlanCard(plan: ProPlan, price: ProPrice?, selected: Boolean, enabled: Boolean, select: () -> Unit) {
     val standard = price?.let { plan.standardPriceLabel(it.currency, it.micros) }
+    val standardLabel = stringResource(R.string.ui_standard_us_price_1_s, standard.orEmpty())
     val sale = standard != null
     val shape = RoundedCornerShape(18.dp)
     Row(
@@ -177,19 +179,19 @@ private fun PlanCard(plan: ProPlan, price: ProPrice?, selected: Boolean, enabled
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (sale) Text("LAUNCH SALE", color = Color.Black, fontSize = 10.sp, lineHeight = 14.sp,
+                if (sale) Text(stringResource(R.string.ui_launch_sale), color = Color.Black, fontSize = 10.sp, lineHeight = 14.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.background(ProGold, CircleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp))
-                Text(plan.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(plan.period, color = Secondary, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(stringResource(plan.title), color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(plan.period), color = Secondary, fontSize = 12.sp, lineHeight = 16.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (standard != null) {
                     Text(standard, color = Secondary, fontSize = 14.sp, lineHeight = 18.sp,
                         textDecoration = TextDecoration.LineThrough,
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Standard US price $standard" })
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = standardLabel })
                 }
-                Text(price?.formatted ?: "Unavailable", color = Color.White,
+                Text(price?.formatted ?: stringResource(R.string.camera_unavailable), color = Color.White,
                     fontSize = if (sale) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -198,6 +200,7 @@ private fun PlanCard(plan: ProPlan, price: ProPrice?, selected: Boolean, enabled
 
 @Composable
 private fun Comparison(modifier: Modifier) {
+    val description = stringResource(R.string.home_compare_label)
     var split by rememberSaveable { mutableFloatStateOf(.5f) }
     BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(18.dp))) {
         val width = constraints.maxWidth.toFloat()
@@ -211,8 +214,8 @@ private fun Comparison(modifier: Modifier) {
             Image(painterResource(R.drawable.paywall_before), null, image, contentScale = ContentScale.Crop)
         }
         Row(Modifier.fillMaxWidth().align(Alignment.Center).padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (label in listOf("BEFORE", "AFTER")) Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.alpha(if (label == "BEFORE" && split <= .18f || label == "AFTER" && split >= .82f) 0f else 1f)
+            for (label in listOf(R.string.onboarding_before, R.string.onboarding_after)) Text(stringResource(label), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.alpha(if (label == R.string.onboarding_before && split <= .18f || label == R.string.onboarding_after && split >= .82f) 0f else 1f)
                     .background(Color.Black.copy(alpha = .45f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp))
         }
         Canvas(Modifier.fillMaxSize().pointerInput(width) {
@@ -221,7 +224,7 @@ private fun Comparison(modifier: Modifier) {
                 split = (change.position.x / width).coerceIn(0f, 1f)
             }
         }.semantics {
-            contentDescription = "Before and after grading comparison"
+            contentDescription = description
             progressBarRangeInfo = ProgressBarRangeInfo(split, 0f..1f)
             setProgress {
                 split = it.coerceIn(0f, 1f)

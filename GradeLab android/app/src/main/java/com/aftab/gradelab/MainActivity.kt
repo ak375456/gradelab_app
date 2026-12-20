@@ -6,6 +6,8 @@ import android.content.Context.MODE_PRIVATE
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.net.Uri
+import androidx.core.content.IntentCompat
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -69,6 +71,27 @@ import com.aftab.gradelab.purchases.Paywall
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private val model by viewModels<EditorModel>()
+    private var sharedVideos by mutableStateOf(emptyList<Uri>())
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveVideo(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putStringArrayList("pendingVideos", ArrayList(sharedVideos.map(Uri::toString)))
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun receiveVideo(intent: Intent) {
+        if (intent.action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
+        val videos = sharedVideoUris(intent, packageName) { uri ->
+            checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        }
+        if (videos == null) Toast.makeText(this, R.string.import_failed, Toast.LENGTH_SHORT).show()
+        else sharedVideos = videos
+    }
 
     override fun onResume() {
         super.onResume()
@@ -81,8 +104,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        if (savedInstanceState == null) receiveVideo(intent)
+        else sharedVideos = savedInstanceState.getStringArrayList("pendingVideos").orEmpty().map(Uri::parse)
         val firstLaunch = needsOnboarding(this)
-        setContent { GradeLabTheme { GradeLabApp(this, model, firstLaunch) } }
+        setContent { GradeLabTheme { GradeLabApp(this, model, firstLaunch, sharedVideos) { sharedVideos = emptyList() } } }
     }
 
     override fun onStop() {
@@ -93,7 +118,8 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLaunch: Boolean) {
+private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLaunch: Boolean,
+                        sharedVideos: List<Uri>, consumeShare: () -> Unit) {
     val context = LocalContext.current
     val pro = remember { ProBilling.get(context) }
     val state = model.state
@@ -137,6 +163,23 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
     }
     var launchTool by rememberSaveable { mutableStateOf<GradeTool?>(null) }
     val source = state.source
+    val canReceive = sharedVideos.isNotEmpty() && !onboarding && !settings && !feedback && !cameraOpen &&
+        !model.loadingProjects && !state.importing && state.export == null && state.maskTracking == null &&
+        state.replacement == null && model.cutoutProgress == null && model.relightProgress == null
+    if (canReceive && source != null) {
+        AlertDialog(onDismissRequest = consumeShare,
+            title = { Text(stringResource(R.string.shared_open)) },
+            text = { Text(stringResource(R.string.shared_project)) },
+            confirmButton = { TextButton(onClick = model::closeClip) { Text(stringResource(R.string.shared_confirm)) } },
+            dismissButton = { TextButton(onClick = consumeShare) { Text(stringResource(R.string.cancel)) } })
+    }
+    LaunchedEffect(canReceive, source, sharedVideos) {
+        if (canReceive && source == null) {
+            launchTool = null
+            consumeShare()
+            model.importMedia(sharedVideos, MediaKind.Video)
+        }
+    }
     LaunchedEffect(source) {
         if (source != null) cameraOpen = false else if (!state.importing) launchTool = null
     }
@@ -189,7 +232,8 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
                 )
             } else {
                 EditorScreen(source, model, { chooseMedia(source.kind, false) }, compactColor, { settings = true },
-                    screen.consumeWindowInsets(padding), timelinePreferences, initialTool = launchTool)
+                    screen.consumeWindowInsets(padding), timelinePreferences, initialTool = launchTool,
+                    canShowIntroduction = !settings && !feedback && !canReceive && pro.requestedFeature == null)
             }
         }
 
@@ -268,3 +312,23 @@ private fun GradeLabApp(activity: ComponentActivity, model: EditorModel, firstLa
         }
     }
 }
+
+internal fun sharedVideoUris(intent: Intent, packageName: String, canRead: (Uri) -> Boolean): List<Uri>? = runCatching {
+    require(intent.type?.startsWith("video/", ignoreCase = true) == true)
+    val supplied = when (intent.action) {
+        Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+        Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        else -> return null
+    }
+    val clips = intent.clipData
+    val items = if (supplied.isEmpty() && clips != null && intent.action != Intent.ACTION_VIEW)
+        (0 until clips.itemCount).mapNotNull { clips.getItemAt(it).uri } else supplied
+    items.distinct().also { uris ->
+        require(uris.isNotEmpty() && uris.all { uri ->
+            uri.scheme == "content" && !uri.authority.isNullOrBlank() &&
+                uri.authority?.substringAfterLast('@') != "$packageName.exports" &&
+                canRead(uri)
+        })
+    }
+}.getOrNull()

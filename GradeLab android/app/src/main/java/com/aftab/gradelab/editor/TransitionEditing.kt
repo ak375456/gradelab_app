@@ -116,6 +116,28 @@ internal fun VideoTimeline.reconcileTransitions(): VideoTimeline {
     return if (valid == transitions) this else copy(transitions = valid)
 }
 
+// A split in one video need not flush the decoder or rebuild its shaders at
+// the cut. Only use this for an unbroken, normal-speed strip with one effect
+// chain. Independent sources and clips needing extra passes keep their items.
+internal fun TimelineTrackLayer.continuousTransitionClip(
+    spans: List<TransitionSpan>, assets: Map<String, VideoAsset>, durationMs: Long,
+): VideoClip? {
+    if (items.size < 2 || spans.size != items.size - 1 || settings.hidden ||
+        items.first().timeMs != 0L || items.last().endMs != durationMs) return null
+    val first = items.first().clip
+    val source = assets[first.assetId] ?: return null
+    if (source.type != TimelineMedia.Footage || source.appleLog != null || source.videoColor.isHdr) return null
+    var next = first.startMs
+    for ((clip, time) in items) {
+        if (clip.assetId != source.id || clip.startMs != next || time != next - first.startMs ||
+            clip.speed != NormalClipSpeed || clip.reversed || clip.usesTimeMap || clip.retimedPicture != null ||
+            clip.freezeSourceMs != null || clip.title != null || clip.stabilization != null || clip.reframe != null ||
+            clip.layerMask != null || clip.trackMatte != null || clip.mayUseTemporalNoise()) return null
+        next = clip.endMs
+    }
+    return first.copy(endMs = next)
+}
+
 /** A visual transition within an unbroken stretch of source audio needs just one decoder item. */
 internal fun transitionAudioRuns(
     row: TimelineTrackLayer, spans: List<TransitionSpan>, assets: Map<String, VideoAsset>,

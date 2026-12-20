@@ -8,11 +8,6 @@ internal enum class GradeTool(val label: Int, val advanced: AdvancedTool? = null
     Light(R.string.light),
     Color(R.string.color),
     Balance(R.string.grade_balance),
-    Skin(R.string.skin_tool),
-    Palette(R.string.palette_tool),
-    Layers(R.string.grade_layers),
-    Scene(R.string.grade_scene),
-    FilmLab(R.string.film_lab),
     CinemaDNA(R.string.cinema_dna),
     Curves(R.string.curves, AdvancedTool.Curves),
     Hsl(R.string.hsl, AdvancedTool.HSL),
@@ -20,12 +15,17 @@ internal enum class GradeTool(val label: Int, val advanced: AdvancedTool? = null
     Noise(R.string.grade_noise),
     Relight(R.string.grade_relight),
     Wheels(R.string.wheels, AdvancedTool.Wheels),
-    Match(R.string.grade_match),
     Masks(R.string.masks),
     Local(R.string.grade_local),
     Vignette(R.string.grade_vignette),
     Effects(R.string.grade_effects),
-    Looks(R.string.looks);
+    Looks(R.string.looks),
+    Skin(R.string.skin_tool),
+    Palette(R.string.palette_tool),
+    Layers(R.string.grade_layers),
+    Scene(R.string.grade_scene),
+    FilmLab(R.string.film_lab),
+    Match(R.string.grade_match);
 
     val timelineOnly get() = this == Match || this == Scene || this == Relight
 }

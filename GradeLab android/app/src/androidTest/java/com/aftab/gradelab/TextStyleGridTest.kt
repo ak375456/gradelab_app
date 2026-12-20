@@ -39,14 +39,16 @@ class TextStyleGridTest {
                 }
             }
         }
-        val names = listOf("Clean", "Label", "White + black stroke", "Black + white stroke")
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val names = listOf(R.string.style_clean, R.string.style_label, R.string.style_white, R.string.style_black)
+            .map { context.getString(it) }
         val firstRow = names.map { compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot() }
         assertTrue(firstRow.all { it.top == firstRow.first().top })
         val cardWidth = firstRow.first().right - firstRow.first().left
         assertTrue(firstRow.all { kotlin.math.abs((it.right - it.left - cardWidth).value) < 1f })
-        assertTrue(compose.onNodeWithContentDescription("Subtitle").getUnclippedBoundsInRoot().top > firstRow.first().top)
+        assertTrue(compose.onNodeWithContentDescription(context.getString(R.string.style_subtitle)).getUnclippedBoundsInRoot().top > firstRow.first().top)
         assertEquals(64f, (firstRow.first().bottom - firstRow.first().top).value, .75f)
-        compose.onAllNodesWithText("White + black stroke").assertCountEquals(0)
-        compose.onNodeWithContentDescription("White + black stroke").performClick().assertIsSelected()
+        compose.onAllNodesWithText(context.getString(R.string.style_white)).assertCountEquals(0)
+        compose.onNodeWithContentDescription(context.getString(R.string.style_white)).performClick().assertIsSelected()
     }
 }

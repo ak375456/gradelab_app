@@ -23,7 +23,7 @@ internal suspend fun analyzeStabilization(
         kotlin.math.ceil((last - first + 1).toDouble() / MaxStabilizationSamples).toInt(),
         1,
     )
-    val dimensions = previewDimensions(asset.width, asset.height, 576)
+    val dimensions = previewDimensions(asset.width, asset.height, 960)
     val (width, height) = dimensions
     require(minOf(width, height) >= 32)
     val pixels = arrayOf(IntArray(width * height), IntArray(width * height))

@@ -84,7 +84,7 @@ internal fun AdvancedPanel(model: EditorModel, grade: AdvancedGrade, tool: Advan
                     }
                     if (compact) diamond?.invoke()
                 }
-                if (channel.requiresPro) ProPreviewNote("color curves")
+                if (channel.requiresPro) ProPreviewNote(stringResource(R.string.ui_color_curves))
                 if (channel.shape == CurveShape.Cyclic) GradeEyedropper(model, GradeSampleTarget.Curve(channel), enabled)
                 if (!compact && diamond != null) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -93,7 +93,7 @@ internal fun AdvancedPanel(model: EditorModel, grade: AdvancedGrade, tool: Advan
                     }
                 }
                 key(channel, model.state.selectedClip) {
-                    ToneCurveEditor(curve, color, editable, { model.adjustCurve(channel, it) }, model::commitGrade)
+                    ToneCurveEditor(curve, color, editable, { model.adjustCurve(channel, it) }, model::commitGrade, channel)
                 }
             }
         }

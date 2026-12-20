@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Variabel</string>
+    <string name="style_clean">Schlicht</string>
+    <string name="style_label">Etikett</string>
+    <string name="style_white">Weiß mit schwarzer Kontur</string>
+    <string name="style_black">Schwarz mit weißer Kontur</string>
+    <string name="style_subtitle">Untertitel</string>
+    <string name="style_sunset">Farbverlauf Sonnenuntergang</string>
+    <string name="style_ocean">Farbverlauf Ozean</string>
+    <string name="style_candy">Farbverlauf Bonbon</string>
+    <string name="style_gold">Goldverlauf</string>
+    <string name="style_chrome">Chromverlauf</string>
+    <string name="style_yellow_outline">Gelbe Kontur</string>
+    <string name="style_yellow_label">Gelbes Etikett</string>
+    <string name="style_orange_outline">Orange Kontur</string>
+    <string name="style_orange_label">Orange Etikett</string>
+    <string name="style_blue_outline">Blaue Kontur</string>
+    <string name="style_blue_label">Blaues Etikett</string>
+    <string name="style_green_outline">Grüne Kontur</string>
+    <string name="style_green_label">Grünes Etikett</string>
+    <string name="style_pink_outline">Rosa Kontur</string>
+    <string name="style_pink_label">Rosa Etikett</string>
+    <string name="style_purple_outline">Violette Kontur</string>
+    <string name="style_purple_label">Violettes Etikett</string>
+</resources>

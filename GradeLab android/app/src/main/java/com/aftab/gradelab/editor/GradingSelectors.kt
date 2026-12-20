@@ -81,13 +81,15 @@ internal fun WheelRangeSelector(selected: WheelRange, enabled: Boolean, choose: 
 @Composable
 internal fun <T> GradeSegmentedSelector(
     options: List<T>, selected: T, label: (T) -> Int, enabled: Boolean,
-    choose: (T) -> Unit,
+    compact: Boolean = false, choose: (T) -> Unit,
 ) {
     val labels = options.map { stringResource(label(it)) }
-    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val type = MaterialTheme.typography
+    val style = (if (compact) type.labelMedium else type.labelLarge).copy(fontWeight = FontWeight.SemiBold)
+    val inset = if (compact) 4.dp else 8.dp
     val measurer = rememberTextMeasurer()
     val widest = labels.maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
-    val minimumWidth = with(LocalDensity.current) { (widest + 2 * 8.dp.roundToPx()).toDp() }
+    val minimumWidth = with(LocalDensity.current) { (widest + 2 * inset.roundToPx()).toDp() }
     val tint = TextPrimary.copy(alpha = if (enabled) 1f else .45f)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxOf(48.dp, minimumWidth, (maxWidth - 4.dp) / options.size)
@@ -119,7 +121,7 @@ internal fun <T> GradeSegmentedSelector(
                             Modifier.fillMaxWidth().background(
                                 if (active) Color(0xFF6B6D74) else Color.Transparent,
                                 CircleShape,
-                            ).padding(horizontal = 8.dp, vertical = 7.dp),
+                            ).padding(horizontal = inset, vertical = 7.dp),
                             color = tint, style = style, maxLines = 1, softWrap = false,
                             textAlign = TextAlign.Center,
                         )

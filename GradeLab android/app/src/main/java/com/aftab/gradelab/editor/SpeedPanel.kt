@@ -79,8 +79,8 @@ internal fun SpeedPanel(model: EditorModel) {
                     ConstantSpeedControls(model, clip, editable)
                 }
                 if (asset?.hasAudio == true && !clip.reversed) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.speed_audio), Modifier.weight(1f))
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.speed_audio), style = MaterialTheme.typography.bodyMedium)
                         Selector(RetimedAudio.entries, clip.retimedAudio, { it.label }, editable) {
                             model.setRetimedAudio(clip.id, it)
                         }
@@ -93,17 +93,16 @@ internal fun SpeedPanel(model: EditorModel) {
                     SpeedToggle(stringResource(R.string.speed_reverse), clip.reversed, editable && (supportsHdrPicture || clip.reversed)) {
                         model.setReverse(clip.id, it)
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.speed_interpolation), Modifier.weight(1f))
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.speed_interpolation), style = MaterialTheme.typography.bodyMedium)
                         Selector(
                             if (supportsHdrPicture) FrameInterpolation.entries else listOf(clip.frameInterpolation, FrameInterpolation.Sampling).distinct(),
                             clip.frameInterpolation, { it.label }, editable,
                         ) { model.setFrameInterpolation(clip.id, it) }
                     }
                     if (clip.opticalFlow) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.speed_flow_quality), Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.speed_flow_quality), style = MaterialTheme.typography.bodyMedium)
                             Selector(OpticalFlowQuality.entries, clip.opticalFlowQuality, { it.title }, canPrepare) {
                                 model.setOpticalFlowQuality(clip.id, it)
                             }

@@ -14,6 +14,7 @@ internal enum class CutoutBrush(val label: Int, val adds: Boolean) {
 internal data class CutoutStroke(
     val brush: CutoutBrush, val points: List<MaskUv>, val radius: Float, val aspect: Float,
     val startMs: Long? = null, val endMs: Long? = null,
+    val softness: Float = .3f,
 ) {
     fun appliesAt(sourceMs: Long) = startMs == null || sourceMs in startMs until requireNotNull(endMs)
 }
@@ -52,7 +53,7 @@ internal fun rasterizeCutoutStrokes(strokes: List<CutoutStroke>, rgba: ByteBuffe
                 val nx = px - along * dx
                 val ny = py - along * dy
                 val distance = sqrt(nx * nx + ny * ny) / stroke.radius
-                val opacity = ((1f - distance) / .3f).coerceIn(0f, 1f)
+                val opacity = ((1f - distance) / stroke.softness.coerceAtLeast(.001f)).coerceIn(0f, 1f)
                 val index = y * edge + x
                 coverage[index] = maxOf(coverage[index], opacity * opacity * (3f - 2f * opacity))
             }

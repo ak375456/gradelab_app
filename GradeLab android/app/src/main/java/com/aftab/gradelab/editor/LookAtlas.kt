@@ -14,7 +14,12 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 import org.json.JSONArray
 
-internal data class LookEntry(val look: LookSelection, val name: String, val input: String, val summary: String)
+internal data class LookEntry(
+    val look: LookSelection,
+    val name: String,
+    val input: String,
+    @param:androidx.annotation.StringRes val summary: Int?,
+)
 
 private const val LooksFolder = "looks"
 private const val CompiledExtension = ".gclut"
@@ -36,6 +41,36 @@ internal const val LookAtlasSamplingShader = """
     }
 """
 
+private fun lookSummary(filename: String): Int? = when (filename) {
+    "Warm_Cinema.cube" -> R.string.look_summary_warm_cinema
+    "Teal_Orange.cube" -> R.string.look_summary_teal_orange
+    "Soft_Film.cube" -> R.string.look_summary_soft_film
+    "Daylight.cube" -> R.string.look_summary_daylight
+    "Vivid_Cinema.cube" -> R.string.look_summary_vivid_cinema
+    "Silver_Mono.cube" -> R.string.look_summary_silver_mono
+    "Dramatic_Cinema.cube" -> R.string.look_summary_dramatic_cinema
+    "Cool_Cinema.cube" -> R.string.look_summary_cool_cinema
+    "Vintage_Chrome.cube" -> R.string.look_summary_vintage_chrome
+    "Film_Print.cube" -> R.string.look_summary_film_print
+    "Studio_Portrait.cube" -> R.string.look_summary_studio_portrait
+    "Desert_Sunset.cube" -> R.string.look_summary_desert_sunset
+    "Evergreen_Chrome.cube" -> R.string.look_summary_evergreen_chrome
+    "Amber_Grove.cube" -> R.string.look_summary_amber_grove
+    "Soft_Bloom.cube" -> R.string.look_summary_soft_bloom
+    "Azure_Film.cube" -> R.string.look_summary_azure_film
+    "Azure_Film_Deep.cube" -> R.string.look_summary_azure_film_deep
+    "SLog3_LC709.cube" -> R.string.look_summary_s_log3_to_lc_709
+    "SLog3_LC709TypeA.cube" -> R.string.look_summary_s_log3_to_lc_709_type_a
+    "SLog3_Cine709.cube" -> R.string.look_summary_s_log3_to_cine_709
+    "SLog3_SLog2709.cube" -> R.string.look_summary_s_log3_to_s_log2_709
+    "SLog2_LC709.cube" -> R.string.look_summary_s_log2_to_lc_709
+    "SLog2_LC709TypeA.cube" -> R.string.look_summary_s_log2_to_lc_709_type_a
+    "SLog2_Cine709.cube" -> R.string.look_summary_s_log2_to_cine_709
+    "SLog2_SLog2709.cube" -> R.string.look_summary_s_log2_to_s_log2_709
+    "DJI Mavic 3 D-Log M to Rec.709 V1.cube" -> R.string.look_summary_dji_d_log_m_to_rec_709
+    else -> null
+}
+
 internal fun readBundledLooks(assets: AssetManager): List<LookEntry> {
     val available = assets.list(LooksFolder).orEmpty()
         .filter { it.endsWith(CompiledExtension) && it.removeSuffix(CompiledExtension).isCubeName() }
@@ -47,7 +82,7 @@ internal fun readBundledLooks(assets: AssetManager): List<LookEntry> {
         val item = manifest.getJSONObject(index)
         val filename = item.getString("file")
         if (!remaining.remove(filename)) return@mapNotNull null
-        LookEntry(BundledLook(filename), item.getString("name"), item.getString("input"), item.getString("summary"))
+        LookEntry(BundledLook(filename), item.getString("name"), item.getString("input"), lookSummary(filename))
     }
     return named + remaining.sortedWith(String.CASE_INSENSITIVE_ORDER).map { filename ->
         val resourceName = filename.substringBeforeLast('.')
@@ -56,7 +91,7 @@ internal fun readBundledLooks(assets: AssetManager): List<LookEntry> {
             "Apple_LOG2_A", "Apple_LOG2_B", "Apple_LOG2_C" -> "Apple Log 2"
             else -> null
         }
-        LookEntry(BundledLook(filename), lookDisplayName(resourceName), appleInput ?: LookWorkingSpace, "")
+        LookEntry(BundledLook(filename), lookDisplayName(resourceName), appleInput ?: LookWorkingSpace, null)
     }
 }
 

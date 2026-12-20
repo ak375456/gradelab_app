@@ -103,7 +103,7 @@ class TextLayerTest {
     fun presetsKeepTheUsersTypographyMotionAndOtherDecorations() {
         val original = TextLayer("Port", font = "typeface.ttf", motion = TextMotion(loop = TextMotionPreset.Wave))
             .with(TextField.Size, 100f).with(TextField.GlowOpacity, .6f).with(TextField.X, .25f)
-        val preset = original.applying(textPresets.first { it.title == "Sunset gradient" }.style)
+        val preset = original.applying(textPresets.first { it.title == com.aftab.gradelab.R.string.style_sunset }.style)
         assertTrue(preset.gradient)
         assertEquals(original.text, preset.text)
         assertEquals(original.font, preset.font)

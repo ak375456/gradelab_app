@@ -70,6 +70,27 @@ internal data class SoundEffect(
     val path get() = "sound_effects/$resource"
 }
 
+private fun categoryLabel(category: String): Int? = when (category) {
+    "Musical" -> R.string.sound_category_musical
+    "Hits" -> R.string.sound_category_hits
+    "Risers" -> R.string.sound_category_risers
+    "Sweeps" -> R.string.sound_category_sweeps
+    "Vehicles" -> R.string.sound_category_vehicles
+    "Glitches" -> R.string.sound_category_glitches
+    "Nature" -> R.string.sound_category_nature
+    "Animals" -> R.string.sound_category_animals
+    "Whooshes" -> R.string.sound_category_whooshes
+    "Foley" -> R.string.sound_category_foley
+    "Other" -> R.string.sound_category_other
+    "People" -> R.string.sound_category_people
+    "Ambience" -> R.string.sound_category_ambience
+    "Cinematic Hits" -> R.string.sound_category_cinematic_hits
+    "Soundscapes" -> R.string.sound_category_soundscapes
+    "Action" -> R.string.sound_category_action
+    "UI & Alerts" -> R.string.sound_category_ui_alerts
+    else -> null
+}
+
 internal fun readSoundEffects(assets: AssetManager): List<SoundEffect> {
     val catalog = assets.open("sound_effects/SoundEffects.json").bufferedReader().use { JSONObject(it.readText()) }
     require(catalog.getInt("version") == 1)
@@ -145,13 +166,27 @@ internal fun SoundEffectBrowser(dismiss: () -> Unit, add: (SoundEffect) -> Unit)
     val packs = remember(catalog) { catalog.map { it.pack }.distinct().sorted() }
     val packEffects = remember(catalog, pack) { catalog.filter { pack == null || it.pack == pack } }
     val categories = remember(packEffects) { packEffects.map { it.category }.distinct().sorted() }
-    val listed = remember(packEffects, category, query, locale) {
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val labels = remember(categories, locale, resources) {
+        categories.associateWith { name -> categoryLabel(name)?.let { resources.getString(it) } ?: name }
+    }
+    val packLabels = remember(packs, locale, resources) {
+        packs.associateWith { name ->
+            when (name) {
+                "Essential Effects" -> resources.getString(R.string.sound_essentials)
+                "Sound Design Essentials" -> resources.getString(R.string.sound_cinematic)
+                else -> name
+            }
+        }
+    }
+    val listed = remember(packEffects, category, query, locale, labels, packLabels) {
         val collator = Collator.getInstance(locale)
         val search = query.trim()
         packEffects.filter {
             (category == null || it.category == category) && (search.isEmpty() ||
-                it.title.contains(search, true) || it.category.contains(search, true) ||
-                it.pack.contains(search, true) || it.pack == "Sound Design Essentials" && "Cinematic".contains(search, true))
+                it.title.contains(search, true) || it.category.contains(search, true) || labels.getValue(it.category).contains(search, true) ||
+                it.pack.contains(search, true) || packLabels.getValue(it.pack).contains(search, true) ||
+                it.pack == "Sound Design Essentials" && "Cinematic".contains(search, true))
         }.sortedWith { first, second -> collator.compare(first.title, second.title) }
     }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
@@ -167,19 +202,14 @@ internal fun SoundEffectBrowser(dismiss: () -> Unit, add: (SoundEffect) -> Unit)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf<String?>(null) + packs) { item ->
-                val label = when (item) {
-                    null -> stringResource(R.string.sound_all)
-                    "Essential Effects" -> stringResource(R.string.sound_essentials)
-                    "Sound Design Essentials" -> stringResource(R.string.sound_cinematic)
-                    else -> item
-                }
+                val label = item?.let(packLabels::getValue) ?: stringResource(R.string.sound_all)
                 FilterChip(item == pack, { pack = item; category = null }, label = { Text(label) })
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf<String?>(null) + categories) { item ->
                 FilterChip(item == category, { category = item },
-                    label = { Text(item ?: stringResource(R.string.sound_all)) })
+                    label = { Text(item?.let(labels::getValue) ?: stringResource(R.string.sound_all)) })
             }
         }
         HorizontalDivider(color = Outline)
@@ -208,7 +238,7 @@ internal fun SoundEffectBrowser(dismiss: () -> Unit, add: (SoundEffect) -> Unit)
                         else Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp), tint = Accent)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(effect.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(effect.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelLarge)
                         val seconds = effect.duration.roundToInt()
                         val duration = when {
@@ -216,7 +246,7 @@ internal fun SoundEffectBrowser(dismiss: () -> Unit, add: (SoundEffect) -> Unit)
                             seconds < 60 -> stringResource(R.string.sound_seconds, seconds)
                             else -> String.format(locale, "%d:%02d", seconds / 60, seconds % 60)
                         }
-                        Text("${effect.category} · $duration", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+                        Text("${labels.getValue(effect.category)} · $duration", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
                     }
                     EditorIconButton(WorkspaceGlyphKind.Plus, stringResource(R.string.sound_add, effect.title), true) {
                         player.stop()

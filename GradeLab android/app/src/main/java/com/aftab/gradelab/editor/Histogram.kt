@@ -19,7 +19,24 @@ internal enum class ViewerAssist(val label: Int) {
     Off(R.string.scope_assist_off), Zebras(R.string.scope_zebras), FalseColor(R.string.scope_false_color),
 }
 
-internal data class ScopeDisplay(val assist: ViewerAssist = ViewerAssist.Off, val threshold: Float = .95f)
+internal data class ScopeDisplay(
+    val assist: ViewerAssist = ViewerAssist.Off, val threshold: Float = .95f,
+    val mode: ScopeMode = ScopeMode.Histogram, val intensity: Float = 1f,
+) {
+    companion object {
+        fun load(prefs: android.content.SharedPreferences) = ScopeDisplay(
+            ViewerAssist.entries.find { it.name == prefs.getString("viewer.assist", null) } ?: ViewerAssist.Off,
+            prefs.getFloat("viewer.threshold", .95f).coerceIn(.5f, 1f),
+            ScopeMode.entries.find { it.name == prefs.getString("scopes.type", null) } ?: ScopeMode.Histogram,
+            prefs.getFloat("scopes.intensity", 1f).coerceIn(.4f, 2.5f),
+        )
+    }
+
+    fun save(prefs: android.content.SharedPreferences) {
+        prefs.edit().putString("viewer.assist", assist.name).putFloat("viewer.threshold", threshold)
+            .putString("scopes.type", mode.name).putFloat("scopes.intensity", intensity).apply()
+    }
+}
 
 internal data class ScopeFrame(
     val histogram: Histogram, val waveform: IntArray, val parade: List<IntArray>, val vector: IntArray,

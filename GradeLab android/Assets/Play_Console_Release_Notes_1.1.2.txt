@@ -1,0 +1,60 @@
+<en-US>
+• Auto Grade adds a color correction you can fine-tune on its own layer.
+• Background removal now detects people and objects automatically. Refine edges with a brush.
+• Match shadow, midtone and highlight colors separately across shots.
+• GradeLab now supports 10 languages and uses your device’s language automatically. Editor labels fit better in portrait and landscape.
+</en-US>
+<de-DE>
+• Die automatische Farbkorrektur lässt sich auf einer eigenen Ebene feinabstimmen.
+• Beim Entfernen des Hintergrunds erkennt GradeLab jetzt Personen und Objekte automatisch. Mit dem Pinsel kannst du die Kanten verfeinern.
+• Gleiche die Farben von Schatten, Mitteltönen und Lichtern zwischen Aufnahmen getrennt ab.
+• GradeLab unterstützt jetzt 10 Sprachen und übernimmt die Gerätesprache. Beschriftungen passen im Hoch- und Querformat besser ins Bild.
+</de-DE>
+<es-ES>
+• La corrección automática del color se aplica en una capa que puedes ajustar por separado.
+• Al eliminar el fondo, GradeLab detecta personas y objetos automáticamente. Puedes retocar los bordes con el pincel.
+• Iguala por separado el color de las sombras, los medios tonos y las luces entre planos.
+• GradeLab ya admite 10 idiomas y usa el de tu dispositivo. Los textos del editor se adaptan mejor a la pantalla en vertical y horizontal.
+</es-ES>
+<fi-FI>
+• Automaattinen värikorjaus luo oman tason, jolla voit hienosäätää värejä.
+• Taustan poisto tunnistaa nyt ihmiset ja esineet automaattisesti. Voit viimeistellä reunat siveltimellä.
+• Voit sovittaa otosten varjojen, keskisävyjen ja huippuvalojen värit erikseen.
+• GradeLab tukee nyt 10 kieltä ja käyttää laitteen kieltä. Editorin tekstit mahtuvat paremmin näytölle sekä pysty- että vaakatilassa.
+</fi-FI>
+<fr-FR>
+• La correction automatique des couleurs s’applique sur un calque que vous pouvez ajuster séparément.
+• La suppression de l’arrière-plan détecte désormais les personnes et les objets. Vous pouvez affiner les contours au pinceau.
+• Harmonisez séparément les couleurs des ombres, des tons moyens et des hautes lumières entre les plans.
+• GradeLab adopte la langue de l’appareil parmi 10 langues disponibles. Les libellés s’affichent mieux en mode portrait et paysage.
+</fr-FR>
+<it-IT>
+• La correzione automatica del colore viene applicata su un livello che puoi regolare separatamente.
+• La rimozione dello sfondo ora rileva automaticamente persone e oggetti. Puoi rifinire i bordi con il pennello.
+• Uniforma tra le riprese i colori di ombre, mezzitoni e alte luci separatamente.
+• GradeLab ora supporta 10 lingue e usa quella del dispositivo. I testi dell’editor si adattano meglio allo schermo in verticale e in orizzontale.
+</it-IT>
+<ja-JP>
+• 自動カラー補正の結果が独立したレイヤーに追加され、後から微調整できるようになりました。
+• 背景を削除するときに人物や物体を自動検出し、ブラシで輪郭を整えられます。
+• カット間の色合わせで、シャドウ・中間調・ハイライトの色を個別に調整できます。
+• GradeLabが10言語に対応し、端末の言語に合わせて表示されるようになりました。縦画面と横画面の両方で編集画面の文字が読みやすくなりました。
+</ja-JP>
+<sv-SE>
+• Automatisk färgkorrigering läggs på ett eget lager som du kan finjustera.
+• När du tar bort bakgrunden hittar GradeLab nu personer och föremål automatiskt. Du kan förfina kanterna med en pensel.
+• Matcha färgerna i skuggor, mellantoner och högdagrar var för sig mellan klipp.
+• GradeLab stöder nu 10 språk och följer enhetens språkinställning. Texterna i redigeraren får bättre plats i både stående och liggande läge.
+</sv-SE>
+<zh-CN>
+• 自动调色会将调整结果添加到独立图层，方便随时微调。
+• 移除背景时可自动识别人物和物体，还能用画笔细化边缘。
+• 匹配不同镜头的色彩时，可分别调整阴影、中间调和高光的颜色。
+• GradeLab 现已支持 10 种语言，自动跟随设备语言。优化了编辑器的文字排版，横屏和竖屏下的标签都更易读。
+</zh-CN>
+<zh-TW>
+• 自動調色會將調整結果加入獨立圖層，方便隨時微調。
+• 移除背景時可自動辨識人物和物件，還能用筆刷修飾邊緣。
+• 比對不同鏡頭的色彩時，可分別調整陰影、中間色調和亮部的顏色。
+• GradeLab 現已支援 10 種語言，會自動配合裝置的語言設定。編輯器的文字排版也經過調整，直向和橫向顯示時都更清楚。
+</zh-TW>

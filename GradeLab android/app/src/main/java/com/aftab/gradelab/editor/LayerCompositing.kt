@@ -191,5 +191,5 @@ internal fun VideoTimeline.isolateVisualClip(selection: LayerSelection): VideoTi
         if (cameras.isNotEmpty()) layers += row.copy(items = cameras)
     }
     val main = if (targetLayer == TimelineMedia.Footage) listOf(target.forIsolatedExport()) else emptyList()
-    return VideoTimeline(main, layers = layers)
+    return VideoTimeline(main, layers = layers, decodeAppleLog = decodeAppleLog)
 }

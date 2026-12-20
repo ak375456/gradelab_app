@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Variable</string>
+    <string name="style_clean">Sencillo</string>
+    <string name="style_label">Etiqueta</string>
+    <string name="style_white">Blanco con borde negro</string>
+    <string name="style_black">Negro con borde blanco</string>
+    <string name="style_subtitle">Subtítulo</string>
+    <string name="style_sunset">Degradado de atardecer</string>
+    <string name="style_ocean">Degradado oceánico</string>
+    <string name="style_candy">Degradado de caramelo</string>
+    <string name="style_gold">Degradado dorado</string>
+    <string name="style_chrome">Degradado cromado</string>
+    <string name="style_yellow_outline">Contorno amarillo</string>
+    <string name="style_yellow_label">Etiqueta amarilla</string>
+    <string name="style_orange_outline">Contorno naranja</string>
+    <string name="style_orange_label">Etiqueta naranja</string>
+    <string name="style_blue_outline">Contorno azul</string>
+    <string name="style_blue_label">Etiqueta azul</string>
+    <string name="style_green_outline">Contorno verde</string>
+    <string name="style_green_label">Etiqueta verde</string>
+    <string name="style_pink_outline">Contorno rosa</string>
+    <string name="style_pink_label">Etiqueta rosa</string>
+    <string name="style_purple_outline">Contorno morado</string>
+    <string name="style_purple_label">Etiqueta morada</string>
+</resources>

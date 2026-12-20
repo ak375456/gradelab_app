@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalDensity
@@ -213,7 +214,13 @@ private fun MaskScopeBar(name: String, onGlobal: () -> Unit) {
 private fun MaskToolTabs(tool: GradeTool, onTool: (GradeTool) -> Unit) {
     val tools = listOf(GradeTool.Light, GradeTool.Color, GradeTool.Balance, GradeTool.Curves, GradeTool.Hsl, GradeTool.Wheels, GradeTool.Masks)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-        if (maxWidth < 296.dp || LocalDensity.current.fontScale > 1.25f) {
+        val labelStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+        val measurer = rememberTextMeasurer(cacheSize = tools.size)
+        val gap = with(LocalDensity.current) { 3.dp.roundToPx() }
+        val tabWidth = (constraints.maxWidth - gap * (tools.size - 1)) / tools.size
+        val labels = tools.map { stringResource(it.label) }
+        val fits = labels.all { measurer.measure(it, labelStyle).size.width + 2 <= tabWidth }
+        if (!fits || maxWidth < 296.dp || LocalDensity.current.fontScale > 1.25f) {
             GradeChoiceStrip(tools, tool, { it.label }, icon = { it.icon }, choose = onTool)
         } else {
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -230,8 +237,7 @@ private fun MaskToolTabs(tool: GradeTool, onTool: (GradeTool) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                     ) {
                         WorkspaceGlyph(option.icon, tint, Modifier.size(19.dp))
-                        Text(stringResource(option.label), color = tint, maxLines = 1,
-                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(option.label), color = tint, maxLines = 1, style = labelStyle)
                     }
                 }
             }
@@ -466,21 +472,41 @@ private fun MaskColorSelection(model: EditorModel, selection: MaskedGrade, enabl
         Box(Modifier.weight(1f)) { MaskHint(R.string.mask_pick_color_hint) }
         GradeEyedropper(model, GradeSampleTarget.Qualifier(id), enabled)
     }
+    // A tap can finish after another slider changes. Merge into the latest mask.
+    fun update(change: MaskQualifier.() -> MaskQualifier) = edit { layer ->
+        layer.copy(qualifier = layer.qualifier?.change())
+    }
     @Composable
     fun setting(label: Int, value: Float, reset: Float, range: ClosedFloatingPointRange<Float> = 0f..1f,
-                change: (Float) -> MaskQualifier) {
+                change: MaskQualifier.(Float) -> MaskQualifier) {
         GradeSlider(stringResource(label), value, range, GradeValueFormat.Percent, enabled,
-            { value -> edit { it.copy(qualifier = change(value)) } }, model::commitGrade, neutral = reset)
+            { value -> update { change(value) } }, model::commitGrade, neutral = reset)
     }
     GradeSlider(stringResource(R.string.hue), qualifier.hue * 360, 0f..360f, GradeValueFormat.Degrees,
-        enabled, { value -> edit { it.copy(qualifier = qualifier.copy(hue = value / 360)) } },
+        enabled, { value -> update { copy(hue = value / 360) } },
         model::commitGrade, GradeSpectra.hue(0f, 360f))
     val defaults = MaskQualifier()
-    setting(R.string.mask_qualifier_hue_range, qualifier.width, defaults.width, .02f..0.5f) { qualifier.copy(width = it) }
-    setting(R.string.mask_qualifier_sat_min, qualifier.saturation, defaults.saturation) { qualifier.copy(saturation = it) }
-    setting(R.string.mask_qualifier_luma, qualifier.luma, defaults.luma) { qualifier.copy(luma = it) }
-    setting(R.string.mask_qualifier_luma_range, qualifier.lumaWidth, defaults.lumaWidth, .02f..1f) { qualifier.copy(lumaWidth = it) }
-    setting(R.string.mask_qualifier_softness, qualifier.softness, defaults.softness) { qualifier.copy(softness = it) }
+    setting(R.string.mask_qualifier_hue_range, qualifier.width, defaults.width, .02f..0.5f) { copy(width = it) }
+    setting(R.string.mask_qualifier_sat_min, qualifier.saturation, 0f) {
+        copy(saturation = minOf(it, saturationMax))
+    }
+    setting(R.string.mask_qualifier_sat_max, qualifier.saturationMax, 1f) {
+        copy(saturationMax = maxOf(it, saturation))
+    }
+    setting(R.string.mask_qualifier_luma_min, qualifier.lumaMin, 0f) {
+        withLumaBounds(minOf(it, lumaMax), lumaMax)
+    }
+    setting(R.string.mask_qualifier_luma_max, qualifier.lumaMax, 1f) {
+        withLumaBounds(lumaMin, maxOf(it, lumaMin))
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.mask_qualifier_invert), Modifier.weight(1f))
+        Switch(checked = qualifier.inverted, enabled = enabled, onCheckedChange = { checked ->
+            update { copy(inverted = checked) }
+            model.commitGrade()
+        })
+    }
+    setting(R.string.mask_qualifier_softness, qualifier.softness, defaults.softness) { copy(softness = it) }
 }
 
 @UnstableApi
@@ -515,8 +541,10 @@ private fun MaskGradeAdjustments(model: EditorModel, selection: MaskedGrade, too
                     Text(stringResource(channel.label), Modifier.weight(1f))
                     diamond()
                 }
-                ToneCurveEditor(selection.advanced.curves[channel] ?: channel.neutral, Accent, editable,
-                    { model.adjustCurve(channel, it, id) }, model::commitGrade)
+                androidx.compose.runtime.key(id, channel) {
+                    ToneCurveEditor(selection.advanced.curves[channel] ?: channel.neutral, Accent, editable,
+                        { model.adjustCurve(channel, it, id) }, model::commitGrade, channel)
+                }
             }
         }
         GradeTool.Hsl -> {

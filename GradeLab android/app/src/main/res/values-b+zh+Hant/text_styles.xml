@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">可變</string>
+    <string name="style_clean">簡潔</string>
+    <string name="style_label">標籤</string>
+    <string name="style_white">白字黑邊</string>
+    <string name="style_black">黑字白邊</string>
+    <string name="style_subtitle">字幕</string>
+    <string name="style_sunset">日落漸層</string>
+    <string name="style_ocean">海洋漸層</string>
+    <string name="style_candy">糖果漸層</string>
+    <string name="style_gold">金色漸層</string>
+    <string name="style_chrome">鍍鉻漸層</string>
+    <string name="style_yellow_outline">黃色外框</string>
+    <string name="style_yellow_label">黃色標籤</string>
+    <string name="style_orange_outline">橘色外框</string>
+    <string name="style_orange_label">橘色標籤</string>
+    <string name="style_blue_outline">藍色外框</string>
+    <string name="style_blue_label">藍色標籤</string>
+    <string name="style_green_outline">綠色外框</string>
+    <string name="style_green_label">綠色標籤</string>
+    <string name="style_pink_outline">粉紅色外框</string>
+    <string name="style_pink_label">粉紅色標籤</string>
+    <string name="style_purple_outline">紫色外框</string>
+    <string name="style_purple_label">紫色標籤</string>
+</resources>

@@ -358,7 +358,7 @@ private fun ExportAction(
     val billing = ProBilling.get(LocalContext.current)
     val features = if (settings == null || billing.hasPro) emptySet() else proExportFeatures(settings, config)
     val enabled = valid && settings != null
-    val requirement = features.paywallMessage()
+    val requirement = features.paywallMessage()?.localized(androidx.compose.ui.platform.LocalContext.current)
     if (requirement != null) {
         ProExportCard(features, enabled, config.usage) { billing.requirePro(requirement) }
     }

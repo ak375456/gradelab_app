@@ -63,6 +63,7 @@ internal data class VideoClip(
     val graphicTrackingSourceId: String? = null,
     val sceneCamera: SceneCamera? = null,
     val cameraDepth: CameraDepth = CameraDepth.Screen,
+    val savedMatch: SavedMatch? = null,
 ) {
     val frameInterpolation get() = when {
         opticalFlow -> FrameInterpolation.Flow
@@ -138,6 +139,7 @@ internal data class VideoTimeline(
     val mainGapsMs: Map<String, Long> = emptyMap(),
     // Explicit top-to-bottom order, including the main track. Empty preserves legacy projects.
     val layerOrder: List<String> = emptyList(),
+    val decodeAppleLog: Boolean = true,
 ) {
     private val mainItems by lazy {
         var time = 0L
@@ -293,7 +295,7 @@ internal data class VideoTimeline(
             layers.any { it.kind.isGraphic && it.items.isNotEmpty() }
 
     fun matchesPlayback(other: VideoTimeline): Boolean {
-        fun VideoClip.playbackIdentity() = copy(grade = GradeSettings(cutout = grade.cutout?.let { BackgroundRemoval() }), animation = GradeAnimation(),
+        fun VideoClip.playbackIdentity() = copy(savedMatch = null, grade = GradeSettings(cutout = grade.cutout?.let { BackgroundRemoval() }), animation = GradeAnimation(),
             framing = ClipFraming.Default, locked = false, color = null, textLayer = null, shapeLayer = null,
             layerMask = layerMask?.let { LayerMask() }, trackMatte = null, reframe = reframe?.let { ClipReframe() },
             graphicTrackingSourceId = null, cameraDepth = CameraDepth.Screen,
@@ -310,7 +312,7 @@ internal data class VideoTimeline(
                 }.toList()
         }
         // Matte compositions keep their text inputs attached. The compositor reads text visibility live.
-        return layerOrder == other.layerOrder && cameraRows.isEmpty() == other.cameraRows.isEmpty() &&
+        return decodeAppleLog == other.decodeAppleLog && layerOrder == other.layerOrder && cameraRows.isEmpty() == other.cameraRows.isEmpty() &&
             durationMs == other.durationMs && needsTextClock() == other.needsTextClock() &&
             usesLayerCompositor() == other.usesLayerCompositor() && usesGraphicsCompositor() == other.usesGraphicsCompositor() &&
             hasTrackMattes() == other.hasTrackMattes() &&
@@ -325,3 +327,8 @@ internal data class EditorEdit(
     val timeline: VideoTimeline? = null,
     val canvas: ProjectCanvas = ProjectCanvas(),
 )
+
+internal fun VideoTimeline.renderAssets(assets: Map<String, VideoAsset>): Map<String, VideoAsset> =
+    if (decodeAppleLog) assets else assets.mapValues { (_, asset) ->
+        if (asset.appleLog == null) asset else asset.copy(appleLog = null)
+    }

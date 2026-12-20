@@ -57,6 +57,7 @@ internal data class SceneLight(
     val specular: Float = 0f,
     val roughness: Float = .6f,
     val lightWrap: Float = 0f,
+    val temperature: Float? = null,
 ) {
     val contributesLight get() = enabled && intensity != 0f && exposure > 0f
 
@@ -66,7 +67,14 @@ internal data class SceneLight(
     fun geometry() = spotAngles().let { floatArrayOf(it.x, it.y, distance, radius) }
     fun tone() = floatArrayOf(softness, falloff, feather, lightWrap)
 
-    fun colorGain(): FloatArray {
+    val kelvin get() = temperature ?: warmthKelvin(warmth)
+
+    fun colorGain(hdr: Boolean = false): FloatArray {
+        // Preserve the original gains of pre-temperature projects until edited.
+        if (temperature != null || warmth == 0f) {
+            val rgb = lightColor(kelvin, tint, filter, hdr)
+            return floatArrayOf(rgb[0], rgb[1], rgb[2], if (kind == LightKind.Spot) spotReach else radius)
+        }
         fun channel(shift: Int) = ((filter ushr shift and 255) / 255f).pow(2.2f)
         return floatArrayOf(
             channel(16) * (1f + .25f * warmth) * (1f + .16f * tint),
@@ -149,8 +157,12 @@ private const val SizedDepthHeader = -2L
 private const val ProgressiveHeader = -3L
 private const val CoverageOffset = 28L
 
-internal fun depthKey(assetId: String, high: Boolean) =
-    UUID.nameUUIDFromBytes("depth-v3:$assetId:$high".toByteArray()).toString()
+internal fun depthKey(assetId: String, high: Boolean, version: Int = 4) =
+    UUID.nameUUIDFromBytes("depth-v$version:$assetId:$high".toByteArray()).toString()
+
+internal fun depthCacheKeys(assetId: String) = listOf(false, true).flatMap { high ->
+    listOf(depthKey(assetId, high), depthKey(assetId, high, version = 3))
+}
 
 internal data class DepthWindow(val duration: Long, val high: Boolean, val start: Long, val end: Long) {
     val interval = if (high) 67L else 125L
@@ -271,8 +283,7 @@ internal class RelightStore(context: Context) {
     }
 
     suspend fun clear(assetId: String) = writer.withLock {
-        for (high in listOf(false, true)) {
-            val id = depthKey(assetId, high)
+        for (id in depthCacheKeys(assetId)) {
             val file = File(directory, "$id.depth")
             check(!file.exists() || file.delete())
             archives.remove(id)
@@ -370,7 +381,7 @@ private class SceneGeometry(private val width: Int, private val height: Int) {
     private var luminance = FloatArray(pixels.size)
     private var previousLuma = FloatArray(pixels.size)
     private var hasHistory = false
-    private val borderSamples = FloatArray(width)
+    private val borderSamples = FloatArray(2 * (width + height))
     private val centerWeight = FloatArray(pixels.size) { at ->
         val x = (at % width + .5f) / width - .5f
         val y = (at / width + .5f) / height - .57f
@@ -426,9 +437,15 @@ private class SceneGeometry(private val width: Int, private val height: Int) {
         val displacements = flow?.consistentDisplacements()
         val step = flow?.step ?: width
         val columns = flow?.fieldWidth ?: 0
+        // A full perimeter is less sensitive to a bright sky or a letterbox bar.
         luminance.copyInto(borderSamples, endIndex = width)
+        luminance.copyInto(borderSamples, width, luminance.size - width)
+        for (y in 0 until height) {
+            borderSamples[2 * width + y * 2] = luminance[y * width]
+            borderSamples[2 * width + y * 2 + 1] = luminance[(y + 1) * width - 1]
+        }
         borderSamples.sort()
-        val border = borderSamples[width / 2]
+        val border = borderSamples[borderSamples.size / 2]
         for (row in 0 until height) {
             val py = row + .5f
             val base = .18f + .26f * (py / height)
@@ -443,8 +460,14 @@ private class SceneGeometry(private val width: Int, private val height: Int) {
                     val dy = (py - face[1] - face[2] * .2f) / (face[2] * 1.65f)
                     faces = maxOf(faces, exp(-1.7f * (dx * dx + dy * dy)))
                 }
-                val estimate = (base + salience * .28f + faces * .57f).coerceIn(0f, 1f)
                 val local = displacements?.get(motionRow + col / step)
+                // Only consistent local motion relative to the global shift adds a near cue.
+                val parallax = if (local != null && shift != null) {
+                    val dx = local.x - shift.first
+                    val dy = local.y - shift.second
+                    ((dx * dx + dy * dy - 1f) / 24f).coerceIn(0f, 1f) * centerWeight[index]
+                } else 0f
+                val estimate = (base + salience * .28f + faces * .57f + parallax * .14f).coerceIn(0f, 1f)
                 val priorX = col + (local?.x?.roundToInt() ?: shift?.first ?: 0)
                 val priorY = row + (local?.y?.roundToInt() ?: shift?.second ?: 0)
                 depth[index] = if (shift != null && priorX in 0 until width && priorY in 0 until height) {
@@ -453,7 +476,7 @@ private class SceneGeometry(private val width: Int, private val height: Int) {
                         (1f - abs(luminance[index] - previousLuma[sample]) / .09f).coerceIn(0f, 1f)
                     estimate * (1f - weight) + previous[sample] * weight
                 } else estimate
-                val confidence = (.22f + .35f * salience + .70f * faces).coerceIn(0f, 1f)
+                val confidence = (.22f + .35f * salience + .70f * faces + .18f * parallax).coerceIn(0f, 1f)
                 output[index * 2 + 1] = (confidence * 255f).roundToInt().toByte()
             }
         }

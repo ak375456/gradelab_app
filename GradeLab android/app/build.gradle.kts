@@ -60,8 +60,8 @@ android {
         applicationId = "com.video.edit.color.grading.gradelab"
         minSdk = 33
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.1.2"
+        versionCode = 13
+        versionName = "1.1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -127,6 +127,7 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.androidx.heifwriter)
     implementation(libs.androidx.exifinterface)
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     implementation(libs.media3.ui)
     implementation(libs.play.billing)

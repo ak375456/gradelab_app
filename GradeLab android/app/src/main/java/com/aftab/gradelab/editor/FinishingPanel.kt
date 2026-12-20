@@ -44,7 +44,7 @@ internal fun FinishingPanel(model: EditorModel, tool: GradeTool, enabled: Boolea
     val temporal = listOf(FinishControl.TemporalLuma, FinishControl.TemporalChroma, FinishControl.TemporalMotion, FinishControl.TemporalDetail)
     val controls = allControls - (temporal + FinishControl.TemporalFrames + FinishControl.TemporalCompensation).toSet()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (tool == GradeTool.Noise) ProPreviewNote("noise reduction")
+        if (tool == GradeTool.Noise) ProPreviewNote(stringResource(R.string.ui_noise_reduction))
         if (tool == GradeTool.Effects) {
             FilmTextureNotice(grade.filmPrint, enabled, model::setFilmPrint, model::commitGrade)
         }
@@ -121,7 +121,7 @@ private fun FinishSlider(control: FinishControl, model: EditorModel, enabled: Bo
     val filmAmount = film?.contribution(control) ?: 0f
     val filmDetail = if (film != null && filmAmount > 0f) {
         val amount = if (filmAmount < 1f) "<1" else filmAmount.roundToInt().toString()
-        "Film Lab · ${film.stock.title} adds $amount"
+        stringResource(R.string.ui_film_lab_1_s_adds_2_s, film.stock.title, amount)
     } else null
     AnimatedGradeSlider(
         model, control, control.value(grade), control.range, GradeValueFormat.Signed,

@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,19 +39,17 @@ import com.aftab.gradelab.ui.theme.Viewer
 import kotlin.math.sqrt
 
 private val Channels = listOf(Color(0xFFFF7380), Color(0xFF64D890), Color(0xFF68AFFE))
-private const val DefaultScopeIntensity = .8f
+private const val DefaultScopeIntensity = 1f
 
 @Composable
 internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay: (ScopeDisplay) -> Unit,
                         docked: Boolean = false, compact: Boolean = false) {
-    val pro = com.aftab.gradelab.purchases.ProBilling.get(androidx.compose.ui.platform.LocalContext.current)
-    var mode by rememberSaveable { mutableStateOf(ScopeMode.Histogram) }
-    androidx.compose.runtime.LaunchedEffect(pro.hasPro) {
-        if (!pro.hasPro) mode = ScopeMode.Histogram
-    }
+    val scopeContext = androidx.compose.ui.platform.LocalContext.current
+    val pro = com.aftab.gradelab.purchases.ProBilling.get(scopeContext)
+    val mode = if (pro.hasPro) display.mode else ScopeMode.Histogram
     var expanded by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
-    var intensity by rememberSaveable { mutableFloatStateOf(DefaultScopeIntensity) }
+    val intensity = display.intensity
     @Composable
     fun Settings() {
         Selector(ViewerAssist.entries, display.assist, { it.label }, true) { updateDisplay(display.copy(assist = it)) }
@@ -62,8 +59,8 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
                 stringResource(R.string.intensity_percent, threshold), true,
                 { updateDisplay(display.copy(threshold = it)) }, {}, resetValue = ScopeDisplay().threshold)
         }
-        ReadoutSlider(R.string.look_intensity, intensity, .15f..1f,
-            stringResource(R.string.intensity_percent, (intensity * 100).toInt()), true, { intensity = it }, {},
+        ReadoutSlider(R.string.look_intensity, intensity, .4f..2.5f,
+            stringResource(R.string.intensity_percent, (intensity * 100).toInt()), true, { updateDisplay(display.copy(intensity = it)) }, {},
             resetValue = DefaultScopeIntensity)
     }
     if (compact && (settings || expanded)) {
@@ -90,7 +87,7 @@ internal fun ScopePanel(frame: ScopeFrame?, display: ScopeDisplay, updateDisplay
             color = TextSecondary, style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Selector(ScopeMode.entries, mode, { it.label }, true) {
-                if (it == ScopeMode.Histogram || pro.requirePro("Monitor your grade with Pro waveform, RGB parade and vectorscope.")) mode = it
+                if (it == ScopeMode.Histogram || pro.requirePro(scopeContext.getString(R.string.ui_monitor_your_grade_with_pro_waveform_rgb))) updateDisplay(display.copy(mode = it))
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                 if (!docked || compact) TextButton(onClick = { expanded = !expanded }) {
@@ -138,8 +135,9 @@ internal fun ScopePlot(frame: ScopeFrame, mode: ScopeMode, intensity: Float, mod
                             path.lineTo(size.width, size.height)
                             path.lineTo(0f, size.height)
                             path.close()
-                            drawPath(path, Channels[index].copy(alpha = intensity * .65f))
-                        } else drawPath(path, Channels[index].copy(alpha = intensity), style = Stroke(1.2.dp.toPx()))
+                            drawPath(path, Channels[index].copy(alpha = (intensity * .65f).coerceAtMost(1f)))
+                        } else drawPath(path, Channels[index].copy(alpha = intensity.coerceAtMost(1f)),
+                            style = Stroke(1.2.dp.toPx() * intensity.coerceAtLeast(1f)))
                     }
                 }
                 ScopeMode.Waveform -> drawTrace(frame.waveform, 0f, size.width, Accent, intensity)
@@ -162,7 +160,7 @@ private fun DrawScope.drawTrace(bins: IntArray, left: Float, width: Float, color
         if (value != 0) {
             val point = Offset(left + (index % TraceBins + .5f) * stepX, size.height - (index / TraceBins + .5f) * stepY)
             val alpha = (.18f + .82f * sqrt(value.toFloat() / peak)) * intensity
-            drawCircle(color, radius, point, alpha = alpha)
+            drawCircle(color, radius, point, alpha = alpha.coerceAtMost(1f))
         }
     }
 }

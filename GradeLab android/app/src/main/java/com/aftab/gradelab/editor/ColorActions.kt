@@ -36,7 +36,7 @@ internal fun ColorActions(
     val resetLabel = stringResource(R.string.grade_action_reset, name)
     var menu by remember { mutableStateOf(false) }
     val enabled = model.canChangeGrade && when (tool) {
-        GradeTool.Match -> match.base.value != null
+        GradeTool.Match -> match.base.value != null || model.state.selectedClip?.let { model.state.timeline?.findClip(it)?.item?.clip?.savedMatch } != null
         GradeTool.Masks -> maskId != null
         else -> true
     }

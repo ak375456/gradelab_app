@@ -40,7 +40,7 @@ private data class LightHandle(val light: SceneLight, val part: LightHandlePart,
 internal fun SceneLight.relightTint(): Color {
     val gain = colorGain()
     val peak = maxOf(1f, gain[0], gain[1], gain[2])
-    return Color(gain[0] / peak, gain[1] / peak, gain[2] / peak)
+    return Color(swatchChannel(gain[0] / peak), swatchChannel(gain[1] / peak), swatchChannel(gain[2] / peak))
 }
 
 @UnstableApi

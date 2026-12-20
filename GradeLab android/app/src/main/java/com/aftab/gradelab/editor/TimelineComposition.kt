@@ -62,7 +62,8 @@ internal fun timelineComposition(
     originalCanvas: VideoAsset = project.canvasFor(timeline),
     effect: (VideoClip, Long) -> GradeEffect,
 ): Composition {
-    val assets = project.assets
+    // Bypass the display transform without losing the detected profile in source info.
+    val assets = timeline.renderAssets(project.assets)
     val playbackLimit = previewLongEdge.takeIf { exportFps == null }
     val previewSize = previewDimensions(originalCanvas.width, originalCanvas.height, playbackLimit)
     val canvas = originalCanvas.copy(width = previewSize.width, height = previewSize.height)
@@ -146,7 +147,7 @@ internal fun timelineComposition(
         }
         return { clip ->
             stillSpans[clip.id]?.let {
-                TransitionPreviewEffect(clip.id, it, frames, assets, visualEffects::get, flatten,
+                TransitionPreviewEffect({ clip.id }, it, frames, assets, visualEffects::get, flatten,
                     preserveAlpha = !flatten || flattenCanvas)
             }
         }
@@ -196,14 +197,41 @@ internal fun timelineComposition(
         }
         transitionAudio.forEach(::addTransitionAudio)
     } else {
-        val runs = transitionAudioRuns(main, timeline.transitionSpans(main), assets)
+        val spans = timeline.transitionSpans(main)
+        val runs = transitionAudioRuns(main, spans, assets)
         val separateAudio = mainAudio && (main.needsPictureAudioSplit() || runs.any { it.size > 1 })
-        sequences += sequenceFor(main, assets, canvas, timeline, videoUri,
-            timeline.layers.any { !it.kind.isGraphic && it.kind != TimelineMedia.Camera && it.items.isNotEmpty() }, audioEffects, layerEffect,
-            exportFps, outputSize.takeUnless { singleInputGraphics || directMattes },
-            flattenAppearance = !directMattes, previewResolution = previewResolution,
-            transitionEffect = transitionEffect(main, flatten = !directMattes), canvasBackground = background.takeIf { flattenCanvas },
-            includeAudio = !separateAudio)
+        val continuous = if (previewStills != null && exportFps == null && !directMattes && camera == null &&
+            (!mainAudio || separateAudio)) main.continuousTransitionClip(spans, assets, timeline.durationMs) else null
+        if (continuous != null && previewStills != null) {
+            val asset = assets.getValue(continuous.assetId)
+            val items = main.items
+            val grades = items.map { layerEffect(it.clip, it.timeMs) }
+            fun indexAt(timeUs: Long): Int {
+                val index = items.binarySearchBy(timeUs / 1_000L, selector = PlacedClip::timeMs)
+                return if (index >= 0) index else (-index - 2).coerceAtLeast(0)
+            }
+            fun gradeAt(timeUs: Long) = grades[indexAt(timeUs)]
+            val effects = buildList {
+                if (previewResolution != null) add(previewResolution.forAsset(asset))
+                add(grades.first().continuousPreview(::gradeAt))
+                add(ClipFramingEffect(canvas) { gradeAt(it).framing(it) })
+                add(ClipFinishEffect(continuous, 0, ClipFinish(null, null, null), asset.frameMs, { false },
+                    { time -> gradeAt(time).let { if (it.matteVisible()) ClipFraming.Default else it.framing(time) } },
+                    background.takeIf { flattenCanvas }))
+                if (showPreviewTransitions) add(TransitionPreviewEffect({ items[indexAt(it)].clip.id },
+                    spans, previewStills, assets, visualEffects::get, opacityBaked = true, preserveAlpha = flattenCanvas))
+            }
+            val video = mediaItemFor(continuous, asset, videoUri(asset)).setRemoveAudio(true)
+                .setEffects(Effects(emptyList(), effects)).build()
+            sequences += EditedMediaItemSequence.withVideoFrom(listOf(video))
+        } else {
+            sequences += sequenceFor(main, assets, canvas, timeline, videoUri,
+                timeline.layers.any { !it.kind.isGraphic && it.kind != TimelineMedia.Camera && it.items.isNotEmpty() }, audioEffects, layerEffect,
+                exportFps, outputSize.takeUnless { singleInputGraphics || directMattes },
+                flattenAppearance = !directMattes, previewResolution = previewResolution,
+                transitionEffect = transitionEffect(main, flatten = !directMattes), canvasBackground = background.takeIf { flattenCanvas },
+                includeAudio = !separateAudio)
+        }
         if (directMattes) visualRows += CompositeVideoRow(main.items, emptyList(), emptyMap())
         if (separateAudio) addTransitionAudio(runs)
     }

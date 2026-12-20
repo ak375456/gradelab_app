@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Variabel</string>
+    <string name="style_clean">Enkel</string>
+    <string name="style_label">Etikett</string>
+    <string name="style_white">Vit med svart kant</string>
+    <string name="style_black">Svart med vit kant</string>
+    <string name="style_subtitle">Undertext</string>
+    <string name="style_sunset">Solnedgångstoning</string>
+    <string name="style_ocean">Havstoning</string>
+    <string name="style_candy">Godistoning</string>
+    <string name="style_gold">Guldtoning</string>
+    <string name="style_chrome">Kromtoning</string>
+    <string name="style_yellow_outline">Gul kontur</string>
+    <string name="style_yellow_label">Gul etikett</string>
+    <string name="style_orange_outline">Orange kontur</string>
+    <string name="style_orange_label">Orange etikett</string>
+    <string name="style_blue_outline">Blå kontur</string>
+    <string name="style_blue_label">Blå etikett</string>
+    <string name="style_green_outline">Grön kontur</string>
+    <string name="style_green_label">Grön etikett</string>
+    <string name="style_pink_outline">Rosa kontur</string>
+    <string name="style_pink_label">Rosa etikett</string>
+    <string name="style_purple_outline">Lila kontur</string>
+    <string name="style_purple_label">Lila etikett</string>
+</resources>

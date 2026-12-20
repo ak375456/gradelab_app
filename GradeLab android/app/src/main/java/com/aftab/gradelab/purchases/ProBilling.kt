@@ -1,5 +1,6 @@
 package com.aftab.gradelab.purchases
 
+import com.aftab.gradelab.R
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -10,18 +11,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.android.billingclient.api.*
 
-internal enum class ProPlan(val title: String, val period: String, val basePlan: String?) {
-    Lifetime("Lifetime Pro", "one-time payment", null),
-    Weekly("Weekly", "per week · auto-renews", "weekly"),
-    Monthly("Monthly", "per month · auto-renews", "monthly"),
-    Yearly("Yearly", "per year · auto-renews", "yearly");
+internal enum class ProPlan(val title: Int, val period: Int, val basePlan: String?) {
+    Lifetime(R.string.ui_lifetime_pro, R.string.ui_one_time_payment, null),
+    Weekly(R.string.ui_weekly, R.string.ui_per_week_auto_renews, "weekly"),
+    Monthly(R.string.ui_monthly, R.string.ui_per_month_auto_renews, "monthly"),
+    Yearly(R.string.ui_yearly, R.string.ui_per_year_auto_renews, "yearly");
 
     val productId get() = if (this == Lifetime) ProBilling.LifetimeId else ProBilling.SubscriptionId
     val billingUnit get() = when (this) {
-        Weekly -> "week"
-        Monthly -> "month"
-        Yearly -> "year"
-        Lifetime -> "one-time"
+        Weekly -> R.string.ui_week
+        Monthly -> R.string.ui_month
+        Yearly -> R.string.ui_year
+        Lifetime -> R.string.ui_one_time
     }
 }
 
@@ -73,7 +74,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
         private set
     var purchasing by mutableStateOf(false)
         private set
-    var message by mutableStateOf<String?>(null)
+    var message by mutableStateOf<Int?>(null)
         private set
     var requestedFeature by mutableStateOf<String?>(null)
     private var connecting = false
@@ -116,7 +117,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
                         loading = false
                         checkingAccess = false
                         restoreRequested = false
-                        message = "Google Play couldn't connect. Check your connection and retry."
+                        message = R.string.ui_google_play_couldn_t_connect_check_your
                     }
                 }
                 override fun onBillingServiceDisconnected() = onMain {
@@ -129,7 +130,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
                     purchasing = false
                     checkingAccess = false
                     restoreRequested = false
-                    message = "Google Play disconnected. Please retry."
+                    message = R.string.ui_google_play_disconnected_please_retry
                 }
             })
         }
@@ -180,7 +181,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
                 loadingTypes--
                 loading = loadingTypes != 0
                 if (!loading && prices.size < ProPlan.entries.size) {
-                    message = "Some plans are unavailable from Google Play. Retry or check your Play account."
+                    message = R.string.ui_some_plans_are_unavailable_from_google_play
                 }
             }
         }
@@ -190,7 +191,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
         if (testingFreeVersion) return
         restoreRequested = true
         checkingAccess = true
-        message = "Checking purchases with Google Play…"
+        message = R.string.ui_checking_purchases_with_google_play
         refresh()
     }
 
@@ -215,11 +216,11 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
                     if (remaining == 0) {
                         refreshing = false
                         checkingAccess = false
-                        if (failed) message = "Couldn't refresh purchases. Please check your connection and retry."
+                        if (failed) message = R.string.ui_couldn_t_refresh_purchases_please_check_your
                         else if (restoreRequested) {
-                            message = if (hasPro) "Your Pro purchase has been restored." else "No Pro purchases found for this Google Play account."
+                            message = if (hasPro) R.string.ui_your_pro_purchase_has_been_restored else R.string.ui_no_pro_purchases_found_for_this_google
                         }
-                        else if (hasPro && message?.startsWith("Payment is pending.") == true) message = "Your Pro access is ready."
+                        else if (hasPro && message == R.string.ui_payment_is_pending_pro_unlocks_after_google) message = R.string.ui_your_pro_access_is_ready
                         restoreRequested = false
                     }
                 }
@@ -230,7 +231,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
     fun purchase(activity: Activity, plan: ProPlan) {
         if (testingFreeVersion || purchasing || checkingAccess || hasLifetime) return
         if (hasSubscription && plan != ProPlan.Lifetime) {
-            message = "Manage your current subscription in Google Play to change plans."
+            message = R.string.ui_manage_your_current_subscription_in_google_play
             return
         }
         val price = prices[plan] ?: return
@@ -243,7 +244,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
             BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(product.build())).build())
         if (result.responseCode != BillingClient.BillingResponseCode.OK) {
             purchasing = false
-            message = "Google Play couldn't open checkout. Please retry."
+            message = R.string.ui_google_play_couldn_t_open_checkout_please
             if (result.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) restore()
         }
     }
@@ -260,7 +261,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> message = null
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> restore()
-            else -> message = "The purchase couldn't be completed. Please retry."
+            else -> message = R.string.ui_the_purchase_couldn_t_be_completed_please
         }
     }
 
@@ -268,12 +269,12 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
         for (purchase in purchases) {
             if (purchase.products.none { it == LifetimeId || it == SubscriptionId }) continue
             if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
-                message = "Payment is pending. Pro unlocks after Google Play confirms payment."
+                message = R.string.ui_payment_is_pending_pro_unlocks_after_google
                 continue
             }
             if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) continue
             if (!verifiedPurchase(purchase, packageName)) {
-                message = "Google Play couldn't verify this purchase. Please restore purchases or contact support."
+                message = R.string.ui_google_play_couldn_t_verify_this_purchase
                 continue
             }
             if (LifetimeId in purchase.products) hasLifetime = true
@@ -284,7 +285,7 @@ internal class ProBilling private constructor(context: Context) : PurchasesUpdat
                     onMain {
                         acknowledging.remove(purchase.purchaseToken)
                         if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-                            message = "Your payment is confirmed. Reopen GradeLab online to finish confirming your purchase."
+                            message = R.string.ui_your_payment_is_confirmed_reopen_gradelab_online
                         }
                     }
                 }

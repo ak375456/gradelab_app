@@ -1,0 +1,27 @@
+Ge flera klipp samma varma kvällsljus eller förstärk himlens blå färg samtidigt som hudtonerna förblir naturliga. GradeLab samlar färgsättning, fotoredigering och videoredigering med flera spår i en Android-app.
+
+Skapa din egen stil
+Välj en inbyggd stil, importera en LUT i .cube-format eller börja från grunden. Jämför med originalet, justera styrkan och spara dina inställningar till nästa projekt.
+
+Finjustera varje färg
+Använd färghjulen för att ge skuggorna en kallare ton och högdagrarna mer värme. Justera kontrasten med RGB-kurvor och ändra nyans, mättnad och luminans för en enskild färg. Kontrollera exponering och färgbalans med vågformsmonitorn och RGB-paraden.
+
+Följ ett motiv i rörelse
+Rita en mask, mjuka upp kanterna och låt masken följa motivet. Ljusa upp ett ansikte eller ändra bakgrundens färg. Med nyckelbilder kan du variera effekten under klippets gång.
+
+Från kamera till färdig film
+Förhandsgranska LUT:ar när du filmar och använd manuella reglage på enheter som stöder det. Trimma klipp, lägg till titlar och övergångar och mixa ljud på tidslinjen. Matcha färgerna i flera tagningar med hjälp av ett referensklipp.
+
+Automatisk färgkorrigering och filmkänsla
+Den automatiska färgkorrigeringen analyserar en bildruta och lägger justeringarna på ett eget redigerbart lager. Finjustera vitbalans, exponering och kontrast. I Film Lab kan du lägga till filmkorn och låta ljusa kanter få en mjuk glöd. Minska brus i mörka scener och jämför med originalet.
+
+Ta bort bakgrunden och redigera i lager
+Frilägg personer eller föremål automatiskt och förfina kanterna med en pensel. Byt ut en grön eller blå bakgrund med färgnyckling. Lägg animerad text, foton och grafik på egna spår och låt dem följa motivets rörelser.
+
+Stabilisera handhållna tagningar, skapa slowmotion med hastighetskurvor eller spela upp klipp baklänges. Beskär stående video till formatet 9:16. Synka klippen med musiken med hjälp av vågformen och taktmarkörer. Justera röster med equalizern och sänk musiken automatiskt när någon pratar.
+
+Video- och bildformat
+Spara video som MP4 eller MOV och välj H.264, HEVC eller ProRes beroende på enhet. Exportera foton som JPEG, PNG eller HEIC. Vissa format och effekter kräver Pro.
+
+Export
+Med de kostnadsfria verktygen kan du exportera video i upp till 1080p och JPEG-bilder i full upplösning. Du kan prova Pro-verktygen i förhandsvisningen före köp. GradeLab Pro krävs för export med importerade LUT:ar, Color Warper eller brusreducering samt för video över 1080p. Tillgängliga format och upplösningar beror på enheten.

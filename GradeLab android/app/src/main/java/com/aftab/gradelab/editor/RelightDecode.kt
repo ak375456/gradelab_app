@@ -45,14 +45,14 @@ internal fun closestDepthTime(times: LongArray, target: Long): Long {
 @androidx.annotation.OptIn(UnstableApi::class)
 internal suspend fun decodeRelightFrames(
     context: Context, uri: Uri, size: DepthSize, count: Int, stepMs: Long, startMs: Long = 0,
-    beforeSample: suspend () -> Unit, consume: suspend (Bitmap) -> Unit,
+    beforeSample: suspend () -> Unit, requestedUs: LongArray? = null, consume: suspend (Bitmap) -> Unit,
 ) {
     if (count < 3 || stepMs > 500L) return
     // EGL is thread-local, including when thermal protection suspends this job.
     Executors.newSingleThreadExecutor { Thread(it, "Relight decode") }.asCoroutineDispatcher().use { dispatcher ->
         withContext(dispatcher) {
             val decoder = try {
-                val times = frameTimestamps(context, uri, (startMs + (count - 1) * stepMs) * 1000, startMs * 1000)
+                val times = requestedUs ?: frameTimestamps(context, uri, (startMs + (count - 1) * stepMs) * 1000, startMs * 1000)
                 if (times.size > count * 16) return@withContext
                 DepthDecoder(context, uri, size, times)
             } catch (error: CancellationException) {
@@ -65,7 +65,7 @@ internal suspend fun decodeRelightFrames(
                 repeat(count) { index ->
                     beforeSample()
                     val frame = try {
-                        decoder.read((startMs + index * stepMs) * 1000)
+                        decoder.read(requestedUs?.get(index) ?: ((startMs + index * stepMs) * 1000))
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {

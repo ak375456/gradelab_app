@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,11 +75,12 @@ internal fun TextStyleGrid(
                     for (index in first until minOf(first + columns, textPresets.size)) {
                         val preset = textPresets[index]
                         key(preset.title) {
+                            val description = stringResource(preset.title)
                             val selected = layer.applying(preset.style) == layer
                             Box(Modifier.weight(1f).height(64.dp).clip(StyleShape).background(StyleSurface)
                                 .border(2.dp, if (selected) StyleSelection else Color.Transparent, StyleShape)
                                 .selectable(selected, enabled = enabled, role = Role.RadioButton) { onPreset(preset) }
-                                .semantics { contentDescription = preset.title }, contentAlignment = Alignment.Center) {
+                                .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
                                 previews.getOrNull(index)?.let { preview ->
                                     Image(preview, contentDescription = null,
                                         Modifier.fillMaxSize().padding(4.dp).alpha(if (enabled) 1f else .48f),

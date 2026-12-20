@@ -123,6 +123,7 @@ internal fun EditorScreen(
     modifier: Modifier = Modifier,
     timelinePreferences: TimelinePreferences = TimelinePreferences(),
     initialTool: GradeTool? = null,
+    canShowIntroduction: Boolean = true,
 ) {
     val state = model.state
     val hasVideo = source.kind == MediaKind.Video
@@ -242,7 +243,11 @@ internal fun EditorScreen(
     val chooseLut: () -> Unit = { lutPicker.launch(arrayOf("*/*")) }
     var photoCutout by rememberSaveable(source.uri) { mutableStateOf(false) }
     val editingCutout = if (hasVideo) mode == WorkspaceMode.BackgroundRemoval else photoCutout
-    LaunchedEffect(editingCutout, state.selectedClip) { model.leaveCutoutTool() }
+    var cutoutClip by rememberSaveable(source.uri) { mutableStateOf(state.selectedClip) }
+    LaunchedEffect(editingCutout, state.selectedClip) {
+        if (!editingCutout || cutoutClip != state.selectedClip) model.leaveCutoutTool()
+        cutoutClip = state.selectedClip
+    }
     val colorMode = !editingCutout && (!hasVideo || mode == WorkspaceMode.Color)
     val relight = remember(source.uri) { RelightWorkspace() }
     val relightCanvas = relight.takeIf { hasVideo && colorMode && tool == GradeTool.Relight && it.guides }
@@ -252,7 +257,7 @@ internal fun EditorScreen(
     val activeTool = if (maskId != null) maskTool else tool
     // Expansion belongs to the open inspector. Only the divider proportions persist.
     var expandedColor by remember(source.uri, colorMode, compactColor, tool, maskId) { mutableStateOf(false) }
-    val match = remember(source.uri, state.selectedClip) { ShotMatchSession() }
+    val match = model.shotMatchSession(state.selectedClip)
     var gradeDialog by rememberSaveable(source.uri, state.selectedClip) { mutableStateOf<GradeDialog?>(null) }
     val colorActions: @Composable () -> Unit = {
         ColorActions(model, activeTool, maskId, match) { gradeDialog = it }
@@ -303,7 +308,7 @@ internal fun EditorScreen(
                 clipSelection = clipSelection?.let { if (id in it) it - id else it + id }
             },
             focusedTrack = focusedTrack, onFocus = { focusedTrack = it },
-            dockHeight = dockHeight, addTransition = openTransitionsFromTransport,
+            dockHeight = dockHeight,
             onAddText = addText, onAddShape = addShape, onClipAction = clipAction,
             selectedTransition = transitionCut.takeIf { transition }, onTransition = openTransition,
             clearTransitionSelection = { transitionCut = null })
@@ -325,10 +330,16 @@ internal fun EditorScreen(
             expandedColor = expandedColor, restoreColor = { expandedColor = false })
     }
     val transport: @Composable (Boolean) -> Unit = { scrubber ->
-        if (timelineMedia != null) Transport(model, scrubber, timelineMedia, timelineSnap,
-            addText, addShape, openTransitionsFromTransport, clipAction,
-            timelinePreferences.frameStep, clipSelection != null, toggleClipSelection,
-            collapseScrubber = maskWorkspace || editingLayerMask || LocalPhoneLandscape.current)
+        if (timelineMedia != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val expanded = !scrubber && !LocalPhoneLandscape.current && maxWidth >= 700.dp
+            Column {
+                Transport(model, scrubber, timelineMedia, timelineSnap,
+                    addText, addShape, openTransitionsFromTransport, clipAction,
+                    timelinePreferences.frameStep, clipSelection != null, toggleClipSelection,
+                    collapseScrubber = maskWorkspace || editingLayerMask || LocalPhoneLandscape.current,
+                    expandedActions = expanded)
+            }
+        }
     }
     @Composable
     fun Scopes(docked: Boolean, compact: Boolean = false) {
@@ -464,6 +475,12 @@ internal fun EditorScreen(
             } else null)
             EditorBody(Modifier.weight(1f).fillMaxWidth(), footer) { tablet ->
                 val compact = compactColor && (maxWidth < 600.dp || LocalPhoneLandscape.current)
+                if (compact && colorMode && canShowIntroduction && maskId == null && gradeDialog == null &&
+                    state.ready && !state.playing && !state.importing && state.message == null && state.export == null &&
+                    state.cubeExport == null && state.replacement == null && state.maskTracking == null && !showLayers &&
+                    (!hasVideo || state.frameVisible) && model.canEditSelectedVisual()) {
+                    CompactColorIntroduction(onSettings)
+                }
                 if (tablet != null) {
                     val rowsHeight = remember(state.timeline) {
                         state.timeline?.trackRows()?.filter { it.items.isNotEmpty() }
@@ -628,7 +645,8 @@ private fun EditorHeader(
         val clip = selected ?: timeline?.editingPosition(state.playheadMs, null)?.clip
         val asset = clip?.assetId?.let(state.assets::get)
         if (asset != null && asset.type in setOf(TimelineMedia.Footage, TimelineMedia.Overlay)) {
-            VideoSourceInfo(asset, state.previewToneMapped, model::videoMetadata) { showInfo = false }
+            VideoSourceInfo(asset, state.previewToneMapped, model::videoMetadata,
+                timeline?.decodeAppleLog != false, model::setAppleLogDecoding) { showInfo = false }
         } else {
             val size = asset?.let { ExportDimensions(it.width, it.height) } ?: state.photoSize
             AlertDialog(
@@ -698,10 +716,11 @@ private fun ClipPreview(
                 previewDimensions(canvas.width, canvas.height, limit)
             } else null
             key(canvas?.width, canvas?.height, buffer) {
-                // An ended player and a layered player both lack a frame to replay
-                // on the replacement surface. Never restart a fresh player here.
+                // A paused player's last frame belongs to the previous SurfaceView. On a
+                // new view (including rotation), render the playhead again. Capture this
+                // only at attachment so the first frame of a new player cannot restart it.
                 val reattaching = remember(player) {
-                    state.frameVisible && (state.timelineVideoColor?.composite == true ||
+                    state.frameVisible && (!state.playing || state.timelineVideoColor?.composite == true ||
                         (state.durationMs > 0 && state.playheadMs >= state.durationMs - 1))
                 }
                 if (reattaching) {
@@ -753,7 +772,7 @@ private fun ClipPreview(
                     },
                     update = {
                         it.show(
-                            if (state.comparing) GradeSettings() else state.grade,
+                            if (state.comparing) GradeSettings() else state.grade.withCutoutMatte(model.showCutoutMatte),
                             state.scopes,
                             editingMask && state.maskMatte && !state.comparing,
                             state.viewport,
@@ -954,6 +973,7 @@ private fun Transport(
     selectingClips: Boolean,
     toggleClipSelection: (() -> Unit)?,
     collapseScrubber: Boolean = false,
+    expandedActions: Boolean = false,
 ) {
     val state = model.state
     val enabled = state.ready && !state.importing
@@ -1024,7 +1044,8 @@ private fun Transport(
         }
         TimelineActionsMenu(model, media, snap, enabled = !drag && !state.importing,
             addText = addText, addShape = addShape, addTransition = addTransition, clipAction = clipAction,
-            selectingClips = selectingClips, toggleClipSelection = toggleClipSelection)
+            selectingClips = selectingClips, toggleClipSelection = toggleClipSelection,
+            expandedActions = expandedActions)
     }
     if (scrubberVisible) {
         EditorSlider(
@@ -1070,7 +1091,7 @@ private fun ViewerOptions(
     val state = model.state
     val enabled = state.ready && !state.importing
     val hasAppleLog = remember(state.assets) { state.assets.values.any { it.appleLog != null } }
-    val log = if (hasAppleLog) {
+    val log = if (hasAppleLog && state.timeline?.decodeAppleLog != false) {
         state.timeline?.editingPosition(state.playheadMs, null)?.clip?.assetId?.let { state.assets[it]?.appleLog }
     } else null
     var zoomMenu by remember { mutableStateOf(false) }

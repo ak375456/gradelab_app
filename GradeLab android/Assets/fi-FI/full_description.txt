@@ -1,0 +1,27 @@
+Luo useaan otokseen sama lämmin iltavalo tai syvennä taivaan sinistä niin, että ihonsävyt säilyvät luonnollisina. GradeLab yhdistää värimäärittelyn, valokuvien muokkauksen ja moniraitaisen videoeditoinnin Androidilla.
+
+Luo oma tyylisi
+Valitse valmis tyyli, tuo LUT .cube-tiedostona tai aloita alusta. Vertaa tulosta alkuperäiseen, säädä voimakkuutta ja tallenna asetukset seuraavaa projektia varten.
+
+Hienosäädä värejä
+Viilennä varjoja ja lämmitä huippuvaloja väripyörillä. Säädä kontrastia RGB-käyrillä ja muuta yksittäisen värin sävyä, kylläisyyttä ja valoisuutta. Tarkista valotus ja väritasapaino aaltomuodosta ja RGB-paraatista.
+
+Seuraa liikkuvaa kohdetta
+Piirrä maski, pehmennä sen reunoja ja anna sen seurata kohdetta. Vaalenna kasvoja tai muuta taustan väriä. Avainruutujen avulla voit vaihdella tehosteen voimakkuutta otoksen aikana.
+
+Kuvauksesta leikkaukseen
+Esikatsele LUTeja kuvatessasi ja käytä käsisäätöjä tuetuilla laitteilla. Lyhennä leikkeitä, lisää otsikoita ja siirtymiä sekä miksaa ääntä aikajanalla. Yhtenäistä otosten värit valitsemasi mallileikkeen avulla.
+
+Automaattinen värikorjaus ja elokuvamainen ilme
+Automaattinen värikorjaus analysoi kuvan ja lisää säädöt omalle muokattavalle tasolleen. Säädä valkotasapainoa, valotusta ja kontrastia. Film Labissa voit lisätä filmiraetta ja pehmeää hohdetta kirkkaisiin kohtiin. Vähennä hämärässä kuvatun videon kohinaa ja vertaa tulosta alkuperäiseen kuvaan.
+
+Taustan poisto ja videoiden leikkaus
+Irrota ihminen tai esine taustasta automaattisesti ja viimeistele reunat siveltimellä. Vaihda vihreä tai sininen tausta väriavaimella. Lisää animoituja tekstejä, kuvia ja grafiikkaa omille raidoilleen ja kiinnitä ne liikkuvaan kohteeseen.
+
+Vakauta käsivaralta kuvattu video, tee hidastuksia nopeuskäyrillä tai toista leike takaperin. Rajaa pystyvideo kuvasuhteeseen 9:16. Ajoita leikkaukset musiikin tahtiin aaltomuodon ja rytmimerkkien avulla. Säädä puheääntä taajuuskorjaimella ja hiljennä taustamusiikkia automaattisesti puheen aikana.
+
+Video- ja kuvaformaatit
+Tallenna video MP4- tai MOV-tiedostona. Laitteesta riippuen voit valita H.264-, HEVC- tai ProRes-koodekin. Valokuvien vientimuodot ovat JPEG, PNG ja HEIC. Osa muodoista ja tehosteista vaatii Pro-version.
+
+Vienti
+Maksuttomilla työkaluilla voit viedä videoita enintään 1080p-tarkkuudella ja JPEG-kuvia täydellä tarkkuudella. Voit kokeilla Pro-työkaluja esikatselussa ennen ostoa. GradeLab Pro tarvitaan, jos viet videon yli 1080p-tarkkuudella tai käytät viennissä tuotuja LUTeja, Color Warperia tai kohinanvaimennusta. Käytettävissä olevat tiedostomuodot ja tarkkuudet riippuvat laitteesta.

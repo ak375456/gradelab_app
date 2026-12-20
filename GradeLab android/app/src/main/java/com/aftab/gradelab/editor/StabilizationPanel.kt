@@ -73,6 +73,17 @@ internal fun StabilizationPanel(model: EditorModel) {
             Switch(checked = model.stabilizationBefore == clip.id, enabled = effect.enabled,
                 onCheckedChange = { model.inspectStabilization(clip.id.takeIf { _ -> it }) })
         }
+        StabilizationWarnings(effect)
         TextButton(onClick = { model.removeStabilization(clip.id) }) { Text(stringResource(R.string.stabilize_remove)) }
+    }
+}
+
+@Composable
+internal fun StabilizationWarnings(effect: Stabilization) {
+    if (effect.limitedCorrection) {
+        Text(stringResource(R.string.stabilize_limited), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+    if (effect.unreliableFrames > 0) {
+        Text(stringResource(R.string.stabilize_unreliable), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
     }
 }

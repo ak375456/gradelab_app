@@ -61,7 +61,7 @@ class PaywallDeviceTest {
             buildString {
                 appendLine("PLAY_CATALOGUE")
                 for (plan in ProPlan.entries) appendLine("${plan.name}: ${store.prices[plan]?.formatted ?: "UNAVAILABLE"}")
-                appendLine("message=${store.message}")
+                appendLine("message=${store.message?.let { context.getString(it) }}")
                 appendLine("hasPro=${store.hasPro}")
             }
         }
@@ -69,7 +69,7 @@ class PaywallDeviceTest {
         println(report)
         compose.onNodeWithText("Restore purchases").performClick()
         compose.waitUntil("Restoration completes", 30_000) { compose.runOnIdle { !store.checkingAccess } }
-        assertTrue(compose.runOnIdle { store.message?.contains("purchases found") == true || store.hasPro })
+        assertTrue(compose.runOnIdle { store.message == R.string.ui_no_pro_purchases_found_for_this_google || store.hasPro })
         compose.onNodeWithContentDescription("Close paywall").performClick()
         assertEquals(report, 4, compose.runOnIdle { store.prices.size })
     }
@@ -84,8 +84,8 @@ class PaywallDeviceTest {
         val planName = InstrumentationRegistry.getArguments().getString("plan", "Lifetime")
         val plan = ProPlan.entries.single { it.name.equals(planName, ignoreCase = true) }
         val scroll = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("GRADELAB PRO")))
-        scroll.performScrollToNode(hasText(plan.title, substring = false))
-        compose.onNodeWithText(plan.title).performClick()
+        scroll.performScrollToNode(hasText(context.getString(plan.title), substring = false))
+        compose.onNodeWithText(context.getString(plan.title)).performClick()
         val button = if (plan == ProPlan.Lifetime) "Unlock Lifetime" else "Subscribe ·"
         scroll.performScrollToNode(hasText(button, substring = true))
         compose.onNode(hasText(button, substring = true)).performClick()
@@ -109,7 +109,7 @@ class PaywallDeviceTest {
                 compose.runOnIdle { store.hasSubscription && store.hasPro }
             }
             compose.waitUntil("Restoration completes", 30_000) { compose.runOnIdle { !store.checkingAccess } }
-            context.filesDir.resolve("paywall-purchase-verified.txt").writeText("Signed subscription verified; hasPro=${store.hasPro}; restore=${store.message}")
+            context.filesDir.resolve("paywall-purchase-verified.txt").writeText("Signed subscription verified; hasPro=${store.hasPro}; restore=${store.message?.let { context.getString(it) }}")
         }
     }
 
@@ -153,8 +153,8 @@ class PaywallDeviceTest {
         compose.waitUntil("Purchased subscription is restored", 30_000) {
             compose.runOnIdle { !store.checkingAccess }
         }
-        assertTrue("Google Play signed subscription must unlock Pro: ${store.message}", compose.runOnIdle { store.hasSubscription && store.hasPro })
-        assertEquals("Your Pro purchase has been restored.", compose.runOnIdle { store.message })
+        assertTrue("Google Play signed subscription must unlock Pro: ${store.message?.let { context.getString(it) }}", compose.runOnIdle { store.hasSubscription && store.hasPro })
+        assertEquals(R.string.ui_your_pro_purchase_has_been_restored, compose.runOnIdle { store.message })
     }
 
     @Test fun purchasedLifetimeIsVerifiedAndRestored() {
@@ -163,8 +163,8 @@ class PaywallDeviceTest {
         compose.waitUntil("Lifetime purchase is restored after process restart", 30_000) {
             compose.runOnIdle { !store.checkingAccess }
         }
-        assertTrue("Signed lifetime purchase must survive process restart: ${store.message}", compose.runOnIdle { store.hasLifetime && store.hasPro })
-        assertEquals("Your Pro purchase has been restored.", compose.runOnIdle { store.message })
+        assertTrue("Signed lifetime purchase must survive process restart: ${store.message?.let { context.getString(it) }}", compose.runOnIdle { store.hasLifetime && store.hasPro })
+        assertEquals(R.string.ui_your_pro_purchase_has_been_restored, compose.runOnIdle { store.message })
     }
 
     @Test fun lifetimeSandboxPurchaseIsVerified() {

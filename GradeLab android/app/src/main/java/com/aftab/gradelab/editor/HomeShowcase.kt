@@ -34,7 +34,9 @@ import com.aftab.gradelab.ui.theme.TextSecondary
 internal enum class HomeTool(val panel: GradeTool, val image: Int, val help: Int, val glyph: WorkspaceGlyphKind) {
     Cinema(GradeTool.CinemaDNA, R.drawable.home_cinema, R.string.home_link_cinema, WorkspaceGlyphKind.Compare),
     Film(GradeTool.FilmLab, R.drawable.home_film, R.string.home_link_film, WorkspaceGlyphKind.Timeline),
-    Layers(GradeTool.Layers, R.drawable.home_auto, R.string.home_link_layers, WorkspaceGlyphKind.Copy),
+    Layers(GradeTool.Layers, R.drawable.home_auto, R.string.home_link_layers, WorkspaceGlyphKind.Copy);
+
+    val title get() = if (this == Layers) R.string.auto_grade else panel.label
 }
 
 @Composable
@@ -48,7 +50,7 @@ internal fun HomeShowcase(
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WorkspaceGlyph(tool.glyph, MaterialTheme.colorScheme.primary, Modifier.size(24.dp))
-                HomeSectionTitle(stringResource(tool.panel.label))
+                HomeSectionTitle(stringResource(tool.title))
             }
             Text(stringResource(tool.help), color = TextSecondary)
             if (tool == HomeTool.Cinema && showPro) {
@@ -217,7 +219,7 @@ private fun CreativeTools(busy: Boolean, stacked: Boolean, choose: (HomeTool) ->
             Column(Modifier.fillMaxWidth().heightIn(min = if (stacked) 94.dp else 136.dp).padding(10.dp),
                 verticalArrangement = Arrangement.SpaceBetween) {
                 WorkspaceGlyph(item.glyph, Color.White, Modifier.size(21.dp))
-                Text(stringResource(item.panel.label), Modifier.padding(top = 12.dp), fontSize = 14.sp,
+                Text(stringResource(item.title), Modifier.padding(top = 12.dp), fontSize = 14.sp,
                     lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             }
         }

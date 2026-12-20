@@ -183,6 +183,14 @@ internal sealed interface ExportState {
 internal class EditorModel(application: Application) : AndroidViewModel(application) {
     private val context = application
     private val preferences = context.getSharedPreferences("workspace_settings", Context.MODE_PRIVATE)
+    var relightPreviewHigh by mutableStateOf(preferences.getBoolean("relight.high", false))
+        private set
+
+    fun selectRelightQuality(high: Boolean) {
+        relightPreviewHigh = high
+        preferences.edit { putBoolean("relight.high", high) }
+    }
+
     var previewQuality by mutableStateOf(PreviewQuality.restore(preferences.getString(PreviewQuality.PreferenceKey, null)))
         private set
     private val store = ProjectStore(context)
@@ -195,12 +203,23 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     private val cutouts = CutoutStore(context)
     private var cutoutJob: Job? = null
     private var cutoutRun = 0
+    var trackingCutout by mutableStateOf(false)
+        private set
     var cutoutProgress by mutableStateOf<Int?>(null)
         private set
     var drawingCutout by mutableStateOf(false)
         private set
     var cutoutBrush by mutableStateOf<CutoutBrush?>(null)
         private set
+    var cutoutBrushSoftness by mutableFloatStateOf(.3f)
+    var showCutoutMatte by mutableStateOf(false)
+        private set
+
+    fun toggleCutoutMatte() {
+        showCutoutMatte = !showCutoutMatte
+        applyGrade()
+    }
+
     var cutoutBrushRadius by mutableFloatStateOf(.035f)
     private var cutoutAnchor = 0L
     private var relightJob: Job? = null
@@ -706,8 +725,19 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             lookThumbnails.get(cacheKey) ?: looks[look]?.let(frame::render)?.also { lookThumbnails.put(cacheKey, it) }
         }
 
+    suspend fun matchInput(key: LookFrameSource): Bitmap? = withContext(lookPreviewDispatcher) {
+        try {
+            analysisFrame(key)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read match frame", error)
+            null
+        }
+    }
+
     suspend fun matchClipFrames(
-        clip: VideoClip, asset: VideoAsset, whole: Boolean, sourceMs: Long, fullFrame: Boolean = false,
+        clip: VideoClip, asset: VideoAsset, whole: Boolean, sourceMs: Long,
     ): List<Bitmap> {
         val kind = if (asset.type == TimelineMedia.Image) MediaKind.Photo else MediaKind.Video
         val source = EditorSource(store.itemUri(asset.id), asset.name, kind)
@@ -716,9 +746,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         } else listOf(sourceMs.coerceIn(clip.startMs, clip.endMs - 1))
         return times.distinct().mapNotNull { time ->
             val key = LookFrameSource(source, time)
-            val input = if (fullFrame) withContext(lookPreviewDispatcher) { analysisFrame(key) }
-                else lookFrame(key).takeUnless { it.isReference }?.original
-            if (input == null) return@mapNotNull null
+            val input = matchInput(key) ?: return@mapNotNull null
             val grade = clip.animation.evaluate(clip.grade, time)
             val resolved = grade.copy(localMask = grade.localMask?.resolvedAt(time),
                 masks = grade.masks.map { it.copy(mask = it.mask.resolvedAt(time)) })
@@ -787,6 +815,29 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         editGrade { it.copy(palette = colors) }
     }
 
+    suspend fun autoGrade(): AdjustmentLayer? {
+        if (!canEditSelectedVisual()) return null
+        pause()
+        val key = lookFrameSource(exact = true) ?: return null
+        val base = state.grade
+        val clip = state.selectedClip
+        val layer = withContext(lookPreviewDispatcher) {
+            try {
+                val input = analysisFrame(key) ?: return@withContext null
+                val depth = base.relight.analysis?.let { relightMaps.frame(it, key.sourceMs) }
+                val frame = gradedComparisonFrame(input, base, looks, key.source.kind == MediaKind.Photo, depth)
+                CinemaDNA.autoGrade(frame.matchPixels(), context.getString(R.string.auto_grade))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                Log.w(TAG, "Auto Grade analysis failed", error)
+                null
+            }
+        }
+        return layer?.takeIf { canEditSelectedVisual() && state.selectedClip == clip &&
+            state.grade == base && lookFrameSource(exact = true) == key }
+    }
+
     // Sample the entire frame. Look strip tiles crop landscape footage to portrait.
     suspend fun analyzeCinemaDNA(uri: Uri): CinemaCandidate? {
         if (!canEditSelectedVisual()) return null
@@ -821,11 +872,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     suspend fun readMatchImage(uri: Uri): Bitmap? = withContext(lookPreviewDispatcher) {
         val bitmap = runCatching { readTimelinePhoto(context.contentResolver, uri) }.getOrNull() ?: return@withContext null
-        try {
-            LookPreviewFrame.create(bitmap, true).original
-        } finally {
-            bitmap.recycle()
-        }
+        val size = previewDimensions(bitmap.width, bitmap.height, 480)
+        Bitmap.createScaledBitmap(bitmap, size.width, size.height, true).also { if (it !== bitmap) bitmap.recycle() }
     }
 
     fun openProject(project: SavedProject) {
@@ -868,7 +916,22 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         return OpenMedia(timelineProject, source, null)
     }
 
+    private var matchSession: ShotMatchSession? = null
+
+    fun shotMatchSession(clipId: String?): ShotMatchSession {
+        matchSession?.takeIf { it.clipId == clipId }?.let { return it }
+        discardMatchSession()
+        return ShotMatchSession(clipId).also { matchSession = it }
+    }
+
+    private fun discardMatchSession() {
+        matchSession?.analysis?.value?.cancel()
+        matchSession?.imageJob?.cancel()
+        matchSession = null
+    }
+
     private fun showProject(media: OpenMedia) {
+        discardMatchSession()
         releasePlayer()
         inspectionFraming = PreviewViewport()
         comparePinned = false
@@ -879,8 +942,10 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         activeProject = project
         history = EditHistory(EditorEdit(project.grade, project.timeline, project.canvas))
         photoPreview = media.photo?.bitmap
-        scopeFeed = createScopeFeed()
-        state = EditorState(source = media.source, grade = project.grade, assets = project.assets,
+        val monitor = ScopeDisplay.load(preferences)
+        val showScopes = preferences.getBoolean("scopes.enabled", false)
+        scopeFeed = createScopeFeed().apply { visible = showScopes; display = monitor }
+        state = EditorState(scopes = showScopes, scopeDisplay = monitor, source = media.source, grade = project.grade, assets = project.assets,
             photoSize = media.photo?.sourceSize, photoMime = media.photo?.mime)
         val timeline = project.timeline ?: return
         rebuildPlayback(timeline, 0)
@@ -994,15 +1059,19 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleScopes() {
         val visible = !state.scopes
+        preferences.edit { putBoolean("scopes.enabled", visible) }
         scopeFeed?.visible = visible
         state = state.copy(scopes = visible, scopeFrame = null)
         refreshVideoFrame()
     }
 
     fun updateViewerAssist(display: ScopeDisplay) {
+        val before = state.scopeDisplay
+        if (display == before) return
+        display.save(preferences)
         scopeFeed?.display = display
         state = state.copy(scopeDisplay = display)
-        refreshVideoFrame()
+        if (display.assist != before.assist || display.threshold != before.threshold) refreshVideoFrame()
     }
 
     fun deleteProject(project: SavedProject) {
@@ -1035,6 +1104,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun abandonActiveProject() {
+        discardMatchSession()
         cancelRelight()
         cancelCutout()
         clearNoiseMeasurement()
@@ -1253,7 +1323,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             withContext(transitionFrameDispatcher) {
                 for ((id, samples) in motion.groupBy { it.assetId }) {
                     try {
-                        transitionPreviewFrames.loadMotion(samples, project.assets.getValue(id))
+                        transitionPreviewFrames.loadMotion(samples, project.assets.getValue(id), motion.size)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (error: Exception) {
@@ -1370,7 +1440,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     fun stabilize(id: String) {
         if (!canStabilize(id)) return
         if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
-                "Stabilize your footage and export smoother video with GradeLab Pro.")) return
+                context.getString(R.string.ui_stabilize_your_footage_and_export_smoother_video))) return
         pause()
         commitGrade()
         val project = activeProject ?: return
@@ -1424,7 +1494,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     fun changeStabilization(id: String, change: Stabilization.() -> Stabilization) {
         if (!canStabilize(id)) return
         if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
-                "Adjust stabilization and export smoother video with GradeLab Pro.")) return
+                context.getString(R.string.ui_adjust_stabilization_and_export_smoother_video_with))) return
         editTimeline { it.mapClip(id) { clip -> clip.copy(stabilization = clip.stabilization?.change()) } }
     }
 
@@ -2876,6 +2946,11 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setAppleLogDecoding(enabled: Boolean) {
+        if (state.assets.values.none { it.appleLog != null }) return
+        editTimeline(position = { state.playheadMs }) { it.copy(decodeAppleLog = enabled) }
+    }
+
     fun setCanvasSize(size: ExportDimensions?) = editCanvas { it.copy(size = size) }
 
     fun setCanvasFrameRate(rate: ExportFrameRate) = editCanvas { it.copy(frameRate = rate) }
@@ -2949,7 +3024,13 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         ) { clip, startMs ->
             GradeEffect(looks, clip, startMs, state.comparing, state.maskMatte && clip.id == state.selectedClip, relightMaps, stackMaskId,
                 stabilizationBefore = { bypassStabilizationId == clip.id }, cutouts = cutouts,
-                centeredNoise = centeredNoise && clip.mayUseCenteredNoise()).also { effects[clip.id] = it }
+                pausedPlayhead = {
+                    val snapshot = state
+                    if (snapshot.playing || snapshot.selectedClip != clip.id) null else snapshot.playheadMs
+                }, centeredNoise = centeredNoise && clip.mayUseCenteredNoise()).also {
+                    it.showCutoutMatte = showCutoutMatte && clip.id == state.selectedClip
+                    effects[clip.id] = it
+                }
         }
         val oldPlayer = preview
         val previousTimeline = state.timeline
@@ -3396,11 +3477,11 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     fun adjustCutout(change: (BackgroundRemoval) -> BackgroundRemoval) =
         editGrade { grade -> grade.copy(cutout = grade.cutout?.let(change)) }
 
-    fun chooseKeyColor(hue: Float) {
+    fun chooseKeyColor(hue: Float, rgb: Int? = null) {
         drawingCutout = false
         cutoutBrush = null
         val previous = state.grade.cutout?.takeIf { it.mode == CutoutMode.Chroma }
-        setCutout((previous ?: BackgroundRemoval()).copy(hue = hue))
+        setCutout((previous ?: BackgroundRemoval()).copy(hue = hue, keyRgb = rgb))
     }
 
     fun removeCutout() {
@@ -3420,6 +3501,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun leaveCutoutTool() {
+        if (showCutoutMatte) toggleCutoutMatte()
         drawingCutout = false
         cutoutBrush = null
         if (sampleTarget == GradeSampleTarget.Cutout) setGradeSampleTarget(null)
@@ -3479,7 +3561,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val aspect = asset?.let { it.width.toFloat() / it.height }
             ?: photoPreview?.let { it.width.toFloat() / it.height } ?: return
         val stroke = CutoutStroke(brush, points.take(MaxMaskVertices), cutoutBrushRadius, aspect,
-            frame?.first, frame?.last?.plus(1))
+            frame?.first, frame?.last?.plus(1), cutoutBrushSoftness)
         setCutout(cutout.copy(strokes = cutout.strokes + stroke))
     }
 
@@ -3489,6 +3571,14 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val time = frame?.let { it.first + (it.last - it.first + 1) / 2 } ?: 0L
         val cutout = state.grade.cutout ?: return
         setCutout(cutout.copy(strokes = cutout.strokes.filterNot { it.appliesAt(time) }))
+    }
+
+    fun resetCutoutRefinement() {
+        state.grade.cutout?.let { setCutout(it.copy(strokes = emptyList())) }
+    }
+
+    fun clearCutoutTracking() {
+        state.grade.cutout?.let { setCutout(it.withoutTracking()) }
     }
 
     fun canTrackCutout(): Boolean {
@@ -3521,25 +3611,32 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         seekClipSource(id, lost)
     }
 
-    fun trackCutout(direction: TrackDirection) {
-        val window = cutoutTrackingWindow(direction) ?: return
+    fun trackCutout(direction: TrackDirection? = null) {
+        val windows = TrackDirection.entries.filter { direction == null || it == direction }
+            .mapNotNull(::cutoutTrackingWindow)
+        val anchor = windows.firstOrNull()?.anchorMs ?: return
         val clip = state.selectedClip?.let { state.timeline?.findClip(it)?.item?.clip } ?: return
         val asset = state.assets[clip.assetId] ?: return
         val cutout = state.grade.cutout ?: return
-        val (anchor, target) = window
         val correction = cutout.correctionAt(anchor)
         val path = correction?.mask ?: cutout.lasso ?: return
-        runCutout { progress ->
-            val result = analyzeMaskMotion(context, store.videoUri(asset), path, window) { fraction, _ ->
-                progress((fraction * 100f).roundToInt())
+        runCutout(tracking = true) { progress ->
+            // Both directions start from the same outline and commit as one undo step.
+            var motion = path.motion
+            var lost: Long? = null
+            for ((index, window) in windows.withIndex()) {
+                val result = analyzeMaskMotion(context, store.videoUri(asset), path, window, adaptive = true) { fraction, _ ->
+                    progress(((index + fraction) * 100f / windows.size).roundToInt())
+                }
+                motion = motion.replacing(window, result.samples)
+                if (lost == null && result.end != TrackingEnd.Complete) {
+                    val last = result.samples.lastOrNull()?.sourceMs
+                    lost = if (last == null) anchor else window.times().firstOrNull {
+                        if (window.targetMs > anchor) it > last else it < last
+                    } ?: last
+                }
             }
-            val tracked = path.copy(motion = path.motion.replacing(window, result.samples))
-            val lost = if (result.end == TrackingEnd.Complete) null else {
-                val last = result.samples.lastOrNull()?.sourceMs
-                if (last == null) anchor else window.times().firstOrNull {
-                    if (target > anchor) it > last else it < last
-                } ?: last
-            }
+            val tracked = path.copy(motion = motion)
             val updated = if (correction == null) cutout.copy(lasso = tracked)
                 else cutout.correctOutline(correction.sourceMs, tracked)
             updated.copy(trackingLostMs = lost)
@@ -3554,11 +3651,11 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val previous = state.grade.cutout?.takeIf { it.mode == CutoutMode.People }
         runCutout { progress ->
             val image = if (asset?.type == TimelineMedia.Image) {
-                readPhotoPreview(EditorSource(store.videoUri(asset), asset.name, MediaKind.Photo), 512).bitmap
+                readPhotoPreview(EditorSource(store.videoUri(asset), asset.name, MediaKind.Photo), MatteEdge).bitmap
             } else photo
             try {
                 val id = cutouts.analyze(context, asset?.let(store::videoUri), image, if (image != null) 0L else clip?.startMs ?: 0L,
-                    clip?.endMs ?: 1L, progress)
+                    clip?.endMs ?: 1L, asset, progress)
                 (previous ?: BackgroundRemoval(CutoutMode.People)).copy(analysis = id)
             } finally {
                 if (image !== photo) image?.recycle()
@@ -3566,7 +3663,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun runCutout(analyze: suspend ((Int) -> Unit) -> BackgroundRemoval) {
+    private fun runCutout(tracking: Boolean = false, analyze: suspend ((Int) -> Unit) -> BackgroundRemoval) {
         if (cutoutJob?.isActive == true || !state.ready || state.export != null || !canEditSelectedVisual()) return
         val project = activeProject?.id ?: return
         val clip = state.selectedClip
@@ -3575,6 +3672,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         holdTimelinePlayback()
         setGradeSampleTarget(null)
         val run = ++cutoutRun
+        trackingCutout = tracking
         cutoutProgress = 0
         cutoutJob = viewModelScope.launch {
             try {
@@ -3760,7 +3858,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun canSaveGradePreset(): Boolean = com.aftab.gradelab.purchases.ProBilling.get(context)
-        .requirePro("Save your grades as reusable presets with GradeLab Pro.")
+        .requirePro(context.getString(R.string.ui_save_your_grades_as_reusable_presets_with))
 
     fun updatePreset(preset: GradePreset) {
         if (gradePresets.none { it.id == preset.id } && !canSaveGradePreset()) return
@@ -3816,13 +3914,14 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         return true
     }
 
-    fun applyMatch(origin: GradeSettings, target: GradeSettings) {
+    fun applyMatch(origin: GradeSettings, target: GradeSettings, saved: SavedMatch? = null) {
         if (!canEditSelectedVisual()) return
         commitGrade()
         adjustProperties(Adjustment.entries.filter { origin[it] != target[it] }.map { it to target[it] })
         val property = CurveProperty(CurveChannel.Master)
         val curve = property.read(target)
         if (curve != property.read(origin)) adjustCurve(property.channel, curve)
+        state.selectedClip?.let { id -> updateAnimatedClip(id) { it.copy(savedMatch = saved) } }
         commitGrade()
     }
 
@@ -4101,7 +4200,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                     val bitmap = when {
                         photo != null -> photo
                         asset?.type == TimelineMedia.Image ->
-                            readPhotoPreview(EditorSource(store.videoUri(asset), asset.name, MediaKind.Photo), 512).bitmap
+                            readPhotoPreview(EditorSource(store.videoUri(asset), asset.name, MediaKind.Photo), MatteEdge).bitmap
                         asset != null && asset.type != TimelineMedia.Audio -> MediaMetadataRetriever().use { retriever ->
                             retriever.setDataSource(context, store.videoUri(asset))
                             val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.ARGB_8888 }
@@ -4144,13 +4243,13 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             }
             commitGrade()
             when (target) {
-                GradeSampleTarget.Cutout -> chooseKeyColor(color.hue)
+                GradeSampleTarget.Cutout -> chooseKeyColor(color.hue, color.rgb)
                 is GradeSampleTarget.Curve -> {
                     val property = CurveProperty(target.channel, target.maskId)
                     adjustCurve(target.channel, property.read(state.grade).anchorHue(color.hue), target.maskId)
                 }
                 is GradeSampleTarget.Qualifier -> editStackMask(target.maskId) { layer ->
-                    layer.copy(qualifier = MaskQualifier(hue = color.hue, luma = color.luma,
+                    layer.copy(qualifier = MaskQualifier(hue = color.hue, luma = color.luma, inverted = layer.qualifier?.inverted == true,
                         saturation = (color.saturation * .33f).coerceAtMost(.30f)))
                 }
                 is GradeSampleTarget.Warp -> {
@@ -4260,27 +4359,16 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         editGrade { grade -> grade.withMask(stackMaskId) { it.editingAt(sourceMs, change) } }
     }
 
+    var trackingContinuation by mutableStateOf<TrackingContinuation?>(null)
+        private set
+    @Volatile private var stopTracking = false
+
     fun clearMaskMotion(layerId: String? = null) {
-        pause()
-        commitGrade()
-        if (layerId != null) {
-            if (!canEditCompositing(layerId)) return
-            val item = history.current.timeline?.findClip(layerId)?.item ?: return
-            val local = state.playheadMs - item.timeMs
-            updateAnimatedClip(layerId) { clip ->
-                val base = clip.layerMask ?: return@updateAnimatedClip clip
-                val resolved = clip.layerMaskAt(local) ?: return@updateAnimatedClip clip
-                listOf(LayerMaskField.X, LayerMaskField.Y, LayerMaskField.Width, LayerMaskField.Height)
-                    .fold(clip.copy(layerMask = base.copy(motion = MaskMotion()))) { updated, field ->
-                        withAnimationValue(updated, local, field, resolved[field])
-                    }
-            }
-            commitGrade()
-            return
-        }
-        val time = history.current.timeline?.editingPosition(state.playheadMs, state.selectedClip)?.sourceMs ?: return
-        editGrade { grade -> grade.withMask(stackMaskId) { it.resolvedAt(time) } }
-        commitGrade()
+        val position = state.timeline?.editingPosition(state.playheadMs, state.selectedClip) ?: return
+        if (layerId != null && (position.clip.id != layerId || !canEditCompositing(layerId))) return
+        if (layerId == null && !canEditSelectedVisual()) return
+        editKeyframes(position.clip.id) { it.clearMaskGeometry(position.localMs, stackMaskId, layerId != null) }
+        trackingContinuation = null
     }
 
     fun startMaskTracking(direction: TrackDirection?, layerId: String? = null) {
@@ -4294,7 +4382,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         if (layerId != null && layerId != clip.id) return
         val maskId = stackMaskId
         val baseLayer = clip.layerMask.takeIf { layerId != null }
-        val mask = if (layerId == null) clip.grade.maskAt(maskId) else
+        val originalMask = clip.grade.maskAt(maskId)
+        val mask = if (layerId == null) clip.gradeAt(position.localMs).maskAt(maskId) else
             clip.layerMaskAt(position.localMs, resolveMotion = false)?.geometry()
         if (mask == null) return
         if (mask.shape == MaskShape.Gradient) return
@@ -4305,6 +4394,8 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         if (windows.isEmpty()) return
 
         val run = ++trackingRun
+        trackingContinuation = null
+        stopTracking = false
         state = state.copy(maskTracking = MaskTrackingProgress(direction ?: TrackDirection.Forward, both = direction == null), message = null)
         trackingJob = viewModelScope.launch {
             try {
@@ -4312,7 +4403,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                     var tracked = 0
                     windows.mapIndexed { index, window ->
                         val prior = tracked
-                        val result = analyzeMaskMotion(context, store.videoUri(asset), mask, window, followSize = true) { fraction, samples ->
+                        val result = analyzeMaskMotion(context, store.videoUri(asset), mask, window, followSize = true, stop = { stopTracking }) { fraction, samples ->
                             main.post {
                                 val tracking = state.maskTracking
                                 if (trackingRun == run && tracking != null && !tracking.cancelling) {
@@ -4330,25 +4421,30 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 val timeline = edit.timeline
                 val current = timeline?.findClip(clip.id)?.item?.clip
                 if (activeProject?.id != project.id || timeline == null || current == null ||
-                    (if (layerId == null) current.grade.maskAt(maskId) != mask else current.layerMask != baseLayer)) return@launch
+                    (if (layerId == null) current.grade.maskAt(maskId) != originalMask else current.layerMask != baseLayer)) return@launch
                 val failed = results.firstOrNull { (_, result) -> result.end != TrackingEnd.Complete }?.second
                 val accepted = results.any { (_, result) -> result.samples.size > 1 }
 
                 if (accepted) {
                     val motion = results.fold(mask.motion) { before, (window, result) -> before.replacing(window, result.samples) }
                     val updated = timeline.mapClip(clip.id) {
-                        if (layerId == null) it.copy(grade = it.grade.withMask(maskId) { mask.copy(motion = motion) })
+                        if (layerId == null) it.copy(grade = it.grade.withMask(maskId) { base -> base.copy(motion = motion) })
                         else it.copy(layerMask = baseLayer?.copy(motion = motion))
                     }
                     history.adjust(edit.copy(timeline = updated))
                     applyGrade()
                     commitGrade()
-                    if (windows.size == 1 && failed != null) {
-                        failed.samples.lastOrNull()?.let { seekClipSource(clip.id, it.sourceMs) }
-                    }
+                }
+                if (failed != null) {
+                    val window = results.first { it.second === failed }.first
+                    val forward = (window.targetMs > window.anchorMs) != clip.reversed
+                    trackingContinuation = TrackingContinuation(clip.id, maskId, layerId,
+                        if (forward) TrackDirection.Forward else TrackDirection.Backward)
+                    failed.samples.lastOrNull()?.let { seekClipSource(clip.id, it.sourceMs) }
                 }
 
                 val message = when (failed?.end ?: TrackingEnd.Complete) {
+                    TrackingEnd.Stopped -> if (accepted) R.string.mask_tracking_stopped else R.string.mask_no_motion
                     TrackingEnd.Complete -> R.string.mask_tracking_done
                     TrackingEnd.DecodeFailed -> if (accepted) R.string.mask_tracking_partial else R.string.mask_tracking_decode
                     TrackingEnd.Unreliable -> if (accepted) R.string.mask_tracking_partial else R.string.mask_tracking_uncertain
@@ -4373,7 +4469,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         val progress = state.maskTracking ?: return
         if (progress.cancelling) return
         state = state.copy(maskTracking = progress.copy(cancelling = true))
-        trackingJob?.cancel()
+        if (progress.graphic) trackingJob?.cancel() else stopTracking = true
     }
 
     fun setMaskMatte(visible: Boolean) {
@@ -4490,7 +4586,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             editGrade { it.resetGlobalGrade() }
             commitGrade()
         } else editKeyframes(id) { clip ->
-            clip.copy(grade = clip.grade.resetGlobalGrade(), animation = clip.animation.copy(
+            clip.copy(grade = clip.grade.resetGlobalGrade(), savedMatch = null, animation = clip.animation.copy(
                 tracks = clip.animation.tracks.filterKeys { !it.globalGradeTrack },
             ))
         }
@@ -4544,6 +4640,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             val previousReframe = if (watchReframe) effect.reframe(timeUs) else null
             val watchGraphic = !playerUsesReplayableCache && clip.graphicTrackingSourceId != null
             val previousFraming = if (watchGraphic) effect.framing(timeUs) else null
+            effect.showCutoutMatte = showCutoutMatte && clip.id == state.selectedClip
             effect.update(clip, state.comparing, state.maskMatte && clip.id == state.selectedClip, stackMaskId)
             if ((watchMask && previousMask != effect.layerMask(timeUs)) ||
                 (watchReframe && previousReframe != effect.reframe(timeUs)) ||
@@ -4746,7 +4843,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
         val pro = com.aftab.gradelab.purchases.ProBilling.get(context)
         val requirement = proExportRequirement(settings, configuration, edit.copy(timeline = exportTimeline))
-        if (requirement != null && !pro.requirePro(requirement)) return
+        if (requirement != null && !pro.requirePro(requirement.localized(context))) return
         val output = exportFile(settings.type) ?: return
         state = state.copy(export = ExportState.Rendering(configuration = configuration, settings = settings))
         exportJob = viewModelScope.launch {

@@ -26,7 +26,7 @@ internal class MaskMatcher private constructor(
     private val edge = radius * 2 + 1
     private val scores = FloatArray(edge * edge)
 
-    fun match(frame: TrackingLuma, previous: TrackingShift): TrackingShift? {
+    fun match(frame: TrackingLuma, previous: TrackingShift, refineSize: Boolean = false): TrackingShift? {
         if (frame.width != width || frame.height != height) return null
         var best = -1f
         var bestX = 0
@@ -37,7 +37,7 @@ internal class MaskMatcher private constructor(
                 val dy = previous.y + y
                 val point = MaskUv(center.x + dx.toFloat() / width, center.y + dy.toFloat() / height)
                 val score = if (point.x in 0f..1f && point.y in 0f..1f) {
-                    correlate(frame.pixels, dx, dy)
+                    correlate(frame.pixels, dx, dy, previous.widthScale, previous.heightScale)
                 } else -1f
                 scores[(y + radius) * edge + x + radius] = score
                 if (score > best) {
@@ -60,7 +60,26 @@ internal class MaskMatcher private constructor(
             }
         }
         if (best - alternate < 0.035f) return null
-        return TrackingShift(previous.x + bestX, previous.y + bestY)
+        val dx = previous.x + bestX
+        val dy = previous.y + bestY
+        if (!refineSize) return TrackingShift(dx, dy)
+        // Prefer translation on near ties. Searching scale only around the accepted
+        // peak keeps dense tracking cheap and avoids pumping on stationary frames.
+        var refined = previous.copy(x = dx, y = dy)
+        var peak = best + .005f
+        for (sy in -2..2) for (sx in -2..2) {
+            if (sx == 0 && sy == 0) continue
+            val w = previous.widthScale * (1f + sx * .025f)
+            val h = previous.heightScale * (1f + sy * .025f)
+            for (y in dy - 1..dy + 1) for (x in dx - 1..dx + 1) {
+                val score = correlate(frame.pixels, x, y, w, h)
+                if (score > peak) {
+                    refined = TrackingShift(x, y, w, h)
+                    peak = score
+                }
+            }
+        }
+        return refined
     }
 
     fun matchSize(frame: TrackingLuma, previous: TrackingShift): TrackingShift? {

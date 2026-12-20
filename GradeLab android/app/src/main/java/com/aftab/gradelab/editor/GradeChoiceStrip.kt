@@ -18,6 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.aftab.gradelab.ui.theme.Raised
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.stringResource
@@ -63,8 +67,11 @@ internal fun <T : Enum<T>> GradeChoiceStrip(
                 active -> TextPrimary
                 else -> TextSecondary
             }
+            val shape = if (icon == null) CircleShape else RoundedCornerShape(12.dp)
             Column(
-                Modifier.widthIn(min = if (icon == null) 48.dp else 54.dp).heightIn(min = 48.dp)
+                Modifier.widthIn(min = if (icon == null) 48.dp else 58.dp).heightIn(min = 48.dp)
+                    .clip(shape)
+                    .then(if (active) Modifier.background(Raised) else Modifier)
                     .revealGradeChoice(active)
                     .selectable(selected = active, enabled = enabled, role = Role.Tab, onClick = { choose(option) })
                     .padding(horizontal = if (icon == null) 10.dp else 7.dp, vertical = 4.dp),
@@ -97,13 +104,16 @@ internal fun <T : Enum<T>> GradeChoiceStrip(
 @Composable
 internal fun Modifier.revealGradeChoice(selected: Boolean): Modifier {
     val requester = remember { BringIntoViewRequester() }
-    var revealed by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(selected) {
+    // A new translation can change the widths of all tabs before the selected one.
+    val config = LocalConfiguration.current
+    val layout = "${config.locales}:${config.screenWidthDp}:${config.fontScale}"
+    var revealedLayout by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected, layout) {
         if (!selected) {
-            revealed = false
-        } else if (!revealed) {
+            revealedLayout = null
+        } else if (revealedLayout != layout) {
             requester.bringIntoView()
-            revealed = true
+            revealedLayout = layout
         }
     }
     return bringIntoViewRequester(requester)
