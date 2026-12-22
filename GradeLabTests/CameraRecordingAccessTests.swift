@@ -21,6 +21,28 @@ final class CameraRecordingAccessTests: XCTestCase {
         XCTAssertTrue(try store.pending().isEmpty)
     }
 
+    func testResetRestoresCameraAndIsUnavailableDuringCapture() async throws {
+        let (root, _, model) = try fixture { true }
+        defer { model.stop(); try? FileManager.default.removeItem(at: root) }
+        model.setCreativeColor(.saturation, value: 70)
+        model.assist.focusPeaking = true
+        model.guides.grid = .thirds
+        model.scopeSettings.isEnabled = false
+        model.shutterUnit = .angle
+        await model.toggleRecording()
+        model.resetCamera()
+        XCTAssertEqual(model.grade.saturation, 70)
+        XCTAssertEqual(model.phase, .starting)
+        model.receive(.message("Interrupted"))
+        model.resetCamera()
+        XCTAssertEqual(model.phase, .configuring)
+        XCTAssertEqual(model.grade, .neutral)
+        XCTAssertFalse(model.assist.isEnabled)
+        XCTAssertFalse(model.guides.isEnabled)
+        XCTAssertTrue(model.scopeSettings.isEnabled)
+        XCTAssertEqual(model.shutterUnit, .speed)
+    }
+
     func testFreePreviewAllowsLooksManualControlsZoomAndAllScopes() async throws {
         let probe = CameraAccessProbe()
         let (root, _, model) = try fixture { await probe.check() }

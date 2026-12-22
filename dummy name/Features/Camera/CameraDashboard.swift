@@ -15,7 +15,7 @@ struct CameraModePicker: View {
     var body: some View {
         HStack(spacing: 0) {
             mode("Simple", selected: !pro) { pro = false }
-            mode("Pro", selected: pro) { pro = true }
+            mode("Manual", selected: pro) { pro = true }
         }
         .padding(.horizontal, 3).cameraGlass(radius: 24)
         .accessibilityElement(children: .contain)

@@ -46,6 +46,7 @@ final class CameraViewModel: ObservableObject {
     private let recordingStore: CameraRecordingStore
     private let saveVideo: @Sendable (URL) async throws -> Void
     private var scopeRendererStorage: ScopeRenderer?
+    private var initialConfiguration: CameraCaptureConfiguration?
     private var pendingZoom: CameraZoomStop?
     private var zoomGesture = false
     private let recordingAccess: @MainActor () async -> Bool
@@ -253,7 +254,8 @@ final class CameraViewModel: ObservableObject {
     }
 
     func reconfigure(lensID: String? = nil, format: CameraFormatOption? = nil,
-                     codec: CameraCodec? = nil, rotation: Int? = nil, stabilization: Bool? = nil, quality: CameraRecordingQuality? = nil) {
+                     codec: CameraCodec? = nil, rotation: Int? = nil, stabilization: Bool? = nil,
+                     quality: CameraRecordingQuality? = nil, resetControls: Bool = false) {
         guard canConfigure, let config = configuration else { return }
         phase = .configuring
         level.stop()
@@ -264,7 +266,22 @@ final class CameraViewModel: ObservableObject {
         waitForPreview()
         capture.configure(lensID: lensID ?? config.lensID, format: format ?? config.selected,
                           codec: codec ?? config.codec, rotation: rotation ?? config.rotation,
-                          stabilization: stabilization ?? config.stabilizationEnabled, quality: quality ?? config.quality)
+                          stabilization: stabilization ?? config.stabilizationEnabled, quality: quality ?? config.quality,
+                          resetControls: resetControls)
+    }
+
+    func resetCamera() {
+        guard canConfigure, !checkingRecordingAccess, let initial = initialConfiguration else { return }
+        pendingZoom = nil
+        zoomGesture = false
+        shutterUnit = .speed
+        grade = .neutral
+        assist = ViewerAssistSettings()
+        guides = CameraGuideSettings()
+        scopeSettings = ScopeSettings(isEnabled: true, type: .histogram, intensity: 1)
+        reconfigure(lensID: initial.lensID, format: initial.selected, codec: initial.codec,
+                    rotation: pendingRotation, stabilization: initial.stabilizationEnabled,
+                    quality: initial.quality, resetControls: true)
     }
 
     func setProfile(_ profile: CameraProfile) {
@@ -389,6 +406,7 @@ final class CameraViewModel: ObservableObject {
             // A synchronous session start can return after the preview watchdog
             // has failed. That late notification must not reopen the spinner.
             guard phase != .unavailable || active else { return }
+            if initialConfiguration == nil { initialConfiguration = value }
             configuration = value
             controls = value.controls
             zoomFactor = value.zoomFactor

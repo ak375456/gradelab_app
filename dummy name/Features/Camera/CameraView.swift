@@ -84,6 +84,9 @@ struct CameraWorkspace: View {
     @State private var focusIndicator: CGPoint?
     @State private var scopeExpanded = false
     @State private var showsFormat = false
+    @AppStorage("camera.didShowRecordingHint") private var didShowRecordingHint = false
+    @State var showsRecordingHint = false
+    @State private var confirmReset = false
     @State private var pinchStart: Double?
     @Environment(\.dynamicTypeSize) var typeSize
 
@@ -145,6 +148,15 @@ struct CameraWorkspace: View {
         .foregroundStyle(AppColors.textPrimary)
         .preferredColorScheme(.dark)
         .statusBarHidden(model.interfaceHidden)
+        .task(id: canShowRecordingHint) {
+            showsRecordingHint = false
+            guard canShowRecordingHint, !didShowRecordingHint else { return }
+            didShowRecordingHint = true
+            showsRecordingHint = true
+            guard !UIAccessibility.isVoiceOverRunning else { return }
+            do { try await Task.sleep(for: .seconds(7)) } catch { return }
+            showsRecordingHint = false
+        }
         .onChange(of: model.assist) { _, _ in model.refreshPreview() }
         .onChange(of: model.grade) { _, _ in model.refreshPreview() }
         .onChange(of: model.scopeSettings) { _, _ in model.refreshScopes() }
@@ -159,7 +171,10 @@ struct CameraWorkspace: View {
         }
         .onChange(of: model.isRecording) { _, recording in if recording { showsPanel = false; phonePanel = nil } }
         .onChange(of: model.canZoom) { _, allowed in if !allowed { pinchStart = nil; model.endZoomGesture() } }
-        .onChange(of: proControls) { _, enabled in if !enabled && tool.isManual { tool = .looks; showsPanel = false } }
+        .onChange(of: proControls) { _, enabled in
+            showsRecordingHint = false
+            if !enabled && tool.isManual { tool = .looks; showsPanel = false }
+        }
         .sheet(isPresented: $showsFormat) { CameraFormatSheet(model: model) }
         .paywallSheet($model.paywallFeature)
         .onChange(of: store.hasPro) { _, entitled in
@@ -188,10 +203,67 @@ struct CameraWorkspace: View {
             }
             Spacer(minLength: 4)
             CameraModePicker(pro: $proControls)
+            resetButton
             interfaceToggle
         }
         .buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 6)
         .reservedRegionHeader()
+    }
+
+    var resetButton: some View {
+        Button { confirmReset = true } label: {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Reset camera")
+        .disabled(!model.canConfigure || model.checkingRecordingAccess)
+        .alert("Reset camera?", isPresented: $confirmReset) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset", role: .destructive) {
+                guard model.canConfigure, !model.checkingRecordingAccess else { return }
+                phonePanel = nil
+                showsPanel = false
+                scopeExpanded = false
+                tool = .looks
+                proControls = false
+                lookSearch = ""
+                focusIndicator = nil
+                model.resetCamera()
+            }
+        } message: {
+            Text("Restore the default lens, format, automatic controls, look and guides? Saved clips won’t change.")
+        }
+    }
+
+    private var canShowRecordingHint: Bool {
+        !store.hasPro && !store.isCheckingAccess && model.canRecord && !model.interfaceHidden &&
+            model.paywallFeature == nil && phonePanel == nil && !confirmReset && !showsFormat
+    }
+
+    var recordingHint: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Recording requires Pro").font(.system(size: 14, weight: .semibold))
+                Text("Try looks and controls for free.").font(.system(size: 12))
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button { showsRecordingHint = false } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Close")
+        }
+        .padding(.leading, 14)
+        .frame(maxWidth: 310, minHeight: 48)
+        .foregroundStyle(AppColors.background)
+        .background(AppColors.textPrimary, in: RoundedRectangle(cornerRadius: 14))
+        .background(alignment: .bottom) {
+            Rectangle().fill(AppColors.textPrimary).frame(width: 14, height: 14)
+                .rotationEffect(.degrees(45)).offset(y: 5)
+        }
+        .padding(.bottom, 8)
     }
 
     var interfaceToggle: some View {
@@ -703,11 +775,12 @@ struct CameraWorkspace: View {
                 else {
                     RoundedRectangle(cornerRadius: model.phase == .recording ? 5 : 28)
                         .fill(.red).frame(width: model.phase == .recording ? 26 : 54, height: model.phase == .recording ? 26 : 54)
+                    if !store.hasPro && !model.isRecording {
+                        Image(systemName: "lock.fill").font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(AppColors.background).accessibilityHidden(true)
+                    }
                 }
             }.frame(width: 76, height: 76).contentShape(Circle())
-        }
-        .overlay(alignment: .bottom) {
-            if !store.hasPro && !model.isRecording { ProBadge(compact: true).offset(y: 2) }
         }
         .buttonStyle(.plain).disabled((!model.canRecord && model.phase != .recording) || model.checkingRecordingAccess)
         .accessibilityLabel(model.phase == .recording ? String(localized: "Stop recording") : store.hasPro ? String(localized: "Start recording") : String(localized: "Unlock camera recording with Pro"))
@@ -715,6 +788,7 @@ struct CameraWorkspace: View {
 
     private var recordBar: some View {
         VStack(spacing: 5) {
+            if showsRecordingHint { recordingHint }
             HStack(spacing: 12) {
                 CameraAudioMeter(levels: model.telemetry.audioDB, hasAudio: model.configuration?.hasAudio == true,
                                  microphone: model.telemetry.microphone, onEnableAudio: {

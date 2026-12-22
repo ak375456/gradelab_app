@@ -39,7 +39,7 @@ extension CameraWorkspace {
         let layout = PhoneCameraLayout(size: size, largeText: typeSize.isAccessibilitySize, clearance: clearance)
         return ZStack(alignment: .topLeading) {
             preview.cameraRegion(layout.preview)
-            phoneHeader.reservedRegionHeader().cameraRegion(layout.header)
+            phoneHeader(width: layout.header.width).reservedRegionHeader().cameraRegion(layout.header)
             phoneTools.padding(.horizontal, 10).cameraRegion(layout.tools)
             phoneRecordBar.cameraRegion(layout.record)
         }
@@ -58,12 +58,20 @@ extension CameraWorkspace {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private var phoneHeader: some View {
+    private func phoneHeader(width: CGFloat) -> some View {
         HStack(spacing: 2) {
             Button(action: onClose) {
                 Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
             }.accessibilityLabel("Close camera").disabled(!model.canClose)
-            CameraModePicker(pro: $proControls)
+            if width < (model.telemetry.isHot ? 406 : 362) {
+                Button { proControls.toggle() } label: {
+                    Text(proControls ? String(localized: "Manual") : String(localized: "Simple"))
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(width: model.telemetry.isHot ? 50 : 66, height: 44).cameraGlass(radius: 22)
+                }.accessibilityHint("Camera control mode")
+            } else {
+                CameraModePicker(pro: $proControls)
+            }
             if model.telemetry.isHot {
                 Button { phonePanel = .heat } label: {
                     Image(systemName: "thermometer.high").foregroundStyle(AppColors.warning).frame(width: 44, height: 44)
@@ -72,10 +80,16 @@ extension CameraWorkspace {
             Button { phonePanel = phonePanel == .format ? nil : .format } label: {
                 let option = model.configuration?.selected
                 let resolution = option?.isOpenGate == true ? "4:3" : option?.resolution ?? "1080p"
-                HStack(spacing: 6) {
-                    Text("\(resolution) · \(option?.fps ?? 30)").font(.system(size: 14, weight: .medium))
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.64)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text("\(resolution) · \(option?.fps ?? 30)").font(.system(size: 14, weight: .medium))
+                            .monospacedDigit().fixedSize()
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }
+                    VStack(spacing: 0) {
+                        Text(resolution)
+                        Text(String(option?.fps ?? 30))
+                    }.font(.system(size: 12, weight: .medium)).monospacedDigit()
                 }
                 .padding(.horizontal, 8).frame(height: 36).cameraGlass(radius: 11)
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
@@ -84,6 +98,7 @@ extension CameraWorkspace {
             .accessibilityValue("\(model.configuration?.codec.title ?? "") · \(model.configuration?.selected.profile.badge ?? "")")
             .accessibilityHint("Opens resolution, frame rate, color profile and codec")
             .disabled(!model.canConfigure)
+            resetButton
             interfaceToggle
         }.padding(.horizontal, 4).buttonStyle(.plain)
     }
@@ -137,7 +152,7 @@ extension CameraWorkspace {
                     Text(notice).font(AppTypography.caption).lineLimit(2).minimumScaleFactor(0.75)
                         .frame(height: 52).accessibilityAddTraits(.updatesFrequently)
                 } else { quickTools }
-                phoneDashboard
+                if showsRecordingHint { recordingHint } else { phoneDashboard }
             }
         case .scope:
             PhoneCameraScope(model: model) { phonePanel = nil }

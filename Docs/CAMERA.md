@@ -2,14 +2,19 @@
 
 Home → Open Camera is available on iPhone and iPad. Mac Catalyst keeps its
 existing import workflow. Simple includes looks, guides, exposure and white
-balance. Pro adds separate ISO, shutter and focus readouts. These are capture controls, independent of StoreKit
-Pro ownership. Everyone can preview camera LUTs, manual controls and all camera
-scopes. **Recording requires an active GradeLab Pro entitlement**, including
-1080p and original-look takes. Record remains tappable for free users and opens
-the camera-recording paywall; no movie or recovery receipt is created. Both the
-view model and capture boundary enforce this. Stopping/saving an existing take
-stays available even if access expires. Purchase/restore closes the camera
-paywall after entitlement verification; recording still requires another tap.
+balance. Manual adds separate ISO, shutter and focus readouts.
+Everyone can preview LUTs, use manual controls and explore all camera scopes.
+**Recording requires GradeLab Pro.** On the first free visit, a dismissible
+hint points to the locked red Record button. Tapping it opens the camera
+paywall without creating a movie or receipt. The view model and capture
+controller both enforce access. Purchase or restore does not start recording.
+Stopping and saving an existing take remain available if access changes.
+
+The header reset button asks before restoring the initial lens, zoom, format,
+quality, stabilization, automatic exposure/focus/white balance, neutral grade,
+guides, monitoring and Simple mode. Reset is unavailable during capture. It
+preserves microphone choices, device permissions, feedback preferences, pending
+recordings and existing projects.
 Existing editor export restrictions remain in force.
 Camera controls, format/help panels, recording destinations, recovery/delete
 actions, warnings, VoiceOver labels and the recording paywall are localized in
@@ -21,7 +26,7 @@ On iPhone the controls sit below the preview in portrait and beside it in wide
 landscape layouts. The record button, audio meter and storage estimate stay in
 a separate row. Tap a live readout to replace the tools with its controls.
 Longer panels scroll within the same space so the picture and guides stay fixed.
-Starting a take closes the panel. Switching between Simple and Pro preserves
+Starting a take closes the panel. Switching between Simple and Manual preserves
 manual locks. The iPad keeps its dashboard above the picture.
 Exposure offers shutter speed or shutter angle, with 90°/180°/360° shortcuts.
 A manual angle follows FPS changes; speed remains an absolute duration, clamped
@@ -215,7 +220,7 @@ inject a save operation and never write to the user's library.
 `CameraScopeSamplingTests` compares Apple Log/Log 2 histogram readings with the
 actual preview shader after grading, and renders a known histogram to check
 empty bins stay black and traces fill from the bottom.
-`CameraRecordingAccessTests` checks free preview access, the recording paywall,
+`CameraRecordingAccessTests` checks free preview access, the recording paywall, reset,
 paid start, unrestricted stop, duplicate taps, closure during entitlement checks,
 and clean-view restoration. Entitlements are injected in these tests; no purchase
 is made. The device test also rejects an unauthorized capture before creating

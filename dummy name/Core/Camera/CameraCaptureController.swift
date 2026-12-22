@@ -178,7 +178,8 @@ final class CameraCaptureController: NSObject, @unchecked Sendable {
     }
 
     func configure(lensID: String, format: CameraFormatOption, codec requestedCodec: CameraCodec,
-                   rotation requestedRotation: Int, stabilization: Bool, quality requestedQuality: CameraRecordingQuality = .high) {
+                   rotation requestedRotation: Int, stabilization: Bool, quality requestedQuality: CameraRecordingQuality = .high,
+                   resetControls: Bool = false) {
         queue.async { [self] in
             guard recording == nil, prepared, let device = devices.first(where: { $0.uniqueID == lensID }) else { return }
             let previousInput = input
@@ -192,7 +193,7 @@ final class CameraCaptureController: NSObject, @unchecked Sendable {
             do {
                 session.beginConfiguration()
                 defer { session.commitConfiguration() }
-                if input?.device.uniqueID == lensID, format == selected, requestedCodec == codec,
+                if !resetControls, input?.device.uniqueID == lensID, format == selected, requestedCodec == codec,
                    stabilization == self.stabilization, requestedQuality == quality {
                     rotation = requestedRotation
                     applyConnections()
@@ -212,6 +213,8 @@ final class CameraCaptureController: NSObject, @unchecked Sendable {
                     }
                     session.addInput(replacement)
                     input = replacement
+                }
+                if resetControls || input !== previousInput {
                     controls = CameraControls()
                     zoomFactor = 1
                 }
@@ -225,7 +228,7 @@ final class CameraCaptureController: NSObject, @unchecked Sendable {
                 quality = requestedQuality
                 rotation = [0, 90, 180, 270].contains(requestedRotation) ? requestedRotation : 90
                 self.stabilization = stabilization
-                try applyFormat(choice.1, device: device)
+                try applyFormat(choice.1, device: device, resetControls: resetControls)
             } catch {
                 let explanation = error.localizedDescription
                 // Roll back a rejected combination instead of labeling a live
@@ -519,9 +522,15 @@ final class CameraCaptureController: NSObject, @unchecked Sendable {
         }
     }
 
-    private func applyFormat(_ format: AVCaptureDevice.Format, device: AVCaptureDevice) throws {
+    private func applyFormat(_ format: AVCaptureDevice.Format, device: AVCaptureDevice, resetControls: Bool = false) throws {
         try device.lockForConfiguration()
         defer { device.unlockForConfiguration() }
+        if resetControls {
+            device.cancelVideoZoomRamp()
+            let center = CGPoint(x: 0.5, y: 0.5)
+            if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = center }
+            if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = center }
+        }
         device.activeFormat = format
         zoomFactor = CameraGeometry.clampedZoom(zoomFactor, range: Self.zoomRange(for: device))
         device.videoZoomFactor = CGFloat(zoomFactor)
