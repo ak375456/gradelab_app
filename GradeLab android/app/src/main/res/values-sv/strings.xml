@@ -88,7 +88,6 @@
     <string name="ui_your_subscription_unlocks_every_pro_feature">Din prenumeration avblockerar varje Pro-funktion.</string>
     <string name="ui_make_every_frame_your_own_with_gradelab">Gör varje ram din egen med GradeLab Pro.</string>
     <string name="ui_pro_camera_recording">Pro-kamerainspelning</string>
-    <string name="ui_record_with_live_lut_previews_and_manual">Spela in med LUT i realtid och manuella reglage. Förhandsvisning och reglage är fortfarande gratis.</string>
     <string name="ui_color_with_character">Färg med karaktär</string>
     <string name="ui_cinema_dna_reference_matching_premium_looks_and">Cinema DNA referens matchning, premium utseende och dina egna LUTs</string>
     <string name="ui_a_professional_finish">En professionell finish</string>
@@ -205,7 +204,6 @@
     <string name="ui_stabilize_your_footage_and_export_smoother_video">Stabilisera dina bilder och exportera mer smidig video med GradeLab Pro.</string>
     <string name="ui_adjust_stabilization_and_export_smoother_video_with">Anpassa stabilisering och exportera mer smidig video med GradeLab Pro.</string>
     <string name="ui_save_your_grades_as_reusable_presets_with">Spara dina grader som återanvändbara förskott med GradeLab Pro.</string>
-    <string name="ui_record_with_live_lut_previews_and_manual_alt">Rekord med live LUT-förhandsvisningar och manuell fokus, vit balans och exponering.</string>
     <string name="ui_monitor_your_grade_with_pro_waveform_rgb">Övervaka din grad med Pro waveform, RGB parade och vectorscope.</string>
     <string name="ui_adds_1_s">Lägger till %1$s</string>
     <string name="ui_this_stock_adds_1_s_separately_from">Filmen lägger till %1$s oberoende av effektreglagen. Färg och toning är gratis.</string>
@@ -708,7 +706,6 @@
     <string name="camera_mic_denied">Mikrofonåtkomst har avvisats. Du kan fortfarande spela in utan ljud.</string>
     <string name="camera_front">Främre kamera</string>
     <string name="camera_rear">Bakre kamera</string>
-    <string name="camera_pro">Pro</string>
     <string name="camera_grid">Rutnät</string>
     <string name="camera_looks">Lookar</string>
     <string name="camera_look_strength">Lookens styrka</string>
@@ -722,6 +719,12 @@
     <string name="camera_tungsten">Glödlampa</string>
     <string name="camera_white_balance">Vitbalans</string>
     <string name="camera_auto">Auto</string>
+    <string name="camera_reset">Återställ kamera</string>
+    <string name="camera_reset_title">Återställ kameran?</string>
+    <string name="camera_reset_detail">Återställ objektiv, format, automatiska reglage, stil och stödlinjer till standardvärdena? Sparade klipp påverkas inte.</string>
+    <string name="camera_record_pro">Inspelning kräver Pro</string>
+    <string name="camera_preview_tip">Prova stilar och reglage gratis.</string>
+    <string name="camera_access_detail">Prova stilar och kamerareglage gratis. Uppgradera till GradeLab Pro för att spela in video.</string>
     <string name="camera_manual">Manuell</string>
     <string name="camera_unavailable">Ej tillgängligt</string>
     <string name="camera_manual_unavailable">Denna lins stöder automatisk kontroll här.</string>

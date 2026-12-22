@@ -43,6 +43,14 @@ internal data class TrackSettings(
 internal data class PlacedClip(val clip: VideoClip, val timeMs: Long) {
     val endMs get() = timeMs + clip.durationMs
     fun contains(time: Long) = time in timeMs until endMs
+
+    fun selectionTime(playheadMs: Long, fps: Double?): Long = when {
+        contains(playheadMs) -> playheadMs
+        // The out point itself belongs to the next clip. Use the last project frame inside this one.
+        playheadMs == endMs -> if (fps == null) endMs - 1
+            else steppedTimelineTime(endMs, 0, fps, endMs).coerceAtLeast(timeMs)
+        else -> timeMs
+    }
 }
 
 internal data class TimelineTrackLayer(
@@ -52,6 +60,8 @@ internal data class TimelineTrackLayer(
     val items: List<PlacedClip> = emptyList(),
 ) {
     val endMs get() = items.maxOfOrNull { it.endMs } ?: 0L
+    val compactGraphic get() = kind.isGraphic && settings.height == TrackHeight.Compact
+    val heightDp get() = if (compactGraphic) 48 else settings.height.dp
 
     // Items are sorted by start. Prefix ends also keep this valid for old projects with overlaps.
     private val prefixEnds by lazy {

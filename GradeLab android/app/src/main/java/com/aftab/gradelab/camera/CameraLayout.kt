@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aftab.gradelab.R
 import com.aftab.gradelab.editor.WorkspaceGlyph
 import com.aftab.gradelab.editor.WorkspaceGlyphKind
@@ -89,28 +91,30 @@ internal fun CameraLayout(
 @Composable
 internal fun CameraHeader(
     info: CameraInfo?, pro: Boolean, busy: Boolean, hot: Boolean, critical: Boolean,
-    close: () -> Unit, changeMode: (Boolean) -> Unit, open: (CameraTool) -> Unit, hide: () -> Unit,
+    canReset: Boolean, reset: () -> Unit, close: () -> Unit, changeMode: (Boolean) -> Unit, open: (CameraTool) -> Unit, hide: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-        val compact = maxWidth < (if (hot) 362.dp else 312.dp) || LocalDensity.current.fontScale > 1.25f
+    BoxWithConstraints(Modifier.widthIn(max = 640.dp).fillMaxWidth().testTag("camera-header")) {
+        val compact = maxWidth < (if (hot) 422.dp else 370.dp) || LocalDensity.current.fontScale > 1.15f
+        val modeWidth = (maxWidth - if (hot) 244.dp else 196.dp).coerceIn(48.dp, 84.dp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = close, enabled = !busy) {
                 Icon(Icons.Default.Close, stringResource(R.string.export_close))
             }
             if (compact) {
-                Text(stringResource(if (pro) R.string.camera_pro else R.string.camera_simple),
-                    Modifier.widthIn(min = 48.dp, max = 84.dp).clip(CircleShape)
+                Text(stringResource(if (pro) R.string.camera_manual else R.string.camera_simple),
+                    Modifier.widthIn(min = 48.dp, max = modeWidth).heightIn(min = 48.dp).clip(CircleShape)
                         .background(Outline).clickable(role = Role.Button) { changeMode(!pro) }
-                        .padding(horizontal = 10.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        .padding(horizontal = 5.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             } else CameraChoiceStrip(listOf(false, true), pro, {
-                stringResource(if (it) R.string.camera_pro else R.string.camera_simple)
+                stringResource(if (it) R.string.camera_manual else R.string.camera_simple)
             }, compact = true, onSelect = changeMode)
             if (hot) CameraIcon(WorkspaceGlyphKind.Temperature, R.string.camera_heat,
                 tint = if (critical) RecordRed else Color(0xFFFFCE75)) { open(CameraTool.Heat) }
-            Box(Modifier.weight(1f).height(48.dp).clickable(!busy && info != null, role = Role.Button) {
+            BoxWithConstraints(Modifier.weight(1f).height(48.dp).clickable(!busy && info != null, role = Role.Button) {
                 open(CameraTool.Format)
             }, contentAlignment = Alignment.Center) {
                 info?.format?.let { format ->
@@ -122,15 +126,22 @@ internal fun CameraHeader(
                     }, format.codec.title)
                     val title = stringResource(R.string.camera_format)
                     val rate = stringResource(R.string.camera_resolution_rate, format.width, format.height, format.fps)
-                    Row(Modifier.padding(horizontal = 4.dp).border(1.dp, Outline, RoundedCornerShape(12.dp))
-                        .semantics { contentDescription = "$title, $rate, $summary" }
+                    val description = Modifier.semantics { contentDescription = "$title, $rate, $summary" }
+                    if (maxWidth < 100.dp) {
+                        Text("$resolution\n${format.fps}", description, style = MaterialTheme.typography.labelMedium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, softWrap = false,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp))
+                    } else Row(Modifier.padding(horizontal = 4.dp).border(1.dp, Outline, RoundedCornerShape(12.dp))
+                        .then(description)
                         .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("$resolution · ${format.fps}", Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp))
                         WorkspaceGlyph(WorkspaceGlyphKind.ChevronDown, TextSecondary, Modifier.padding(start = 4.dp).size(13.dp))
                     }
                 }
             }
+            CameraIcon(WorkspaceGlyphKind.Undo, R.string.camera_reset, enabled = canReset, click = reset)
             CameraIcon(WorkspaceGlyphKind.EyeOff, R.string.camera_hide_controls, click = hide)
         }
     }

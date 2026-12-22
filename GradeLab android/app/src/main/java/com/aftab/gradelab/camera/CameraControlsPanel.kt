@@ -369,7 +369,7 @@ internal fun CameraFormatPanel(
             }
         } else if (tab == R.string.camera_quality) {
             if (format.codec.proRes == null) {
-                CameraChoiceStrip(CameraQuality.entries, quality, { stringResource(it.label) }, onSelect = changeQuality)
+                CameraChoiceStrip(info.qualities, quality, { stringResource(it.label) }, onSelect = changeQuality)
             } else {
                 Text(stringResource(R.string.camera_prores_detail), color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall)

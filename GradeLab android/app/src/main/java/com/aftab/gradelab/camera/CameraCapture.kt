@@ -70,6 +70,7 @@ internal data class CameraInfo(
     val previewHeight: Int,
     val formats: List<CameraVideoFormat>,
     val format: CameraVideoFormat,
+    val qualities: List<CameraQuality>,
     val evRange: IntRange?,
     val evStep: Float,
     val zoomRange: ClosedFloatingPointRange<Float>,
@@ -154,6 +155,14 @@ internal class CameraCapture(
 
     fun setControls(controls: CameraControls) = dispatch { updateControls(controls) }
 
+    fun resetControls() = dispatch {
+        if (state.phase != CameraPhase.Ready || take != null) return@dispatch
+        worker.removeCallbacks(restoreContinuousFocus)
+        focusRegion = null
+        updateControls(CameraControls())
+        updateRepeating()
+    }
+
     fun zoomBy(factor: Float) = dispatch {
         if (factor.isFinite() && factor > 0f) updateControls(state.controls.copy(zoom = state.controls.zoom * factor))
     }
@@ -193,7 +202,7 @@ internal class CameraCapture(
         }
     }
 
-    fun startRecording(file: File, audio: Boolean, quality: CameraQuality = CameraQuality.High) = dispatch {
+    fun startRecording(file: File, audio: Boolean, quality: CameraQuality) = dispatch {
         val selected = lens ?: return@dispatch
         val output = state.info ?: return@dispatch
         if (state.phase != CameraPhase.Ready || take != null || file.exists()) return@dispatch
@@ -376,11 +385,7 @@ internal class CameraCapture(
                 try {
                     val first = requireNotNull(request())
                     configured.setRepeatingRequest(first, captureCallback, worker)
-                    if (recording != null) {
-                        recording.recorder.start()
-                        recording.startedAt = SystemClock.elapsedRealtime()
-                        publish(state.copy(phase = CameraPhase.Recording, startedAtElapsedMs = recording.startedAt))
-                    }
+                    recording?.recorder?.start()
                 } catch (error: Exception) {
                     Log.w(Tag, "Could not start the capture session", error)
                     onSessionFailure(recording)
@@ -451,7 +456,13 @@ internal class CameraCapture(
             }
             lastReadings = cameraReadings(result)
             val now = SystemClock.elapsedRealtime()
-            if (state.phase == CameraPhase.Opening) {
+            if (state.phase == CameraPhase.Starting) {
+                // Session configuration can precede the first captured picture by hundreds of ms.
+                // Start the elapsed timer on the first result for this take, after sensor warm-up.
+                val recording = take ?: return
+                recording.startedAt = now
+                publish(state.copy(phase = CameraPhase.Recording, startedAtElapsedMs = now, readings = lastReadings))
+            } else if (state.phase == CameraPhase.Opening) {
                 lastReadingReport = now
                 publish(state.copy(phase = CameraPhase.Ready, readings = lastReadings, error = previewWarning))
                 previewWarning = null

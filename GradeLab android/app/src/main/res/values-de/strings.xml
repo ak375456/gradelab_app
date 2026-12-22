@@ -88,7 +88,6 @@
     <string name="ui_your_subscription_unlocks_every_pro_feature">Ihre Abonnement enthüllt jede Pro-Funktion.</string>
     <string name="ui_make_every_frame_your_own_with_gradelab">Machen Sie jedes Frame mit GradeLab Pro.</string>
     <string name="ui_pro_camera_recording">Pro-Kameraaufnahmen</string>
-    <string name="ui_record_with_live_lut_previews_and_manual">Nimm mit Live-LUTs und manueller Steuerung auf. Vorschau und Steuerung bleiben kostenlos.</string>
     <string name="ui_color_with_character">Farbe mit Charakter</string>
     <string name="ui_cinema_dna_reference_matching_premium_looks_and">Cinema DNA Referenz matching, Premium-Aussehen und Ihre eigenen LUTs</string>
     <string name="ui_a_professional_finish">Ein professionelles Finish</string>
@@ -205,7 +204,6 @@
     <string name="ui_stabilize_your_footage_and_export_smoother_video">Stabilisieren Sie Ihre Aufnahmen und exportieren Sie glänzender Video mit GradeLab Pro.</string>
     <string name="ui_adjust_stabilization_and_export_smoother_video_with">Stabilisierung und Export von glatteren Videos mit GradeLab Pro anpassen.</string>
     <string name="ui_save_your_grades_as_reusable_presets_with">Speichern Sie Ihre Grades als erneuerbare Vorsetze mit GradeLab Pro.</string>
-    <string name="ui_record_with_live_lut_previews_and_manual_alt">Aufzeichnung mit Live LUT-Vorabsicht und manueller Fokus, weißer Balance und Exposition.</string>
     <string name="ui_monitor_your_grade_with_pro_waveform_rgb">Überwachen Sie Ihre Klasse mit Pro Waveform, RGB Parade und Vektorkop.</string>
     <string name="ui_adds_1_s">Fügt hinzu %1$s</string>
     <string name="ui_this_stock_adds_1_s_separately_from">Dieser Film fügt %1$s unabhängig von den Effektreglern hinzu. Farbe und Fade sind kostenlos.</string>
@@ -708,7 +706,6 @@
     <string name="camera_mic_denied">Der Microphone-Zugang wurde abgelehnt. Sie können noch ohne Geräusch aufzeichnen.</string>
     <string name="camera_front">Frontkamera</string>
     <string name="camera_rear">Rückkamera</string>
-    <string name="camera_pro">Pro</string>
     <string name="camera_grid">Raster</string>
     <string name="camera_looks">Looks</string>
     <string name="camera_look_strength">Look-Stärke</string>
@@ -722,6 +719,12 @@
     <string name="camera_tungsten">Kunstlicht</string>
     <string name="camera_white_balance">Weißabgleich</string>
     <string name="camera_auto">Auto</string>
+    <string name="camera_reset">Kamera zurücksetzen</string>
+    <string name="camera_reset_title">Kamera zurücksetzen?</string>
+    <string name="camera_reset_detail">Objektiv, Format, Automatik, Look und Hilfslinien zurücksetzen? Gespeicherte Clips bleiben unverändert.</string>
+    <string name="camera_record_pro">Aufnahme nur mit Pro</string>
+    <string name="camera_preview_tip">Looks und Steuerung kostenlos testen.</string>
+    <string name="camera_access_detail">Teste Looks und Kameraeinstellungen kostenlos. Mit GradeLab Pro kannst du Videos aufnehmen.</string>
     <string name="camera_manual">Manuell</string>
     <string name="camera_unavailable">Nicht verfügbar</string>
     <string name="camera_manual_unavailable">Diese Lens unterstützt hier die automatische Kontrolle.</string>

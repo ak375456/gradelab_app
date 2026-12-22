@@ -594,7 +594,7 @@ private fun TimelineTrack(
     // The saved track heights still apply when the phone rotates back to portrait.
     val phone = LocalPhoneLandscape.current
     val starts = remember(rows, phone) {
-        rows.runningFold(0) { y, row -> y + (if (phone) PhoneTrackDp else row.settings.height.dp) + 4 }
+        rows.runningFold(0) { y, row -> y + (if (phone) PhoneTrackDp else row.heightDp) + 4 }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
         val header = if (phone) minOf(140.dp, maxWidth * .32f) else if (dockHeight != null && maxWidth >= 600.dp) 148.dp else if (maxWidth >= 350.dp) 115.dp else 99.dp
@@ -628,7 +628,7 @@ private fun TimelineTrack(
         }
         val recalculate by rememberUpdatedState<(DragCursor) -> ClipDrag> { proposal(it) }
         val focusedIndex = rows.indexOfFirst { it.id == focused }
-        LaunchedEffect(focused, focusedIndex, dockHeight) {
+        LaunchedEffect(focused, focusedIndex, starts, viewport) {
             val index = focusedIndex
             if (index >= 0) {
                 val top = (starts[index] * density).roundToInt()
@@ -1176,28 +1176,41 @@ private fun TimelineClip(
                 }
             }
         }
+        val compactGraphic = row.kind.isGraphic && rowHeight < 56.dp
+        val style = MaterialTheme.typography.labelSmall
+        val caption = when {
+            !labels.showClipNames || visibleWidth < (if (compactGraphic) 64f else 32f) -> null
+            clip.sceneCamera != null || shapeName != null -> {
+                val measurer = rememberTextMeasurer()
+                // Inline captions share the row with the glyph and both trim handles.
+                val inset = if (compactGraphic) 40.dp else 12.dp
+                val available = with(LocalDensity.current) { (visibleWidth.dp - inset).roundToPx() }
+                val shortName = stringResource(if (clip.sceneCamera != null) R.string.home_camera else R.string.shape_track)
+                listOf(name, shortName).firstOrNull { measurer.measure(it, style).size.width <= available }
+            }
+            else -> name
+        }
         if ((row.kind.isGraphic || row.kind == TimelineMedia.Camera) && visibleWidth >= 21f) {
             val glyph = when (row.kind) {
                 TimelineMedia.Shape -> WorkspaceGlyphKind.Shape
                 TimelineMedia.Camera -> WorkspaceGlyphKind.Canvas
                 else -> WorkspaceGlyphKind.Title
             }
-            WorkspaceGlyph(glyph, tint, Modifier.align(Alignment.Center).size(21.dp))
-        }
-        if (labels.showClipNames && visibleWidth >= 32f) {
-            val style = MaterialTheme.typography.labelSmall
-            // Short graphic clips already have a glyph and a full accessibility description.
-            val caption = if (clip.sceneCamera != null || shapeName != null) {
-                val measurer = rememberTextMeasurer()
-                val available = with(LocalDensity.current) { (visibleWidth.dp - 12.dp).roundToPx() }
-                val shortName = stringResource(if (clip.sceneCamera != null) R.string.home_camera else R.string.shape_track)
-                listOf(name, shortName).firstOrNull { measurer.measure(it, style).size.width <= available }
-            } else name
-            if (caption != null) {
-                Text(caption, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = .68f))
-                    .padding(horizontal = 6.dp, vertical = 3.dp), style = style,
-                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (compactGraphic && caption != null) {
+                Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    WorkspaceGlyph(glyph, tint, Modifier.size(16.dp))
+                    Text(caption, style = style, color = TextPrimary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                WorkspaceGlyph(glyph, tint, Modifier.align(Alignment.Center).size(21.dp))
             }
+        }
+        if (!compactGraphic && caption != null) {
+            Text(caption, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = .68f))
+                .padding(horizontal = 6.dp, vertical = 3.dp), style = style,
+                color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (showWaveform) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(waveformHeight)

@@ -15,6 +15,29 @@ class TimelineEditingTest {
     private val base = VideoTimeline(listOf(first, second), layers = listOf(overlay, audio))
 
     @Test
+    fun selectionKeepsExactTimeAndResolvesTheOutPointToTheLastProjectFrame() {
+        val placed = PlacedClip(first, 2_000)
+        assertEquals(2_000L, placed.selectionTime(1_950, 25.0))
+        assertEquals(3_417L, placed.selectionTime(3_417, 25.0))
+        assertEquals(4_999L, placed.selectionTime(4_999, 25.0))
+        assertEquals(4_960L, placed.selectionTime(5_000, 25.0))
+        assertEquals(4_967L, placed.selectionTime(5_000, 30.0))
+        assertEquals(4_999L, placed.selectionTime(5_000, null))
+        assertEquals(2_000L, placed.selectionTime(8_000, 25.0))
+        val short = PlacedClip(first.copy(endMs = 1_005), 2_013)
+        assertEquals(2_013L, short.selectionTime(short.endMs, 25.0))
+    }
+
+    @Test
+    fun onlyCompactTextAndShapeTracksUseTheSmallerHeight() {
+        for (kind in TimelineMedia.entries) for (height in TrackHeight.entries) {
+            val row = TimelineTrackLayer("row", kind, TrackSettings(height = height))
+            val smaller = kind in listOf(TimelineMedia.Text, TimelineMedia.Shape) && height == TrackHeight.Compact
+            assertEquals(if (smaller) 48 else height.dp, row.heightDp)
+        }
+    }
+
+    @Test
     fun moveSnapsEitherEdgeAndKeepsRawTravelOutsideTolerance() {
         val targets = listOf(0L, 2_000L, 4_000L)
         assertEquals(SnapResult(1_000, 2_000), snapTimeline(945, 1_000, targets, 80, 40))

@@ -88,7 +88,6 @@
     <string name="ui_your_subscription_unlocks_every_pro_feature">订阅后即可解锁全部 Pro 功能。</string>
     <string name="ui_make_every_frame_your_own_with_gradelab">用 GradeLab Pro 创建每个框架。</string>
     <string name="ui_pro_camera_recording">Pro 视频录制</string>
-    <string name="ui_record_with_live_lut_previews_and_manual">录制时实时预览 LUT 并手动调节。相机预览和控制仍可免费使用。</string>
     <string name="ui_color_with_character">打造鲜明色彩</string>
     <string name="ui_cinema_dna_reference_matching_premium_looks_and">电影DNA参考匹配,优质外观和自己的LUT</string>
     <string name="ui_a_professional_finish">专业输出品质</string>
@@ -205,7 +204,6 @@
     <string name="ui_stabilize_your_footage_and_export_smoother_video">稳定您的录像,并使用 GradeLab Pro 更顺利的视频出口。</string>
     <string name="ui_adjust_stabilization_and_export_smoother_video_with">调整稳定性和通过 GradeLab Pro 更顺利的视频出口。</string>
     <string name="ui_save_your_grades_as_reusable_presets_with">用 GradeLab Pro 保存您的等级作为可重复使用的预定。</string>
-    <string name="ui_record_with_live_lut_previews_and_manual_alt">记录与现场LUT预览和手动焦点,白平衡和曝光。</string>
     <string name="ui_monitor_your_grade_with_pro_waveform_rgb">通过 Pro 波形、RGB 参赛和 vectorscope 跟踪您的等级。</string>
     <string name="ui_adds_1_s">添加 %1$s</string>
     <string name="ui_this_stock_adds_1_s_separately_from">此胶片会独立于效果滑块添加 %1$s。色彩与褪色效果免费。</string>
@@ -708,7 +706,6 @@
     <string name="camera_mic_denied">微型接入被拒绝,您仍然可以录制无音。</string>
     <string name="camera_front">前置相机</string>
     <string name="camera_rear">后置相机</string>
-    <string name="camera_pro">Pro</string>
     <string name="camera_grid">网格</string>
     <string name="camera_looks">风格</string>
     <string name="camera_look_strength">风格强度</string>
@@ -722,6 +719,12 @@
     <string name="camera_tungsten">钨丝灯</string>
     <string name="camera_white_balance">白平衡</string>
     <string name="camera_auto">自动</string>
+    <string name="camera_reset">重置相机</string>
+    <string name="camera_reset_title">要重置相机吗？</string>
+    <string name="camera_reset_detail">恢复默认镜头、格式、自动控制、风格和辅助线？已保存的片段不受影响。</string>
+    <string name="camera_record_pro">录制需要 Pro</string>
+    <string name="camera_preview_tip">免费试用风格和相机控制。</string>
+    <string name="camera_access_detail">免费试用风格并调整相机设置。升级到 GradeLab Pro 即可录制视频。</string>
     <string name="camera_manual">手动</string>
     <string name="camera_unavailable">不可用</string>
     <string name="camera_manual_unavailable">此镜头支持自动控制。</string>

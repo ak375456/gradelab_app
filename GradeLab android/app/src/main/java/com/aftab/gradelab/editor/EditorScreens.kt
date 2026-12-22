@@ -484,7 +484,7 @@ internal fun EditorScreen(
                 if (tablet != null) {
                     val rowsHeight = remember(state.timeline) {
                         state.timeline?.trackRows()?.filter { it.items.isNotEmpty() }
-                            ?.sumOf { it.settings.height.dp + 4 }?.toFloat() ?: 0f
+                            ?.sumOf { it.heightDp + 4 }?.toFloat() ?: 0f
                     }
                     TabletWorkspace(
                         tablet, maxWidth, maxHeight, video = hasVideo,

@@ -17,7 +17,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.descendants
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -26,9 +29,11 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,7 +47,9 @@ import com.aftab.gradelab.editor.ExportState
 import com.aftab.gradelab.editor.MainTrackId
 import com.aftab.gradelab.editor.ProjectStore
 import com.aftab.gradelab.editor.SavedProject
+import com.aftab.gradelab.editor.ShapeField
 import com.aftab.gradelab.editor.TimelineMedia
+import com.aftab.gradelab.editor.TrackHeight
 import com.aftab.gradelab.editor.VideoAsset
 import com.aftab.gradelab.editor.VideoCodec
 import com.aftab.gradelab.editor.VideoQuality
@@ -66,6 +73,55 @@ class TimelineLayerDragDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
+
+    @Test
+    fun tappingCompactLayersKeepsTheScrubbedFrameAndKeyframesTheShapeEnd() =
+        withProject(twoClips = true) { model, _, _, _ ->
+            // Two shots run for 3.2 s, leaving footage beyond the 3 s graphics.
+            compose.onNode(hasContentDescription(context.getString(R.string.timeline_snap))).performClick()
+            fun compactSelection(): String = compose.runOnIdle {
+                val id = requireNotNull(model.state.selectedClip)
+                val row = requireNotNull(model.state.timeline?.findClip(id)).track
+                model.setTrack(row.id) { it.copy(height = TrackHeight.Compact) }
+                id
+            }
+            compose.runOnIdle { model.addShape() }
+            val shape = compactSelection()
+            compose.runOnIdle { model.addText() }
+            val text = compactSelection()
+            fun scrub(time: Long) = compose.runOnIdle {
+                model.beginScrub()
+                model.scrubTo(time)
+                model.finishActiveScrub()
+            }
+            fun tapGraphic(id: String, expectedTime: Long) {
+                val asset = model.state.assets.getValue(id)
+                val range = context.getString(R.string.clip_range, editTime(0), editTime(3_000))
+                compose.onNode(hasContentDescription("${asset.name}, $range"))
+                    .assertHeightIsEqualTo(48.dp).performTouchInput { click() }
+                compose.runOnIdle {
+                    assertEquals(id, model.state.selectedClip)
+                    assertEquals(expectedTime, model.state.playheadMs)
+                }
+            }
+            scrub(1_240)
+            tapGraphic(shape, 1_240)
+            tapGraphic(text, 1_240)
+            tapGraphic(text, 1_240)
+            compose.onNode(firstClip).performTouchInput { click() }
+            assertEquals(1_240L, model.state.playheadMs)
+            scrub(2_960)
+            tapGraphic(shape, 2_960)
+            scrub(3_000)
+            tapGraphic(shape, 2_960)
+            val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            compose.onNode(tab and hasText(context.getString(R.string.shape_track))).performClick()
+            val action = context.getString(R.string.keyframe_action_label, context.getString(R.string.add_keyframe),
+                context.getString(ShapeField.Scale.label))
+            compose.onNode(hasContentDescription(action)).performScrollTo().assertIsEnabled().performClick()
+            val clip = requireNotNull(model.state.timeline?.findClip(shape)).item.clip
+            assertEquals(2_960L, clip.animation.frames(ShapeField.Scale).single().sourceMs)
+        }
 
     @Test
     fun pinchingTheRulerZoomsBothWaysWithoutChangingTheEdit() =
@@ -367,6 +423,9 @@ class TimelineLayerDragDeviceTest {
             activity = main
             val model = compose.runOnIdle { ViewModelProvider(main)[EditorModel::class.java] }
             val card = hasText(project.name)
+            val skip = hasText(context.getString(R.string.onboarding_skip))
+            compose.waitUntil(15_000) { compose.onAllNodes(card or skip).fetchSemanticsNodes().isNotEmpty() }
+            if (compose.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty()) compose.onNode(skip).performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(card).fetchSemanticsNodes().size == 1 }
             compose.onNode(card).performClick()
             compose.waitUntil(20_000) { model.state.ready && model.state.frameVisible }

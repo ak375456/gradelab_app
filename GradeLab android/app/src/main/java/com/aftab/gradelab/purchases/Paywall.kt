@@ -55,6 +55,8 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
     val uri = LocalUriHandler.current
     val price = store.prices[selection]
     val busy = store.purchasing
+    val cameraDetail = stringResource(R.string.camera_access_detail)
+    val cameraRecording = store.requestedFeature == cameraDetail
     val manage = "https://play.google.com/store/account/subscriptions?sku=${ProBilling.SubscriptionId}&package=${activity.packageName}"
     LaunchedEffect(Unit) { store.refresh() }
     Dialog(onDismissRequest = { if (!busy) dismiss() }, properties = DialogProperties(
@@ -79,14 +81,20 @@ internal fun Paywall(activity: Activity, store: ProBilling, dismiss: () -> Unit)
                             Comparison(Modifier.fillMaxWidth().heightIn(max = heroHeight).aspectRatio(1.5f))
                             Text(stringResource(R.string.ui_drag_to_compare_every_look_in_gradelab), color = Secondary,
                                 fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                            Text(if (store.hasPro) stringResource(R.string.ui_you_re_ready_to_create) else stringResource(R.string.ui_your_color_without_limits),
+                            Text(stringResource(when {
+                                store.hasPro -> R.string.ui_you_re_ready_to_create
+                                cameraRecording -> R.string.camera_record_pro
+                                else -> R.string.ui_your_color_without_limits
+                            }),
                                 color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, lineHeight = 37.sp)
                             Text(if (store.hasPro && store.hasLifetime) stringResource(R.string.ui_lifetime_pro_is_yours_thank_you_for)
                                 else if (store.hasPro && store.hasSubscription) stringResource(R.string.ui_your_subscription_unlocks_every_pro_feature)
                                 else store.requestedFeature ?: stringResource(R.string.ui_make_every_frame_your_own_with_gradelab), color = Secondary, fontSize = 16.sp)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Benefit(WorkspaceGlyphKind.Photo, stringResource(R.string.ui_pro_camera_recording), stringResource(R.string.ui_record_with_live_lut_previews_and_manual))
+                            if (!cameraRecording) {
+                                Benefit(WorkspaceGlyphKind.Photo, stringResource(R.string.ui_pro_camera_recording), cameraDetail)
+                            }
                             Benefit(WorkspaceGlyphKind.Look, stringResource(R.string.ui_color_with_character), stringResource(R.string.ui_cinema_dna_reference_matching_premium_looks_and))
                             Benefit(WorkspaceGlyphKind.Timeline, stringResource(R.string.ui_a_professional_finish), stringResource(R.string.ui_4k_and_original_resolution_export_your_own))
                             Benefit(WorkspaceGlyphKind.Title, stringResource(R.string.ui_make_it_personal), stringResource(R.string.ui_import_custom_fonts_for_your_titles))

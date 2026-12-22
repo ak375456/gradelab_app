@@ -1345,11 +1345,17 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     fun selectClip(id: String) {
         if (!state.ready || state.importing) return
         val item = history.current.timeline?.findClip(id)?.item ?: return
-        pause()
-        commitGrade()
-        state = state.copy(selectedClip = id, grade = item.clip.gradeAt(0))
-        player?.seekTo(item.timeMs)
-        publishPosition(item.timeMs)
+        holdTimelinePlayback()
+        selectPausedClip(item)
+    }
+
+    private fun selectPausedClip(item: PlacedClip) {
+        val time = item.selectionTime(state.playheadMs, state.videoCanvas?.exportFps)
+        state = state.copy(selectedClip = item.clip.id, grade = item.clip.gradeAt(time - item.timeMs))
+        if (time != state.playheadMs) {
+            player?.seekTo(time)
+            publishPosition(time)
+        }
     }
 
     fun holdTimelinePlayback() {
@@ -1848,10 +1854,10 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         if (!state.ready || state.importing) return
         val row = timeline.trackRows().firstOrNull { it.id == id } ?: return
         holdTimelinePlayback()
-        val time = state.playheadMs.coerceAtMost((timeline.durationMs - 1).coerceAtLeast(0))
-        // Changing layers at the playhead must not jump to the start of the clip.
-        val item = row.items.firstOrNull { it.contains(time) } ?: return
-        state = state.copy(selectedClip = item.clip.id, grade = item.clip.gradeAt(time - item.timeMs))
+        val time = state.playheadMs
+        val item = row.items.firstOrNull { it.contains(time) }
+            ?: row.items.firstOrNull { it.endMs == time } ?: return
+        selectPausedClip(item)
     }
 
     fun moveLayer(id: String, direction: Int) = editTimeline { it.moveLayer(id, direction) }

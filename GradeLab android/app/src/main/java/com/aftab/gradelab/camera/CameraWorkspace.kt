@@ -36,11 +36,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,9 +51,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -78,9 +82,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -88,14 +94,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aftab.gradelab.R
+import com.aftab.gradelab.purchases.ProBilling
 import com.aftab.gradelab.editor.BundledLook
 import com.aftab.gradelab.editor.CameraTake
 import com.aftab.gradelab.editor.EditorModel
@@ -111,6 +121,7 @@ import com.aftab.gradelab.editor.WorkspaceGlyphKind
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
+import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 import java.util.UUID
 import kotlin.math.abs
@@ -134,6 +145,8 @@ private val CameraControlsSaver = listSaver<CameraControls, Any?>(
 @Composable
 internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, close: () -> Unit) {
     val context = activity.applicationContext
+    val billing = remember(context) { ProBilling.get(context) }
+    var confirmReset by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val lookLibrary = remember(context) { LookLibrary(context) }
     val looks by produceState(emptyList<CameraLook>(), lookLibrary) {
@@ -151,7 +164,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     val zoomTouch = remember { CameraZoomTouch() }
     var clean by rememberSaveable { mutableStateOf(false) }
     var formatRequest by rememberSaveable { mutableStateOf<String?>(null) }
-    var quality by rememberSaveable { mutableStateOf(CameraQuality.High) }
+    var preferredQuality by rememberSaveable { mutableStateOf(CameraQuality.High) }
     var angleMode by rememberSaveable { mutableStateOf(false) }
     var relativeAngle by rememberSaveable { mutableStateOf<Int?>(null) }
     var flicker by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -176,6 +189,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     var foreground by remember { mutableStateOf(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     var texture by remember { mutableStateOf<SurfaceTexture?>(null) }
     var camera by remember { mutableStateOf(CameraCaptureState()) }
+    val quality = camera.info?.qualities?.minByOrNull { abs(it.ordinal - preferredQuality.ordinal) } ?: preferredQuality
     // Only restore on activity recreation. Lens switches still start with the new lens defaults.
     var lastControls by rememberSaveable(front, stateSaver = CameraControlsSaver) { mutableStateOf(CameraControls()) }
     var restoreControls by remember { mutableStateOf(lastControls != CameraControls()) }
@@ -233,17 +247,19 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     }
     var startAfterMicPermission by remember { mutableStateOf(false) }
 
+    fun canStartRecording() = billing.requirePro(context.getString(R.string.camera_access_detail))
+
     fun startRecording(withMic: Boolean) {
         if (preparing || activeTake != null || camera.phase != CameraPhase.Ready || takeReady != null) return
-        if (!com.aftab.gradelab.purchases.ProBilling.get(context).requirePro(
-                context.getString(R.string.ui_record_with_live_lut_previews_and_manual_alt))) return
+        if (!canStartRecording()) return
+        seconds = 0
         preparing = true
         panel = null
         startFailed = false
         scope.launch {
             try {
                 val take = model.prepareCameraTake(look, intensity, saturation, vibrance, camera.info?.format?.codec?.proRes != null)
-                if (!foreground || camera.phase != CameraPhase.Ready) {
+                if (!foreground || camera.phase != CameraPhase.Ready || !canStartRecording()) {
                     model.recoverCameraTakes()
                     return@launch
                 }
@@ -329,6 +345,21 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     val busy = starting || recording || finishing
     val ready = camera.phase == CameraPhase.Ready && !preparing && activeTake == null && takeReady == null
     val canAdjust = ready || recording
+    val locked = !billing.hasPro && !busy
+    val hintPrefs = remember(context) { context.getSharedPreferences("camera_hints", Context.MODE_PRIVATE) }
+    val accessibility = LocalAccessibilityManager.current
+    var showRecordingHint by remember { mutableStateOf(false) }
+    val canShowHint = ready && locked && !billing.checkingAccess && !clean && panel == null &&
+        !confirmReset && billing.requestedFeature == null && foreground
+    LaunchedEffect(canShowHint) {
+        showRecordingHint = false
+        if (canShowHint && !hintPrefs.getBoolean("recording_pro", false)) {
+            hintPrefs.edit().putBoolean("recording_pro", true).apply()
+            showRecordingHint = true
+            delay(accessibility?.calculateRecommendedTimeoutMillis(7_000, containsText = true, containsControls = true) ?: 7_000)
+            showRecordingHint = false
+        }
+    }
     val audio = if (recording) camera.recordingWithAudio else micGranted && !muteMic
     val scopeVisible = showCamera && guides.scope && !clean && (panel == null || panel == CameraTool.Scope)
     SideEffect {
@@ -359,6 +390,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
     fun toggleRecording() {
         if (recording) capture.stopRecording()
         else if (!muteMic && !micGranted) {
+            if (!canStartRecording()) return
             startAfterMicPermission = true
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         } else startRecording(withMic = audio)
@@ -417,6 +449,40 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
         }
     }
 
+    if (confirmReset && ready) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.camera_reset_title)) },
+            text = { Text(stringResource(R.string.camera_reset_detail)) },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    if (!ready) return@TextButton
+                    panel = null
+                    pro = false
+                    lookKey = null
+                    lookSearch = ""
+                    intensity = 100
+                    saturation = 0
+                    vibrance = 0
+                    guides = CameraGuides()
+                    angleMode = false
+                    relativeAngle = null
+                    flicker = null
+                    preferredQuality = CameraQuality.High
+                    restoreControls = false
+                    lastControls = CameraControls()
+                    capture.resetControls()
+                    front = false
+                    formatRequest = null
+                }) { Text(stringResource(R.string.reset)) }
+            },
+        )
+    }
+
     fun dismiss() { panel = null }
     fun open(tool: CameraTool) { panel = tool }
     val root = Modifier.fillMaxSize().background(Background).safeDrawingPadding()
@@ -465,7 +531,8 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
                 CameraHeader(info, pro, busy || takeReady != null,
                     thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE,
                     thermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL,
-                    close, { pro = it; dismiss() }, ::open, { dismiss(); clean = true })
+                    ready, { confirmReset = true }, close, { showRecordingHint = false; pro = it; dismiss() },
+                    ::open, { dismiss(); clean = true })
             }, viewer = viewer, tools = {
                 when (val tool = panel) {
                     null, CameraTool.Zoom -> Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -475,7 +542,8 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
                             }, { open(CameraTool.Lens) }, ::dismiss)
                         } else CameraQuickTools(ready, canAdjust, look != Look.None || saturation != 0 || vibrance != 0,
                             camera.controls.zoom, guides, { scopeFrame.value }, ::open)
-                        CameraDashboard(camera, pro, canAdjust, { panel = it })
+                        if (showRecordingHint) CameraRecordingHint { showRecordingHint = false }
+                        else CameraDashboard(camera, pro, canAdjust, { panel = it })
                     }
                     is CameraAdjustment -> CameraManualDrawer(camera, tool, canAdjust, angleMode, { angleMode = it },
                         relativeAngle, { relativeAngle = it }, flicker, { flicker = it }, capture::setControls, ::dismiss,
@@ -484,7 +552,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
                     CameraTool.Scope -> CameraScopeCard(scopeFrame.value, guides, true, ::dismiss,
                         { open(CameraTool.Guides) }, Modifier.fillMaxSize())
                     CameraTool.Format -> if (info != null) CameraFormatPanel(info, quality, camera.controls.stabilization,
-                        ::switchFormat, { quality = it }, { capture.setControls(camera.controls.copy(stabilization = it)) }, ::dismiss)
+                        ::switchFormat, { preferredQuality = it }, { capture.setControls(camera.controls.copy(stabilization = it)) }, ::dismiss)
                     CameraTool.Looks -> CameraLookPicker(looks, look, lookSearch, { lookSearch = it }, intensity, saturation,
                         vibrance, { intensity = it }, { saturation = it }, { vibrance = it }, { lookKey = encodeCameraLook(it) }, ::dismiss)
                     CameraTool.Lens -> CameraToolRows(::dismiss, { CameraToolTitle(R.string.camera_lens) }) {
@@ -514,6 +582,11 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
                     CameraTool.Storage, CameraTool.Heat -> CameraToolRows(::dismiss, {
                         CameraToolTitle(if (tool == CameraTool.Storage) R.string.camera_storage_title else R.string.camera_heat)
                     }) {
+                        if (tool == CameraTool.Storage && remaining != null) {
+                            val minutes = remaining / 60
+                            Text(if (minutes < 60) stringResource(R.string.camera_storage_minutes, minutes)
+                                else stringResource(R.string.camera_storage_time, minutes / 60, minutes % 60))
+                        }
                         Text(stringResource(when {
                             tool == CameraTool.Storage -> R.string.camera_storage_detail
                             thermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL -> R.string.camera_heat_critical
@@ -528,7 +601,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CameraIcon(WorkspaceGlyphKind.Eye, R.string.camera_show_controls) { clean = false }
                         if (recording) Text(cameraElapsed(seconds), color = RecordRed, fontFamily = FontFamily.Monospace)
-                        CameraRecordControl(recording, starting, finishing, ready, ::toggleRecording)
+                        CameraRecordControl(recording, starting, finishing, ready, locked, ::toggleRecording)
                     }
                 } else Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -538,7 +611,7 @@ internal fun CameraWorkspace(activity: ComponentActivity, model: EditorModel, cl
                             if (!audio && ready) toggleMic() else open(CameraTool.Audio)
                         }, Modifier.fillMaxWidth())
                     }
-                    CameraRecordControl(recording, starting, finishing, ready, ::toggleRecording)
+                    CameraRecordControl(recording, starting, finishing, ready, locked, ::toggleRecording)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         if (!clean) CameraCapacity(freeBytes, remaining, { open(CameraTool.Storage) },
                             elapsed = if (recording) cameraElapsed(seconds) else null)
@@ -671,7 +744,29 @@ internal fun CameraIcon(
 }
 
 @Composable
-private fun CameraRecordControl(recording: Boolean, starting: Boolean, finishing: Boolean, ready: Boolean, click: () -> Unit) {
+private fun CameraRecordingHint(dismiss: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+            .size(14.dp).rotate(45f).background(TextPrimary))
+        Row(Modifier.widthIn(max = 310.dp).fillMaxWidth().height(48.dp)
+            .background(TextPrimary, RoundedCornerShape(14.dp)).padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.camera_record_pro), color = Background, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, lineHeight = 18.sp, autoSize = TextAutoSize.StepBased(10.sp, 14.sp))
+                Text(stringResource(R.string.camera_preview_tip), color = Background, maxLines = 1,
+                    lineHeight = 16.sp, autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+            }
+            IconButton(onClick = dismiss) {
+                Icon(Icons.Default.Close, stringResource(R.string.close), Modifier.size(18.dp), tint = Background)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraRecordControl(recording: Boolean, starting: Boolean, finishing: Boolean, ready: Boolean, locked: Boolean, click: () -> Unit) {
+    val lockLabel = stringResource(R.string.camera_record_pro)
     val description = stringResource(when {
         finishing -> R.string.camera_record_finishing
         starting -> R.string.camera_record_starting
@@ -681,13 +776,17 @@ private fun CameraRecordControl(recording: Boolean, starting: Boolean, finishing
     Box(
         Modifier.size(74.dp).padding(3.dp).border(2.dp, if (recording || ready) Color.White else Outline, CircleShape)
             .clip(CircleShape).clickable(enabled = ready || recording, role = Role.Button, onClick = click)
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                if (locked) stateDescription = lockLabel
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (starting || finishing) CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
         else Box(Modifier.size(if (recording) 26.dp else 54.dp).background(
             if (ready || recording) RecordRed else Outline, if (recording) RoundedCornerShape(5.dp) else CircleShape,
         ))
+        if (locked) Icon(Icons.Default.Lock, contentDescription = null, Modifier.size(25.dp), tint = Background)
     }
 }
 

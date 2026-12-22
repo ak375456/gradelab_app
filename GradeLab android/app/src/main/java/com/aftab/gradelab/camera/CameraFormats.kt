@@ -94,6 +94,7 @@ internal class CameraLens(
     format: CameraVideoFormat,
     val previewSize: Size,
     private val formats: List<CameraVideoFormat>,
+    private val qualities: Map<CameraVideoFormat, List<CameraQuality>>,
 ) {
     var format = format
         private set
@@ -179,7 +180,7 @@ internal class CameraLens(
     fun info(displayRotation: Int) = CameraInfo(
         size.width, size.height, fps, cameraOutputRotation(sensorOrientation, displayRotation, front),
         front, hasFront, hasBack, iso.takeIf { shutter != null }, shutter, focus, whiteBalance, canTapFocus,
-        previewSize.width, previewSize.height, formats, format, evRange, evStep, zoom, canStabilize,
+        previewSize.width, previewSize.height, formats, format, qualities[format].orEmpty(), evRange, evStep, zoom, canStabilize,
         tint, previewProfile,
     )
 
@@ -279,7 +280,8 @@ internal fun selectCameraLens(manager: CameraManager, front: Boolean, requestedF
     val back = cameras.any { it.third == CameraCharacteristics.LENS_FACING_BACK }
     val selfie = cameras.any { it.third == CameraCharacteristics.LENS_FACING_FRONT }
     val requested = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
-    val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder }
+    val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+    val codecs = codecList.codecInfos.filter { it.isEncoder }
     val platformCodecs = CameraCodec.entries.filter { it.proRes == null }
     val encoders = platformCodecs.associateWith { codec ->
         codecs.filter { info -> codec.mime in info.supportedTypes }.mapNotNull { info ->
@@ -355,7 +357,18 @@ internal fun selectCameraLens(manager: CameraManager, front: Boolean, requestedF
                 }
             }
         }
-        val ordered = options.distinctBy { it.format }.sortedWith(
+        // Size/rate checks alone can advertise a stream that cannot be encoded
+        // with our surface, color tags and bitrate. Probe exactly what Record uses.
+        val qualities = mutableMapOf<CameraVideoFormat, List<CameraQuality>>()
+        val ordered = options.distinctBy { it.format }.filter { stream ->
+            val format = stream.format
+            if (format.codec.proRes != null) return@filter true
+            val supported = CameraQuality.entries.filter { quality ->
+                runCatching { codecList.findEncoderForFormat(format.encoderFormat(quality)) }.getOrNull() != null
+            }
+            if (supported.isNotEmpty()) qualities[format] = supported
+            supported.isNotEmpty()
+        }.sortedWith(
             compareByDescending<CameraStream> { it.format.width * it.format.height }
                 .thenBy { it.format.fps }.thenBy { it.format.profile.ordinal }.thenBy { it.format.codec.ordinal },
         )
@@ -374,7 +387,7 @@ internal fun selectCameraLens(manager: CameraManager, front: Boolean, requestedF
         if (preferred != null) {
             val format = preferred.format
             return CameraLens(id, characteristics, Size(format.width, format.height), format.fps, preferred.range,
-                selfie, back, format, preferred.preview, ordered.map { it.format })
+                selfie, back, format, preferred.preview, ordered.map { it.format }, qualities)
         }
     }
     return null

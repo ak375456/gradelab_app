@@ -472,7 +472,6 @@
     <string name="camera_mic_denied">Microphone access was denied. You can still record without sound.</string>
     <string name="camera_front">Front camera</string>
     <string name="camera_rear">Rear camera</string>
-    <string name="camera_pro">Pro</string>
     <string name="camera_grid">Grid</string>
     <string name="camera_looks">Looks</string>
     <string name="camera_look_strength">Look strength</string>
@@ -486,6 +485,12 @@
     <string name="camera_tungsten">Tungsten</string>
     <string name="camera_white_balance">White balance</string>
     <string name="camera_auto">Auto</string>
+    <string name="camera_reset">Reset camera</string>
+    <string name="camera_reset_title">Reset camera?</string>
+    <string name="camera_reset_detail">Restore the default lens, format, automatic controls, look and guides? Saved clips won’t change.</string>
+    <string name="camera_record_pro">Recording requires Pro</string>
+    <string name="camera_preview_tip">Try looks and controls for free.</string>
+    <string name="camera_access_detail">Try looks and adjust camera controls for free. Upgrade to GradeLab Pro to record video.</string>
     <string name="camera_manual">Manual</string>
     <string name="camera_unavailable">Unavailable</string>
     <string name="camera_manual_unavailable">This lens supports automatic control here.</string>

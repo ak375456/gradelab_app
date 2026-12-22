@@ -287,15 +287,18 @@ internal fun TrackHeader(
                     row.kind == TimelineMedia.Shape -> stringResource(R.string.shape_track)
                     else -> title
                 }
-                val visibleTitle = if (measurer.measure(title, titleStyle).size.width <= constraints.maxWidth) title else shortTitle
-                val clock = timelineClock(row.endMs, tenths = row.endMs % 1000L != 0L)
-                val compact = stringResource(R.string.timeline_track_summary, clipCount, clock)
-                val visibleSummary = listOf(summary, compact, "$count · $clock", clock).firstOrNull {
-                    measurer.measure(it, detailStyle).size.width <= constraints.maxWidth
-                } ?: count.toString()
+                val availableWidth = constraints.maxWidth
+                val visibleTitle = if (measurer.measure(title, titleStyle).size.width <= availableWidth) title else shortTitle
                 Column(Modifier.clearAndSetSemantics { contentDescription = "$title, $summary" }) {
                     Text(visibleTitle, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(visibleSummary, style = detailStyle, color = TextSecondary, maxLines = 1)
+                    if (!row.compactGraphic) {
+                        val clock = timelineClock(row.endMs, tenths = row.endMs % 1000L != 0L)
+                        val compact = stringResource(R.string.timeline_track_summary, clipCount, clock)
+                        val visibleSummary = listOf(summary, compact, "$count · $clock", clock).firstOrNull {
+                            measurer.measure(it, detailStyle).size.width <= availableWidth
+                        } ?: count.toString()
+                        Text(visibleSummary, style = detailStyle, color = TextSecondary, maxLines = 1)
+                    }
                 }
             }
         }
@@ -313,11 +316,13 @@ internal fun TrackHeader(
                 focus()
                 model.setTrack(row.id) { it.copy(hidden = !it.hidden) }
             }
-            TrackButton(if (settings.muted) WorkspaceGlyphKind.VolumeOff else WorkspaceGlyphKind.Volume,
-                stringResource(if (settings.muted) R.string.timeline_unmute_track else R.string.timeline_mute_track),
-                settings.muted, enabled && !settings.locked && canCarryAudio, Modifier.weight(1f)) {
-                focus()
-                model.setTrack(row.id) { it.copy(muted = !it.muted) }
+            if (!row.compactGraphic) {
+                TrackButton(if (settings.muted) WorkspaceGlyphKind.VolumeOff else WorkspaceGlyphKind.Volume,
+                    stringResource(if (settings.muted) R.string.timeline_unmute_track else R.string.timeline_mute_track),
+                    settings.muted, enabled && !settings.locked && canCarryAudio, Modifier.weight(1f)) {
+                    focus()
+                    model.setTrack(row.id) { it.copy(muted = !it.muted) }
+                }
             }
             Box(Modifier.weight(1f)) {
                 TrackButton(WorkspaceGlyphKind.More, stringResource(R.string.timeline_track_options), false,
