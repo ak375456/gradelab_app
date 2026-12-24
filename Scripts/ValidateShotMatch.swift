@@ -79,14 +79,14 @@ struct ValidateShotMatch {
             SIMD3(0.12, 0.09, 0.30), SIMD3(0.50, 0.50, 0.50)
         ]
 
-        func onGPU(_ settings: GradeSettings) throws -> [SIMD3<Float>] {
-            let count = encodedInputs.count
+        func onGPU(_ settings: GradeSettings, inputs: [SIMD3<Float>] = encodedInputs) throws -> [SIMD3<Float>] {
+            let count = inputs.count
             let inBuffer = device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride,
                                              options: .storageModeShared)!
             let outBuffer = device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride,
                                               options: .storageModeShared)!
             let pointer = inBuffer.contents().assumingMemoryBound(to: SIMD4<Float>.self)
-            for (index, colour) in encodedInputs.enumerated() {
+            for (index, colour) in inputs.enumerated() {
                 pointer[index] = SIMD4(colour.x, colour.y, colour.z, 1)
             }
             var uniforms = GradeUniforms(settings: settings, bypass: false)
@@ -105,6 +105,23 @@ struct ValidateShotMatch {
             let result = outBuffer.contents().assumingMemoryBound(to: SIMD4<Float>.self)
             return (0..<count).map { SIMD3(result[$0].x, result[$0].y, result[$0].z) }
         }
+
+        // A 55% Rec.709 sky used to miss both controls almost entirely.
+        let ramp = (0...100).map { SIMD3<Float>(repeating: Float($0) / 100) }
+        for parameter in [GradeParameter.highlights, .whites] {
+            var grade = GradeSettings.neutral
+            grade[keyPath: parameter.keyPath] = -100
+            let down = try onGPU(grade, inputs: ramp)
+            grade[keyPath: parameter.keyPath] = 100
+            let up = try onGPU(grade, inputs: ramp)
+            check("\(parameter) moves flat skies in both directions",
+                  down[55].x < 0.53 && up[55].x > 0.57,
+                  String(format: "0.55 -> %.3f / %.3f", down[55].x, up[55].x))
+            check("\(parameter) protects shadows", abs(up[20].x - down[20].x) < 0.001)
+        }
+        let compressed = try onGPU(GradeSettings(highlights: -100, whites: -100), inputs: ramp)
+        check("combined highlight recovery preserves tone order",
+              zip(compressed, compressed.dropFirst()).allSatisfy { $0.x < $1.x })
 
         func onCPU(_ adjustment: ShotMatchAdjustment) -> [SIMD3<Float>] {
             var transform = ShotMatchTransform.neutral

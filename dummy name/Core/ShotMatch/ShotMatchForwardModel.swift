@@ -174,17 +174,20 @@ enum ShotMatchForwardModel {
                 || transform.whites != 0 || transform.blacks != 0 else { return color }
         let luma = max(ShotMatchColor.luminance(color), 0)
         let shadowMask = 1 - ShotMatchColor.smoothstep(0.08, 0.50, luma)
-        let highlightMask = ShotMatchColor.smoothstep(0.32, 1.0, luma)
         let blackMask = 1 - ShotMatchColor.smoothstep(0.0, 0.18, luma)
-        // Keep this byte-for-byte equivalent to applyGradeCore: Whites begins
-        // in the upper visible range, rather than above the levels most Log
-        // footage ever reaches, and has enough travel to act as a white-point
-        // control instead of an imperceptible specular trim.
-        let whiteMask = ShotMatchColor.smoothstep(0.25, 1.0, luma)
+        // Mirror upperToneRamp and applyTonalRange in Shaders.metal.
+        func upperToneRamp(_ start: Float, _ width: Float) -> Float {
+            let x = max(luma - start, 0)
+            let knee = min(x, width)
+            return x - knee + 0.5 * knee * knee / width
+        }
+        let highlights = upperToneRamp(0.10, 0.08) / 0.86
+        let whites = min(upperToneRamp(0.18, 0.04) / 0.80, 1)
+        let whiteShift = transform.whites + min(transform.highlights, 0) * min(transform.whites, 0) * 0.65
         let delta = transform.shadows * shadowMask * max(luma, 0.035) * 0.75
-            + transform.highlights * highlightMask * max(luma, 0.08) * 0.65
+            + transform.highlights * highlights * 0.65
             + transform.blacks * blackMask * 0.045
-            + transform.whites * whiteMask * 0.25
+            + whiteShift * whites * 0.25
         let adjusted = max(luma + delta, 0)
         // `preserveHueLuminance`: the correction is a change of brightness, so
         // it scales the colour rather than being added to it, and the hue and

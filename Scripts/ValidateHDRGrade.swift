@@ -141,6 +141,16 @@ struct ValidateHDRGrade {
         precondition(neutralWorst < 0.01, "neutral grade drifted by \(neutralWorst)")
         print(String(format: "PASS neutral grade is identity: max error %.6f", neutralWorst))
 
+        for parameter in [GradeParameter.highlights, .whites] {
+            var grade = GradeSettings.neutral
+            let tones = [SIMD3<Float>(repeating: 0.30), SIMD3<Float>(repeating: 2.0)]
+            grade[keyPath: parameter.keyPath] = -100
+            let down = try run(tones, grade: grade, stage: 0)
+            grade[keyPath: parameter.keyPath] = 100
+            let up = try run(tones, grade: grade, stage: 0)
+            // Flat upper tones and specular values must both respond.
+            precondition(down[0].x < 0.28 && up[0].x > 0.32 && down[1].x < 2 && up[1].x > 2)
+        }
         // 4 - THE point of the exercise: highlights above diffuse white survive
         // the whole grading chain instead of being clamped to 1.0.
         var settings = GradeSettings.neutral
@@ -197,7 +207,7 @@ struct ValidateHDRGrade {
         // A real look must change the image, keep highlights above white, and
         // join continuously at diffuse white.
         let cube = try CubeLUTParser().parse(
-            contentsOf: URL(fileURLWithPath: "dummy name/Resources/LUTs/Warm_Cinema.cube")
+            contentsOf: URL(fileURLWithPath: "LUTSources/Warm_Cinema.cube")
         )
         let warm = try LUTTextureFactory.makeTexture(from: cube, device: device)
         let looked = try run(samples, grade: lookSettings, stage: 4, lut: warm)

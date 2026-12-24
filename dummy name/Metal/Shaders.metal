@@ -828,6 +828,34 @@ inline float gradeMaskWeight(float2 uv, constant GradeUniforms &grade) {
     return softShapeMaskWeight(uv, grade.gradeMaskA, grade.gradeMaskB);
 }
 
+// A quadratic knee joins a linear ramp without a slope discontinuity.
+// A smoothstep all the way to diffuse white barely selects flat skies.
+inline float upperToneRamp(float luma, float start, float width) {
+    float x = max(luma - start, 0.0);
+    float knee = min(x, width);
+    return x - knee + 0.5 * knee * knee / width;
+}
+
+inline float3 applyTonalRange(float3 color, float luma, float4 lightA, float4 lightB) {
+    float shadowMask = 1.0 - smoothstep(0.08, 0.50, luma);
+    float blackMask = 1.0 - smoothstep(0.0, 0.18, luma);
+    // Normalize at diffuse white. Highlights keeps scaling above white in
+    // HDR. Whites leaves 18% grey fixed and caps its shift at diffuse white.
+    float highlights = upperToneRamp(luma, 0.10, 0.08) / 0.86;
+    float whites = min(upperToneRamp(luma, 0.18, 0.04) / 0.80, 1.0);
+    // Compress negative Whites with negative Highlights to avoid reversing
+    // the brightness order when both sliders are pulled all the way down.
+    float whiteShift = lightB.x + min(lightA.z, 0.0) * min(lightB.x, 0.0) * 0.65;
+    float tonalDelta = lightA.w * shadowMask * max(luma, 0.035) * 0.75
+        + lightA.z * highlights * 0.65
+        + lightB.y * blackMask * 0.045
+        + whiteShift * whites * 0.25;
+    float adjustedLuma = max(luma + tonalDelta, 0.0);
+    return luma > 0.00001
+        ? preserveHueLuminance(color, luma, adjustedLuma)
+        : float3(adjustedLuma);
+}
+
 // The grade splits in two on purpose.
 //
 // `applyGradeCore` is every stage that depends only on the pixel's colour:
@@ -856,24 +884,7 @@ inline float3 applyGradeCore(float3 encodedRGB,
     color *= exp2(grade.lightA.x);
 
     float luma = max(luminance709(color), 0.0);
-    float shadowMask = 1.0 - smoothstep(0.08, 0.50, luma);
-    float highlightMask = smoothstep(0.32, 1.0, luma);
-    float blackMask = 1.0 - smoothstep(0.0, 0.18, luma);
-    // Whites is a white-point control, not a specular-only control. Starting
-    // at 0.62 in linear light meant a pixel had to be above roughly 81% in the
-    // visible Rec.709 signal before it participated at all. Flat and Log
-    // pictures commonly never reach that level, so the slider appeared dead.
-    // Begin at 0.25 linear (about 54% encoded), but ease in slowly enough that
-    // middle grey remains fixed.
-    float whiteMask = smoothstep(0.25, 1.0, luma);
-    float tonalDelta = grade.lightA.w * shadowMask * max(luma, 0.035) * 0.75
-        + grade.lightA.z * highlightMask * max(luma, 0.08) * 0.65
-        + grade.lightB.y * blackMask * 0.045
-        + grade.lightB.x * whiteMask * 0.25;
-    float adjustedLuma = max(luma + tonalDelta, 0.0);
-    color = luma > 0.00001
-        ? preserveHueLuminance(color, luma, adjustedLuma)
-        : float3(adjustedLuma);
+    color = applyTonalRange(color, luma, grade.lightA, grade.lightB);
 
     // Contrast pivots around photographic middle gray (18%) in linear light.
     float contrastSlope = exp2(grade.lightA.y * 0.85);
@@ -1266,20 +1277,7 @@ inline float3 applyGradeCoreHDR(float3 working,
     // thresholds keep their meaning. Highlights above 1.0 sit at the top of the
     // highlight mask rather than being clipped into it.
     float luma = max(luminanceBT2020(color), 0.0);
-    float shadowMask = 1.0 - smoothstep(0.08, 0.50, luma);
-    float highlightMask = smoothstep(0.32, 1.0, luma);
-    float blackMask = 1.0 - smoothstep(0.0, 0.18, luma);
-    // Match the SDR white-point response above. Working values above diffuse
-    // white naturally stay fully selected rather than being clipped first.
-    float whiteMask = smoothstep(0.25, 1.0, luma);
-    float tonalDelta = grade.lightA.w * shadowMask * max(luma, 0.035) * 0.75
-        + grade.lightA.z * highlightMask * max(luma, 0.08) * 0.65
-        + grade.lightB.y * blackMask * 0.045
-        + grade.lightB.x * whiteMask * 0.25;
-    float adjustedLuma = max(luma + tonalDelta, 0.0);
-    color = luma > 0.00001
-        ? preserveHueLuminance(color, luma, adjustedLuma)
-        : float3(adjustedLuma);
+    color = applyTonalRange(color, luma, grade.lightA, grade.lightB);
 
     // Contrast pivots on photographic middle grey in linear light, exactly as
     // the SDR path does. No clamp to zero: negatives are wide-gamut colour.
