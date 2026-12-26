@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.annotation.OptIn
 import androidx.core.content.edit
 import androidx.core.graphics.get
@@ -335,7 +336,41 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     var scrubPosition by mutableStateOf<Long?>(null)
         private set
     private val timelineMediaIdle by derivedStateOf { scrubPosition == null }
-    private var lastPreviewSeekMs: Long? = null
+    private var scrubPreview: ScrubPreview? = null
+    private var scrubFrames: ScrubFrames? = null
+    var scrubImage by mutableStateOf<ImageBitmap?>(null)
+        private set
+    private val clearScrubImage = Runnable { scrubImage = null }
+    private val settleScrub = Runnable {
+        scrubPosition?.let { scrubPreview?.request(it) }
+        // A same-frame seek may not generate another rendered-frame callback.
+        main.postDelayed(clearScrubImage, 750)
+    }
+
+    suspend fun prepareScrubFrames(asset: VideoAsset?) {
+        if (asset == null) {
+            scrubFrames = null
+            return
+        }
+        val clip = state.timeline?.clips?.singleOrNull() ?: return
+        val sourceMs = clip.sourceTimeAt(state.playheadMs)
+        val existing = scrubFrames
+        if (existing?.asset == asset && existing.at(sourceMs) != null) return
+        val frames = ScrubFrames(asset, sourceMs)
+        scrubFrames = frames
+        try {
+            val uri = withContext(Dispatchers.IO) { store.videoUri(asset) }
+            frames.fill(context, uri)
+        } catch (cancelled: CancellationException) {
+            // Don't mistake an interrupted warm-up for a complete window on pause.
+            if (scrubFrames === frames) scrubFrames = null
+            throw cancelled
+        } catch (error: java.io.IOException) {
+            Log.d(TAG, "Scrub samples unavailable", error)
+        }
+    }
+
+    @Volatile private var scrubSeekMs: Long? = null
     @Volatile private var inspectionFraming = PreviewViewport()
     private var comparePinned = false
     private var compareHeld = false
@@ -363,17 +398,6 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
             Log.w(TAG, "Could not refresh the paused compositing preview", error)
         }
     }
-    private val seekScrubPreview = Runnable {
-        val target = scrubPosition ?: return@Runnable
-        val player = preview ?: return@Runnable
-        val seekTime = target.coerceAtMost((state.durationMs - 1).coerceAtLeast(0))
-        if (player.playerError == null && seekTime != lastPreviewSeekMs) {
-            lastPreviewSeekMs = seekTime
-            player.seekTo(seekTime)
-        }
-        publishPosition(target)
-    }
-
     private val restorePausedPreview = Runnable {
         val player = preview ?: return@Runnable
         if ((previewLongEdge != null || playerUsesCenteredNoise) && scrubPosition == null && player.playerError == null &&
@@ -418,10 +442,9 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     private val playbackListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (player !== this@EditorModel.player) return
-            state = state.copy(
-                ready = state.durationMs > 0 && player.playbackState != Player.STATE_IDLE && player.playerError == null,
-                playing = player.playerError == null && player.playWhenReady && player.playbackState != Player.STATE_ENDED,
-            )
+            val ready = state.durationMs > 0 && player.playbackState != Player.STATE_IDLE && player.playerError == null
+            val playing = player.playerError == null && player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            if (state.ready != ready || state.playing != playing) state = state.copy(ready = ready, playing = playing)
             refreshPlayhead()
             if (redrawPending && !state.playing) scheduleVideoRedraw()
             if ((previewLongEdge != null || playerUsesCenteredNoise) && !state.playing && scrubPosition == null) {
@@ -431,7 +454,12 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         }
 
         override fun onRenderedFirstFrame() {
-            state = state.copy(frameVisible = true)
+            if (!state.frameVisible) state = state.copy(frameVisible = true)
+            scrubPreview?.frameRendered()
+            if (scrubImage != null && (scrubPosition == null || scrubPosition == scrubSeekMs)) {
+                main.removeCallbacks(clearScrubImage)
+                main.postDelayed(clearScrubImage, 32)
+            }
             if (redrawPending) scheduleVideoRedraw()
         }
 
@@ -451,7 +479,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 state = state.copy(ready = false, playing = false, playbackFailed = true, frameVisible = false)
                 return
             }
-            val position = state.playheadMs
+            val position = scrubPosition ?: state.playheadMs
             val resume = state.playing
             previewRetryPending = true
             state = state.copy(ready = false, playing = false, frameVisible = false)
@@ -1205,36 +1233,74 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         publishPosition(target)
     }
 
-    fun beginScrub() {
+    fun beginScrub(liveInspector: Boolean = true) {
         if (scrubPosition != null) return
         val player = preview ?: return
         commitGrade()
         scrubPosition = state.playheadMs
-        lastPreviewSeekMs = null
+        if (scrubFrames?.asset != state.scrubSource()) scrubFrames = null
+        main.removeCallbacks(clearScrubImage)
+        scrubImage = null
+        scrubPreview = ScrubPreview(
+            state.durationMs, state.videoCanvas?.exportFps,
+            schedule = { task, delay -> main.postDelayed(task, delay) },
+            cancel = { main.removeCallbacks(it) },
+        ) { target ->
+            if (player.playerError == null) {
+                // A tap begins and ends in one input callback. Only change decoder
+                // and audio modes if we actually dispatch an intermediate seek.
+                if (scrubSeekMs == null) player.setScrubbingModeEnabled(true)
+                scrubSeekMs = target
+                // The timeline has its own touch clock. Avoid invalidating the whole
+                // workspace for every frame unless an inspector needs live values.
+                if (liveInspector) publishPosition(target)
+                player.seekTo(target)
+            }
+        }
         previewRangeEnd = null
         main.removeCallbacks(restorePausedPreview)
         // Keep the current video graph for the gesture so pausing to scrub cannot rebuild it.
         player.pause()
-        player.setScrubbingModeEnabled(true)
     }
 
     fun scrubTo(positionMs: Long) {
         if (scrubPosition == null) return
-        scrubPosition = positionMs.coerceIn(0, state.durationMs)
-        // Render the timeline at touch speed. The decoder only needs the latest available position.
-        if (!main.hasCallbacks(seekScrubPreview)) main.postDelayed(seekScrubPreview, PreviewScrubIntervalMs)
+        val target = positionMs.coerceIn(0, state.durationMs)
+        if (scrubPosition == target) return
+        scrubPosition = target
+        main.removeCallbacks(clearScrubImage)
+        main.removeCallbacks(settleScrub)
+        val frames = scrubFrames
+        val clip = state.timeline?.clips?.singleOrNull()
+        scrubImage = if (frames != null && clip != null && frames.asset.id == clip.assetId && target < clip.durationMs)
+            frames.at(clip.sourceTimeAt(target)) else null
+        // Keep the exact decoder idle during a cache hit. A stationary finger
+        // still gets a full-quality frame without having to end the gesture.
+        if (scrubImage != null) {
+            scrubPreview?.discardPending()
+            main.postDelayed(settleScrub, 120)
+        } else scrubPreview?.request(target)
+    }
+
+    private fun stopScrubPreview(keepImage: Boolean = false) {
+        main.removeCallbacks(settleScrub)
+        main.removeCallbacks(clearScrubImage)
+        if (keepImage && scrubImage != null) main.postDelayed(clearScrubImage, 750)
+        else scrubImage = null
+        scrubPreview?.stop()
+        scrubPreview = null
+        scrubSeekMs = null
     }
 
     fun finishActiveScrub() {
         val positionMs = scrubPosition ?: return
         val player = preview
-        main.removeCallbacks(seekScrubPreview)
-        lastPreviewSeekMs = null
+        stopScrubPreview(keepImage = true)
+        // Leave scrubbing mode before the exact seek, including an end-of-timeline release.
         player?.setScrubbingModeEnabled(false)
-        player?.seekTo(positionMs)
-        // Keep the drag position authoritative until the final seek is issued.
-        scrubPosition = null
         publishPosition(positionMs)
+        player?.seekTo(positionMs)
+        scrubPosition = null
         if (redrawPending) scheduleVideoRedraw()
         scheduleCompositingPreviewRestart()
         if (previewLongEdge != null) {
@@ -3032,7 +3098,7 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
                 stabilizationBefore = { bypassStabilizationId == clip.id }, cutouts = cutouts,
                 pausedPlayhead = {
                     val snapshot = state
-                    if (snapshot.playing || snapshot.selectedClip != clip.id) null else snapshot.playheadMs
+                    scrubSeekMs ?: snapshot.playheadMs.takeIf { !snapshot.playing && snapshot.selectedClip == clip.id }
                 }, centeredNoise = centeredNoise && clip.mayUseCenteredNoise()).also {
                     it.showCutoutMatte = showCutoutMatte && clip.id == state.selectedClip
                     effects[clip.id] = it
@@ -3087,10 +3153,9 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         redrawPending = false
         previewRetryPending = false
         if (!replacePlayer) previewRetryAttempted = false
-        main.removeCallbacks(seekScrubPreview)
+        stopScrubPreview()
         if (scrubPosition != null && !swapped) player.setScrubbingModeEnabled(false)
         scrubPosition = null
-        lastPreviewSeekMs = null
         clipEffects = effects
         previewTextLayers = if (state.maskMatte) emptyList() else timeline.visibleText()
         previewCameraTimeline = timeline.takeIf { it.cameraRows.isNotEmpty() }
@@ -5138,12 +5203,13 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun releasePlayer() {
+        scrubFrames = null
         cancelStabilization()
         stabilizationBefore = null
         bypassStabilizationId = null
         main.removeCallbacks(previewRedraw)
         main.removeCallbacks(restorePausedPreview)
-        main.removeCallbacks(seekScrubPreview)
+        stopScrubPreview()
         main.removeCallbacks(restartPausedCompositingPreview)
         compositingPreviewDirty = false
         transitionFrameJob?.cancel()
@@ -5183,7 +5249,6 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
         inspectedMatteId = null
         isInspectingMatte = false
         scrubPosition = null
-        lastPreviewSeekMs = null
     }
 
     override fun onCleared() {
@@ -5199,7 +5264,6 @@ internal class EditorModel(application: Application) : AndroidViewModel(applicat
 
     private companion object {
         const val TAG = "GradeLabEditor"
-        const val PreviewScrubIntervalMs = 40L
         const val PausedPreviewRestoreDelayMs = 220L
     }
 }

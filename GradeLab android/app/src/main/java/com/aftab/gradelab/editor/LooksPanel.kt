@@ -151,7 +151,7 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
                 Text(stringResource(R.string.look_input_space, input), color = TextSecondary,
                     style = MaterialTheme.typography.labelSmall)
             }
-            if (imported != null && entry != null) TextButton(enabled = enabled && !model.importingLook,
+            if (imported != null && entry != null) RemovalTextButton(enabled = enabled && !model.importingLook,
                 onClick = { confirmRemoval = true }) {
                 Text(stringResource(R.string.look_remove_library))
             }
@@ -168,7 +168,7 @@ private fun LookCatalogPanel(model: EditorModel, enabled: Boolean, onImport: () 
         title = { Text(stringResource(R.string.look_remove_library)) },
         text = { Text(stringResource(R.string.look_remove_detail)) },
         confirmButton = {
-            TextButton(onClick = { confirmRemoval = false; model.removeImportedLook(imported) }) {
+            RemovalTextButton(onClick = { confirmRemoval = false; model.removeImportedLook(imported) }) {
                 Text(stringResource(R.string.delete))
             }
         },

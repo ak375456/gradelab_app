@@ -70,13 +70,15 @@ class EditorLanguageDeviceTest {
         }
         lateinit var activity: ComponentActivity
         lateinit var model: EditorModel
-        val languages = listOf("en", "de", "es", "fi", "fr", "it", "ja", "sv", "zh-CN", "zh-TW")
+        val supported = listOf("en", "de", "es", "fi", "fr", "id-ID", "it", "ja", "ko-KR", "ms-MY", "sv", "zh-CN", "zh-TW")
+        val languages = InstrumentationRegistry.getArguments().getString("language")?.split(',') ?: supported
+        for (tag in languages) require(tag in supported) { "Unknown test language: $tag" }
         val contexts = languages.associateWith { tag ->
             app.createConfigurationContext(Configuration(app.resources.configuration).apply {
                 setLocale(Locale.forLanguageTag(tag))
             })
         }
-        var language by mutableStateOf("en")
+        var language by mutableStateOf(languages.first())
         var compact by mutableStateOf(false)
         var overlay by mutableStateOf<(@Composable () -> Unit)?>(null)
         val photo = SavedProject(UUID.randomUUID().toString(), "Photo", kind = MediaKind.Photo)

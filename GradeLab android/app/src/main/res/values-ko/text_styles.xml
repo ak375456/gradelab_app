@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">가변</string>
+    <string name="style_clean">깔끔한 스타일</string>
+    <string name="style_label">라벨</string>
+    <string name="style_white">흰색 + 검정 테두리</string>
+    <string name="style_black">검정 + 흰색 테두리</string>
+    <string name="style_subtitle">자막</string>
+    <string name="style_sunset">노을 그레이디언트</string>
+    <string name="style_ocean">바다 그레이디언트</string>
+    <string name="style_candy">캔디 그레이디언트</string>
+    <string name="style_gold">골드 그레이디언트</string>
+    <string name="style_chrome">크롬 그레이디언트</string>
+    <string name="style_yellow_outline">노란색 윤곽선</string>
+    <string name="style_yellow_label">노란색 라벨</string>
+    <string name="style_orange_outline">주황색 윤곽선</string>
+    <string name="style_orange_label">주황색 라벨</string>
+    <string name="style_blue_outline">파란색 윤곽선</string>
+    <string name="style_blue_label">파란색 라벨</string>
+    <string name="style_green_outline">초록색 윤곽선</string>
+    <string name="style_green_label">초록색 라벨</string>
+    <string name="style_pink_outline">분홍색 윤곽선</string>
+    <string name="style_pink_label">분홍색 라벨</string>
+    <string name="style_purple_outline">보라색 윤곽선</string>
+    <string name="style_purple_label">보라색 라벨</string>
+</resources>

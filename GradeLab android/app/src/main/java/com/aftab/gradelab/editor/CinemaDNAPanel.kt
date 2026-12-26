@@ -89,8 +89,8 @@ internal fun CinemaDNAPanel(model: EditorModel, enabled: Boolean) {
                         Text(stringResource(R.string.dna_save))
                         ProBadge(Modifier.padding(start = 6.dp))
                     }
-                    TextButton(enabled = enabled, onClick = { model.setCinemaDNA(null, commit = true) }) {
-                        Text(stringResource(R.string.dna_remove), color = MaterialTheme.colorScheme.error)
+                    RemovalTextButton(enabled = enabled, onClick = { model.setCinemaDNA(null, commit = true) }) {
+                        Text(stringResource(R.string.dna_remove))
                     }
                 }
             } else {

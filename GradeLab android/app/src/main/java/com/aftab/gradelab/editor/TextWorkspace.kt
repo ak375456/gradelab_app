@@ -557,14 +557,14 @@ private fun TextKeyframeHeader(model: EditorModel, clip: VideoClip, enabled: Boo
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { help = true }) { Text(stringResource(R.string.ui_keyframes)) }
         Box(Modifier.weight(1f))
-        if (animated) TextButton(onClick = { clear = true }, enabled = enabled) { Text(stringResource(R.string.keyframe_remove_all)) }
+        if (animated) RemovalTextButton(onClick = { clear = true }, enabled = enabled) { Text(stringResource(R.string.keyframe_remove_all)) }
     }
     if (help) AlertDialog(onDismissRequest = { help = false }, title = { Text(stringResource(R.string.ui_text_keyframes)) }, text = {
         Text(stringResource(R.string.ui_tap_the_diamond_to_add_a_keyframe))
     }, confirmButton = { TextButton(onClick = { help = false }) { Text(stringResource(R.string.done)) } })
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text(stringResource(R.string.ui_remove_text_keyframes)) }, text = {
         Text(stringResource(R.string.ui_the_title_keeps_the_values_at_the))
-    }, confirmButton = { TextButton(onClick = { model.clearAnimation(clip.id); clear = false }) { Text(stringResource(R.string.keyframe_remove_all)) } },
+    }, confirmButton = { RemovalTextButton(onClick = { model.clearAnimation(clip.id); clear = false }) { Text(stringResource(R.string.keyframe_remove_all)) } },
         dismissButton = { TextButton(onClick = { clear = false }) { Text(stringResource(R.string.cancel)) } })
 }
 

@@ -43,7 +43,12 @@ class TranslationCoverageTest {
         for (locale in locales) {
             val tag = locale.getAttribute("android:name")
             if (tag == "en") continue
-            val qualifier = if ('-' in tag) "b+" + tag.replace('-', '+') else tag
+            val qualifier = when {
+                // Android uses the legacy resource qualifier for Bahasa Indonesia.
+                tag == "id" -> "in"
+                '-' in tag -> "b+" + tag.replace('-', '+')
+                else -> tag
+            }
             val translated = catalog("values-$qualifier")
             for ((key, formats) in base) assertEquals("$tag $key", formats, translated[key])
         }

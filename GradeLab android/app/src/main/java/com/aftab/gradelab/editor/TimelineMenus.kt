@@ -524,7 +524,7 @@ internal fun MarkerDialog(
             }
         },
         confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) } },
-        dismissButton = { TextButton(onClick = remove) { Text(stringResource(R.string.timeline_remove_marker)) } },
+        dismissButton = { RemovalTextButton(onClick = remove) { Text(stringResource(R.string.timeline_remove_marker)) } },
     )
 }
 

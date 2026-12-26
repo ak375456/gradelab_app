@@ -215,8 +215,8 @@ internal fun ShotMatchPanel(model: EditorModel, enabled: Boolean, session: ShotM
                 result = null
             }
             LayerNote(stringResource(if (application == MatchApplication.Replace) R.string.match_replace_hint else R.string.match_add_hint))
-            TextButton(enabled = enabled && !analyzing, onClick = { session.reset(model) }) {
-                Text(stringResource(R.string.match_remove), color = MaterialTheme.colorScheme.error)
+            RemovalTextButton(enabled = enabled && !analyzing, onClick = { session.reset(model) }) {
+                Text(stringResource(R.string.match_remove))
             }
         }
         TextButton(enabled = enabled && current != null && reference.isNotEmpty() && !analyzing, onClick = {
@@ -277,7 +277,7 @@ internal fun ShotMatchPanel(model: EditorModel, enabled: Boolean, session: ShotM
                     if (delta != 0f) Text(
                         stringResource(R.string.match_value, balanceRanges.entries.find { control in it.value }?.let {
                             stringResource(it.key.label) + " · " + stringResource(control.label)
-                        } ?: stringResource(control.label), control.valueFormat.format(delta * control.displaySign)),
+                        } ?: stringResource(control.label), control.valueFormat.format(delta)),
                         color = TextSecondary, style = MaterialTheme.typography.labelSmall,
                     )
                 }

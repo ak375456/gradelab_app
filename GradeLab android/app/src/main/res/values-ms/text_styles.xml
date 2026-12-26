@@ -1,0 +1,25 @@
+<resources>
+    <string name="style_variable">Boleh ubah</string>
+    <string name="style_clean">Bersih</string>
+    <string name="style_label">Label</string>
+    <string name="style_white">Putih + tepi hitam</string>
+    <string name="style_black">Hitam + tepi putih</string>
+    <string name="style_subtitle">Sari kata</string>
+    <string name="style_sunset">Kecerunan senja</string>
+    <string name="style_ocean">Kecerunan laut</string>
+    <string name="style_candy">Kecerunan gula-gula</string>
+    <string name="style_gold">Kecerunan emas</string>
+    <string name="style_chrome">Kecerunan krom</string>
+    <string name="style_yellow_outline">Tepi kuning</string>
+    <string name="style_yellow_label">Label kuning</string>
+    <string name="style_orange_outline">Tepi jingga</string>
+    <string name="style_orange_label">Label jingga</string>
+    <string name="style_blue_outline">Tepi biru</string>
+    <string name="style_blue_label">Label biru</string>
+    <string name="style_green_outline">Tepi hijau</string>
+    <string name="style_green_label">Label hijau</string>
+    <string name="style_pink_outline">Tepi merah jambu</string>
+    <string name="style_pink_label">Label merah jambu</string>
+    <string name="style_purple_outline">Tepi ungu</string>
+    <string name="style_purple_label">Label ungu</string>
+</resources>

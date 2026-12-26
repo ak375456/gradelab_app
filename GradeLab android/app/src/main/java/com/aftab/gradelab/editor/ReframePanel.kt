@@ -22,6 +22,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
+import com.aftab.gradelab.ui.theme.Destructive
 import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
@@ -121,7 +124,7 @@ internal fun ReframePanel(
                         GradeLabMenuItem(text = { Text(stringResource(R.string.graphic_tracking_title)) },
                             enabled = enabled && asset.type != TimelineMedia.Image,
                             onClick = { options = false; chooser = true })
-                        GradeLabMenuItem(text = { Text(stringResource(R.string.reframe_remove)) },
+                        GradeLabMenuItem(text = { Text(stringResource(R.string.reframe_remove)) }, destructive = true,
                             onClick = {
                                 options = false
                                 pickFocus(false)
@@ -187,9 +190,13 @@ internal fun ReframePanel(
             }
         }
 
-        TextButton(onClick = { model.toggleReframeKeyframe(clip.id, keyTime) }, enabled = enabled) {
+        TextButton(
+            onClick = { model.toggleReframeKeyframe(clip.id, keyTime) },
+            enabled = enabled,
+            colors = ButtonDefaults.textButtonColors(contentColor = if (hasFrame) Destructive else Accent),
+        ) {
             WorkspaceGlyph(if (hasFrame) WorkspaceGlyphKind.KeyframeSet else WorkspaceGlyphKind.Keyframe,
-                if (hasFrame) Accent else TextSecondary, Modifier.padding(end = 8.dp).size(24.dp))
+                if (hasFrame || !enabled) LocalContentColor.current else TextSecondary, Modifier.padding(end = 8.dp).size(24.dp))
             Text(stringResource(if (hasFrame) R.string.reframe_remove_keyframe else R.string.reframe_add_keyframe))
         }
         KeyframeSection(model, canEdit, compact = true, propertyFilter = { it is ReframeField })

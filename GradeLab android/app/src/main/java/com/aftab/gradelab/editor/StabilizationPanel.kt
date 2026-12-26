@@ -74,7 +74,7 @@ internal fun StabilizationPanel(model: EditorModel) {
                 onCheckedChange = { model.inspectStabilization(clip.id.takeIf { _ -> it }) })
         }
         StabilizationWarnings(effect)
-        TextButton(onClick = { model.removeStabilization(clip.id) }) { Text(stringResource(R.string.stabilize_remove)) }
+        RemovalTextButton(onClick = { model.removeStabilization(clip.id) }) { Text(stringResource(R.string.stabilize_remove)) }
     }
 }
 

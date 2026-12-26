@@ -398,7 +398,7 @@ internal fun TrackMatteWorkspace(model: EditorModel) {
             SwitchRow(R.string.matte_inspect, model.isInspectingMatte, enabled) { inspecting ->
                 model.inspectTrackMatte(clip.id.takeIf { inspecting })
             }
-            TextButton(enabled = enabled, onClick = { model.setTrackMatte(clip.id, null) }) {
+            RemovalTextButton(enabled = enabled, onClick = { model.setTrackMatte(clip.id, null) }) {
                 Text(stringResource(R.string.matte_remove))
             }
         }

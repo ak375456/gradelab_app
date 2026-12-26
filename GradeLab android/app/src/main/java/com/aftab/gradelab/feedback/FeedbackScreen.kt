@@ -32,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,10 +59,12 @@ import androidx.compose.ui.window.DialogProperties
 import com.aftab.gradelab.R
 import com.aftab.gradelab.editor.GradeLabMenu
 import com.aftab.gradelab.editor.GradeLabMenuItem
+import com.aftab.gradelab.editor.RemovalTextButton
 import com.aftab.gradelab.ui.theme.Accent
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
 import com.aftab.gradelab.ui.theme.Panel
+import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -167,92 +170,94 @@ internal fun FeedbackDialog(client: FeedbackClient, close: () -> Unit) {
 
     Dialog(onDismissRequest = { if (!sending) close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Column(Modifier.fillMaxSize().background(Background).imePadding(),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_feedback), Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = close, enabled = !sending) { Text(stringResource(R.string.done)) }
-            }
-            HorizontalDivider(color = Outline)
-            Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().weight(1f)
-                .verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                val sent = receipt
-                when {
-                    sent != null -> {
-                        Text(stringResource(R.string.feedback_sent), color = Accent, style = MaterialTheme.typography.titleMedium)
-                        FeedbackMessage(R.string.feedback_your_message, sent.message)
-                        sent.reply?.let { FeedbackMessage(R.string.feedback_reply, it) }
-                        Text(stringResource(R.string.feedback_reply_hint), color = TextSecondary)
-                        ReplyStatus(checking, checkFailed) { refresh++ }
-                    }
-                    !checked || checkFailed -> ReplyStatus(checking, checkFailed) { refresh++ }
-                    else -> {
-                        FeedbackSelector(R.string.feedback_type, Category.entries, category, { it.label }, !sending) { category = it }
-                        FeedbackSelector(R.string.feedback_area, Area.entries, area, { it.label }, !sending) { area = it }
-                        Text(stringResource(R.string.feedback_anonymous), color = TextSecondary,
-                            style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(message, { message = it.take(FeedbackMessageLimit + 1) },
-                            modifier = Modifier.fillMaxWidth(), enabled = !sending, minLines = 4, maxLines = 8,
-                            label = { Text(stringResource(R.string.feedback_message)) }, isError = tooLong,
-                            supportingText = if (tooLong) {{ Text(stringResource(R.string.feedback_message_limit)) }} else null)
-                        if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        val bytes = screenshot
-                        if (bytes != null) {
-                            val thumbnail = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
-                            if (thumbnail != null) Image(thumbnail, stringResource(R.string.feedback_screenshot),
-                                Modifier.heightIn(max = 180.dp).clip(RoundedCornerShape(10.dp)))
+        Surface(color = Background, contentColor = TextPrimary) {
+            Column(Modifier.fillMaxSize().imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.settings_feedback), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = close, enabled = !sending) { Text(stringResource(R.string.done)) }
+                }
+                HorizontalDivider(color = Outline)
+                Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().weight(1f)
+                    .verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val sent = receipt
+                    when {
+                        sent != null -> {
+                            Text(stringResource(R.string.feedback_sent), color = Accent, style = MaterialTheme.typography.titleMedium)
+                            FeedbackMessage(R.string.feedback_your_message, sent.message)
+                            sent.reply?.let { FeedbackMessage(R.string.feedback_reply, it) }
+                            Text(stringResource(R.string.feedback_reply_hint), color = TextSecondary)
+                            ReplyStatus(checking, checkFailed) { refresh++ }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(enabled = !sending && !preparing, onClick = {
-                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }) { Text(stringResource(if (bytes == null) R.string.feedback_add_screenshot else R.string.feedback_replace_screenshot)) }
-                            if (attachment != null) TextButton(enabled = !sending, onClick = {
-                                attachment = null
-                                screenshot = null
-                                screenshotFailed = false
-                            }) { Text(stringResource(R.string.feedback_remove_screenshot)) }
-                        }
-                        if (screenshotFailed) FeedbackError(R.string.feedback_screenshot_error)
-                        HorizontalDivider(color = Outline)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.feedback_diagnostics), Modifier.weight(1f))
-                            Switch(includeDetails, { includeDetails = it }, enabled = !sending)
-                        }
-                        if (includeDetails) Text(
-                            stringResource(R.string.feedback_diagnostics_values, details.getValue("appVersion"),
-                                details.getValue("appBuild"), details.getValue("osVersion"), details.getValue("deviceModel")),
-                            color = TextSecondary, style = MaterialTheme.typography.bodySmall,
-                        )
-                        val focus = LocalFocusManager.current
-                        Button(enabled = trimmed.isNotEmpty() && !tooLong && !preparing && !sending,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                focus.clearFocus()
-                                sendFailed = false
-                                sending = true
-                                val submission = FeedbackSubmission(category.name.lowercase(), area.key, trimmed,
-                                    details.takeIf { includeDetails }, screenshot)
-                                scope.launch {
-                                    try {
-                                        receipt = client.send(submission)
-                                        message = ""
-                                        attachment = null
-                                        screenshot = null
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        sendFailed = true
-                                    } finally {
-                                        sending = false
+                        !checked || checkFailed -> ReplyStatus(checking, checkFailed) { refresh++ }
+                        else -> {
+                            FeedbackSelector(R.string.feedback_type, Category.entries, category, { it.label }, !sending) { category = it }
+                            FeedbackSelector(R.string.feedback_area, Area.entries, area, { it.label }, !sending) { area = it }
+                            Text(stringResource(R.string.feedback_anonymous), color = TextSecondary,
+                                style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(message, { message = it.take(FeedbackMessageLimit + 1) },
+                                modifier = Modifier.fillMaxWidth(), enabled = !sending, minLines = 4, maxLines = 8,
+                                label = { Text(stringResource(R.string.feedback_message)) }, isError = tooLong,
+                                supportingText = if (tooLong) {{ Text(stringResource(R.string.feedback_message_limit)) }} else null)
+                            if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val bytes = screenshot
+                            if (bytes != null) {
+                                val thumbnail = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+                                if (thumbnail != null) Image(thumbnail, stringResource(R.string.feedback_screenshot),
+                                    Modifier.heightIn(max = 180.dp).clip(RoundedCornerShape(10.dp)))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(enabled = !sending && !preparing, onClick = {
+                                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }) { Text(stringResource(if (bytes == null) R.string.feedback_add_screenshot else R.string.feedback_replace_screenshot)) }
+                                if (attachment != null) RemovalTextButton(enabled = !sending, onClick = {
+                                    attachment = null
+                                    screenshot = null
+                                    screenshotFailed = false
+                                }) { Text(stringResource(R.string.feedback_remove_screenshot)) }
+                            }
+                            if (screenshotFailed) FeedbackError(R.string.feedback_screenshot_error)
+                            HorizontalDivider(color = Outline)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.feedback_diagnostics), Modifier.weight(1f))
+                                Switch(includeDetails, { includeDetails = it }, enabled = !sending)
+                            }
+                            if (includeDetails) Text(
+                                stringResource(R.string.feedback_diagnostics_values, details.getValue("appVersion"),
+                                    details.getValue("appBuild"), details.getValue("osVersion"), details.getValue("deviceModel")),
+                                color = TextSecondary, style = MaterialTheme.typography.bodySmall,
+                            )
+                            val focus = LocalFocusManager.current
+                            Button(enabled = trimmed.isNotEmpty() && !tooLong && !preparing && !sending,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    focus.clearFocus()
+                                    sendFailed = false
+                                    sending = true
+                                    val submission = FeedbackSubmission(category.name.lowercase(), area.key, trimmed,
+                                        details.takeIf { includeDetails }, screenshot)
+                                    scope.launch {
+                                        try {
+                                            receipt = client.send(submission)
+                                            message = ""
+                                            attachment = null
+                                            screenshot = null
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            sendFailed = true
+                                        } finally {
+                                            sending = false
+                                        }
                                     }
-                                }
-                            }) { Text(stringResource(if (sending) R.string.feedback_sending else R.string.feedback_send)) }
-                        if (sendFailed) FeedbackError(R.string.feedback_send_error)
-                        Text(stringResource(R.string.feedback_one_report), color = TextSecondary,
-                            style = MaterialTheme.typography.bodySmall)
+                                }) { Text(stringResource(if (sending) R.string.feedback_sending else R.string.feedback_send)) }
+                            if (sendFailed) FeedbackError(R.string.feedback_send_error)
+                            Text(stringResource(R.string.feedback_one_report), color = TextSecondary,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }

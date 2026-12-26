@@ -35,7 +35,7 @@ class LocalizationDeviceTest {
     @Test
     fun homeAndWorkspaceLabelsFit() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        val languages = listOf("en", "de", "es", "fi", "fr", "it", "ja", "sv", "zh-CN", "zh-TW")
+        val languages = listOf("en", "de", "es", "fi", "fr", "id-ID", "it", "ja", "ko-KR", "ms-MY", "sv", "zh-CN", "zh-TW")
         var tag by mutableStateOf("en")
         var width by mutableStateOf(320)
         compose.setContent {

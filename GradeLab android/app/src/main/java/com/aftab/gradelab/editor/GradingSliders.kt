@@ -25,9 +25,6 @@ import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
-internal val Adjustment.displaySign: Float
-    get() = if (this == Adjustment.Tint) -1f else 1f
-
 internal val Adjustment.valueFormat: GradeValueFormat
     get() = if (this == Adjustment.Exposure) GradeValueFormat.Exposure else GradeValueFormat.Signed
 

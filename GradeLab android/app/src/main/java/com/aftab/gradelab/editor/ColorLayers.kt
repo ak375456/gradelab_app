@@ -6,12 +6,18 @@ import java.util.UUID
 
 internal const val MaxAdjustmentLayers = 6
 
+// Primary grades and masks store positive magenta, just like the slider.
+// The Bradford shader and saved adjustment layers use positive green.
+internal fun greenAxisTint(sliderTint: Float): Float = -sliderTint
+
 internal data class AdjustmentLayer(
     val name: String, val id: String = UUID.randomUUID().toString(),
     val linked: Boolean = false, val scene: Boolean = false, val enabled: Boolean = true,
     val opacity: Float = 1f, val exposure: Float = 0f, val contrast: Float = 0f,
     val temperature: Float = 0f, val tint: Float = 0f, val saturation: Float = 0f,
 ) {
+    val sliderTint get() = -tint
+
     val active get() = enabled && opacity > 0f && (exposure != 0f || contrast != 0f ||
         temperature != 0f || tint != 0f || saturation != 0f)
 
@@ -39,7 +45,7 @@ internal data class AdjustmentLayer(
             fun delta(key: Adjustment) = match.adjustments[key] ?: 0f
             return AdjustmentLayer(name, scene = true, opacity = strength, exposure = delta(Adjustment.Exposure),
                 contrast = delta(Adjustment.Contrast), temperature = delta(Adjustment.Temperature),
-                tint = -delta(Adjustment.Tint), saturation = delta(Adjustment.Saturation))
+                tint = greenAxisTint(delta(Adjustment.Tint)), saturation = delta(Adjustment.Saturation))
         }
     }
 }

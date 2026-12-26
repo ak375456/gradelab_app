@@ -8,15 +8,18 @@ import org.junit.Test
 
 class AdvancedGradeTest {
     @Test
-    fun tintRailRunsFromGreenToMagentaUsingTheExistingStoredTintSign() {
+    fun tintRailMatchesBradfordGreenGainAndSavedLayerDirection() {
         val rail = requireNotNull(GradeSpectra.forAdjustment(Adjustment.Tint))
         assertTrue(rail.first().green > rail.first().red)
         assertTrue(rail.last().red > rail.last().green && rail.last().blue > rail.last().green)
 
-        val grade = GradeSettings().withAdjustment(Adjustment.Tint, 25f)
-        val displayed = grade[Adjustment.Tint] * Adjustment.Tint.displaySign
-        assertEquals(-25f, displayed, 0f)
-        assertEquals(grade, grade.withAdjustment(Adjustment.Tint, displayed * Adjustment.Tint.displaySign))
+        for (value in listOf(-100f, -25f, 0f, 25f, 100f)) {
+            val grade = GradeSettings().withAdjustment(Adjustment.Tint, value)
+            val shaderTint = greenAxisTint(grade[Adjustment.Tint])
+            assertEquals(-value, shaderTint, 0f)
+            val layer = AdjustmentLayer("Tint", tint = shaderTint)
+            assertEquals(value, layer.sliderTint, 0f)
+        }
     }
 
     @Test

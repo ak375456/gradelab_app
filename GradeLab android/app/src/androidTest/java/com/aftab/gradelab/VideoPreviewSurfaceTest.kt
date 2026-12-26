@@ -86,13 +86,13 @@ class VideoPreviewSurfaceTest {
         val project = SavedProject(id, asset.name, assets = mapOf(id to asset), timeline = timeline)
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[EditorModel::class.java] }
         try {
+            compose.waitUntil(10_000) { !model.loadingProjects }
             storeGreenImage(store, asset)
             compose.setContent {
                 GradeLabTheme {
                     model.state.source?.let { EditorScreen(it, model, {}, false, {}) }
                 }
             }
-            compose.waitUntil(10_000) { !model.loadingProjects }
             compose.runOnIdle { model.openProject(project) }
             val original = awaitFrame(model)
             compose.runOnIdle {
@@ -122,6 +122,64 @@ class VideoPreviewSurfaceTest {
             assertNotSame(resized, restored)
             assertTrue(restored.width < restored.height)
             compose.runOnIdle { assertEquals(520L, model.state.playheadMs) }
+        } finally {
+            compose.runOnIdle { model.closeClip() }
+            store.remove(project)
+        }
+    }
+
+    @Test
+    fun scrubbingShowsMotionInBothDirectionsBeforeReleasingAtAnExactTime() {
+        val store = ProjectStore(compose.activity.application)
+        val id = UUID.randomUUID().toString()
+        val video = VideoAsset(id, "Motion", 2_400, 40, 320, 180, false)
+        val timeline = VideoTimeline(listOf(video.fullClip(id)))
+        val project = SavedProject(id, video.name, assets = mapOf(id to video), timeline = timeline)
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[EditorModel::class.java] }
+        // The fixture's bright patch moves horizontally across a dark background.
+        fun Bitmap.brightAt(x: Int) = (0 until height).any { Color.green(this[x, it]) > 145 }
+        try {
+            compose.waitUntil(10_000) { !model.loadingProjects }
+            InstrumentationRegistry.getInstrumentation().context.assets.open("graphic-track-motion.mp4").use { input ->
+                store.retimedFile(id).outputStream().use { input.copyTo(it) }
+            }
+            compose.setContent {
+                GradeLabTheme { model.state.source?.let { EditorScreen(it, model, {}, false, {}) } }
+            }
+            compose.runOnIdle { model.openProject(project) }
+            val surface = awaitFrame(model) { it.brightAt(15) && !it.brightAt(31) }
+            compose.runOnIdle {
+                model.beginScrub(liveInspector = false)
+                for (time in 40L..2_160L step 40) model.scrubTo(time)
+            }
+            assertSame(surface, awaitFrame(model) { it.brightAt(31) && !it.brightAt(15) })
+            compose.runOnIdle {
+                assertEquals(0L, model.state.playheadMs)
+                model.scrubTo(200L)
+            }
+            assertSame(surface, awaitFrame(model) { it.brightAt(15) && !it.brightAt(31) })
+            compose.runOnIdle {
+                model.scrubTo(2_133L)
+                model.finishActiveScrub()
+                assertNull(model.scrubPosition)
+                assertEquals(2_133L, model.state.playheadMs)
+                assertFalse(model.state.playing)
+            }
+            assertSame(surface, awaitFrame(model) { it.brightAt(31) && !it.brightAt(15) })
+            compose.waitUntil(2_000) { model.scrubImage == null }
+            compose.runOnIdle {
+                model.beginScrub(liveInspector = false)
+                for (time in listOf(1_880L, 320L, 1_760L, 200L)) model.scrubTo(time)
+                model.finishActiveScrub()
+                assertEquals(200L, model.state.playheadMs)
+                model.togglePlayback()
+            }
+            compose.waitUntil(10_000) { model.state.playheadMs > 800L }
+            compose.runOnIdle {
+                assertFalse(model.state.playbackFailed)
+                assertNull(model.scrubPosition)
+                if (model.state.playing) model.togglePlayback()
+            }
         } finally {
             compose.runOnIdle { model.closeClip() }
             store.remove(project)

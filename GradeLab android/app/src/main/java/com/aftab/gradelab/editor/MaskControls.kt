@@ -153,7 +153,7 @@ internal fun MaskPanel(model: EditorModel, mask: LocalMask?, enabled: Boolean) {
                 parameter = it
             }
             val property = MaskProperty(parameter)
-            val value = (mask.adjustments[parameter] ?: 0f) * parameter.displaySign
+            val value = mask.adjustments[parameter] ?: 0f
             AnimatedGradeSlider(
                 model = model,
                 property = property,
@@ -161,7 +161,7 @@ internal fun MaskPanel(model: EditorModel, mask: LocalMask?, enabled: Boolean) {
                 range = -parameter.limit..parameter.limit,
                 format = parameter.valueFormat,
                 enabled = enabled,
-                onValue = { displayed -> model.adjust(property, displayed * parameter.displaySign) },
+                onValue = { displayed -> model.adjust(property, displayed) },
                 spectrum = GradeSpectra.forAdjustment(parameter),
             )
             if (mask.adjustments.isEmpty()) {
@@ -212,8 +212,8 @@ internal fun MaskPanel(model: EditorModel, mask: LocalMask?, enabled: Boolean) {
         }
     }
 
-    TextButton(onClick = model::removeMask, enabled = enabled) {
-        Text(stringResource(R.string.mask_remove), color = MaterialTheme.colorScheme.error)
+    RemovalTextButton(onClick = model::removeMask, enabled = enabled) {
+        Text(stringResource(R.string.mask_remove))
     }
 }
 

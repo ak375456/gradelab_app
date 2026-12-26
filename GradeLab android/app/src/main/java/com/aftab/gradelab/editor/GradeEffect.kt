@@ -615,7 +615,7 @@ internal class GradeProgram(
         )
         program.setFloatsUniform(
             "${prefix}Color",
-            floatArrayOf(get(Adjustment.Temperature) / 100f, -get(Adjustment.Tint) / 100f,
+            floatArrayOf(get(Adjustment.Temperature) / 100f, greenAxisTint(get(Adjustment.Tint)) / 100f,
                 get(Adjustment.Saturation) / 100f, get(Adjustment.Vibrance) / 100f),
         )
     }

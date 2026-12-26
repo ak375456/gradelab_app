@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
+import com.aftab.gradelab.ui.theme.Destructive
 import com.aftab.gradelab.ui.theme.Panel
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlin.math.roundToInt
@@ -164,7 +165,8 @@ private fun KeyframeExample() {
             val action = stringResource(if (here) R.string.remove_keyframe else R.string.add_keyframe)
             IconButton(onClick = { keys = if (here) keys - time else keys + time },
                 modifier = Modifier.semantics { contentDescription = action }) {
-                WorkspaceGlyph(glyph, if (keys.isEmpty()) TextSecondary else Accent, Modifier.size(20.dp))
+                val tint = if (here) Destructive else if (keys.isEmpty()) TextSecondary else Accent
+                WorkspaceGlyph(glyph, tint, Modifier.size(20.dp))
             }
         }
         Text(stringResource(status), style = MaterialTheme.typography.labelMedium, color = Accent,

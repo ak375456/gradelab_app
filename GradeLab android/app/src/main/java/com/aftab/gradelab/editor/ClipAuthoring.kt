@@ -112,7 +112,7 @@ internal fun TitleDialog(
                         end = (at + (title.endMs - title.startMs).coerceAtLeast(minimum)).coerceAtMost(duration).toFloat()
                         timingEdited = true
                     }) { Text(stringResource(R.string.place_title_at_playhead)) }
-                    TextButton(onClick = { apply(null) }) { Text(stringResource(R.string.remove_title)) }
+                    RemovalTextButton(onClick = { apply(null) }) { Text(stringResource(R.string.remove_title)) }
                 }
             }
         },

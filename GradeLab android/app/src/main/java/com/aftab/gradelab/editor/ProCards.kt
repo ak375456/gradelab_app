@@ -73,7 +73,7 @@ internal fun ProExportCard(
             Text(pluralStringResource(R.plurals.pro_export_hint, features.size), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         for ((stock, textures) in usage.film) {
-            RequirementRow("Film Lab · ${stock.title}", stringResource(R.string.ui_adds_1_s, textures.map { stringResource(it.title) }.joinToString()))
+            RequirementRow("${stringResource(R.string.film_lab)} · ${stock.title}", stringResource(R.string.ui_adds_1_s, textures.map { stringResource(it.title) }.joinToString()))
         }
         if (usage.film.isNotEmpty()) {
             Text(stringResource(R.string.ui_the_stock_adds_these_even_when_effects),

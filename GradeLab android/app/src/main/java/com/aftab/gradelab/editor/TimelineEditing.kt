@@ -111,6 +111,11 @@ internal data class LayerSelection(val track: TimelineTrackLayer, val item: Plac
 
 internal data class SnapResult(val timeMs: Long, val targetMs: Long? = null)
 
+/** Clip moves use a wide magnetic target. During a continuous scrub that
+ * same distance can hide hundreds of milliseconds, especially near zero. */
+internal fun snapScrub(proposedMs: Long, points: List<Long>, toleranceMs: Long, frameMs: Long): SnapResult =
+    snapTimeline(proposedMs, 0, points, minOf(toleranceMs, frameMs.coerceIn(1L, 50L)))
+
 /** Check both clip edges. Frame rounding is the fallback away from magnetic targets. */
 internal fun snapTimeline(
     proposedMs: Long, lengthMs: Long, points: List<Long>, toleranceMs: Long, frameMs: Long = 1,

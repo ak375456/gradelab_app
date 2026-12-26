@@ -94,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -101,6 +102,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
+import com.aftab.gradelab.ui.theme.Destructive
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
 import com.aftab.gradelab.ui.theme.Panel
@@ -108,6 +110,7 @@ import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.Viewer
 import com.aftab.gradelab.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private val PreviewSurround = Color(0xFF212121)
@@ -301,6 +304,7 @@ internal fun EditorScreen(
         val media = requireNotNull(timelineMedia)
         val transition = mode == WorkspaceMode.Transition
         TimelinePanel(model, media, timelineZoom, { timelineZoom = it }, timelineSnap, { timelineSnap = it },
+            liveInspector = mode != WorkspaceMode.Timeline,
             compactAudio = dockHeight == null && mode != WorkspaceMode.Timeline,
             showTransitionZoom = dockHeight == null && transition,
             labels = timelinePreferences, clipSelection = clipSelection,
@@ -696,6 +700,13 @@ private fun ClipPreview(
     val canvas = state.videoCanvas
     val canvasAspect = canvas?.let { it.width.toFloat() / it.height }
     val camera = state.timeline?.sceneCameraAt(state.playheadMs) ?: SceneCamera.Default
+    val scrubSource = remember(state.timeline, state.videoCanvas, state.assets, state.viewport, state.scopeDisplay, state.maskMatte) {
+        state.scrubSource()
+    }
+    val prepare = state.frameVisible && !state.playing && state.export == null && !state.importing && !state.playbackFailed
+    LaunchedEffect(model, scrubSource, prepare, if (prepare) state.playheadMs / 4_000L else null) {
+        if (prepare || scrubSource == null) model.prepareScrubFrames(scrubSource)
+    }
     BoxWithConstraints(
         modifier.background(PreviewSurround)
             .inspectPicture(model, canvasAspect ?: photo?.let { it.width.toFloat() / it.height },
@@ -750,6 +761,13 @@ private fun ClipPreview(
                     update = { if (it.player !== player) it.player = player },
                     onRelease = { it.player = null },
                 )
+            }
+            if (scrubSource != null && !state.playing && state.frameVisible) {
+                Canvas(Modifier.size(fitted.width.dp, fitted.height.dp)) {
+                    model.scrubImage?.let { image ->
+                        drawImage(image, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                    }
+                }
             }
             if (showCameraFrame && state.frameVisible) {
                 val width = camera[SceneCameraField.Width]
@@ -954,7 +972,8 @@ internal fun EditorIconButton(kind: WorkspaceGlyphKind, label: String, enabled: 
     IconButton(
         onClick = action, enabled = enabled, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
     ) {
-        WorkspaceGlyph(kind, LocalContentColor.current, Modifier.size(19.dp))
+        val tint = if (enabled && kind == WorkspaceGlyphKind.Delete) Destructive else LocalContentColor.current
+        WorkspaceGlyph(kind, tint, Modifier.size(19.dp))
     }
 }
 
@@ -978,7 +997,6 @@ private fun Transport(
     val state = model.state
     val enabled = state.ready && !state.importing
     val positionLabel = stringResource(R.string.scrub)
-    val playhead = model.scrubPosition ?: state.playheadMs
     var scrubberExpanded by rememberSaveable(collapseScrubber) { mutableStateOf(false) }
     val scrubberVisible = showScrubber && (!collapseScrubber || scrubberExpanded)
     var drag by remember(model.player) { mutableStateOf(false) }
@@ -1020,8 +1038,9 @@ private fun Transport(
             model.stepFrame(1, frameStep)
         }
         val fps = state.videoCanvas?.exportFps
-        val time = editorTimecode(playhead, fps)
-        val duration = editorTimecode(state.durationMs, fps)
+        val duration = remember(state.durationMs, fps, java.util.Locale.getDefault()) {
+            editorTimecode(state.durationMs, fps)
+        }
         val toggleScrubber = if (showScrubber && collapseScrubber) {
             val action = stringResource(if (scrubberExpanded) R.string.mask_hide_scrubber else R.string.mask_show_scrubber)
             Modifier.heightIn(min = 48.dp)
@@ -1029,6 +1048,7 @@ private fun Transport(
         } else Modifier
         BoxWithConstraints(Modifier.weight(1f).then(toggleScrubber).padding(start = 5.dp),
             contentAlignment = Alignment.CenterStart) {
+            val time = editorTimecode(model.scrubPosition ?: state.playheadMs, fps)
             val stackTimecodes = maxWidth < (128 * LocalDensity.current.fontScale).dp
             Text(
                 buildAnnotatedString {
@@ -1049,7 +1069,7 @@ private fun Transport(
     }
     if (scrubberVisible) {
         EditorSlider(
-            value = playhead.toFloat(),
+            value = (model.scrubPosition ?: state.playheadMs).toFloat(),
             onValueChange = {
                 if (!drag) {
                     drag = true
@@ -1225,7 +1245,7 @@ private fun GradePanel(
     val tools = GradeTool.entries.filter { !it.timelineOnly || state.source?.kind == MediaKind.Video }
     val clip = state.selectedClip?.let { state.timeline?.findClip(it)?.item?.clip }
     val tracks = clip?.animation?.tracks.orEmpty()
-    val parameterValue = grade[adjustment] * adjustment.displaySign
+    val parameterValue = grade[adjustment]
     val chooseTool = { option: GradeTool ->
         model.commitGrade()
         onTool(option)
@@ -1292,7 +1312,7 @@ private fun GradePanel(
                 range = -adjustment.limit..adjustment.limit,
                 format = adjustment.valueFormat,
                 enabled = enabled,
-                onValue = { model.adjust(adjustment, it * adjustment.displaySign) },
+                onValue = { model.adjust(adjustment, it) },
                 spectrum = GradeSpectra.forAdjustment(adjustment),
             )
         }

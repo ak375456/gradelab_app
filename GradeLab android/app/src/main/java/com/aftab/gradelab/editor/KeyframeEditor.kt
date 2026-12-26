@@ -46,6 +46,7 @@ import androidx.core.content.edit
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
+import com.aftab.gradelab.ui.theme.Destructive
 import com.aftab.gradelab.ui.theme.Background
 import com.aftab.gradelab.ui.theme.Outline
 import com.aftab.gradelab.ui.theme.TextPrimary
@@ -113,7 +114,11 @@ internal fun KeyframeControl(
                 val action = stringResource(if (onFrame) R.string.remove_keyframe else R.string.add_keyframe)
                 val label = stringResource(property.label)
                 val description = stringResource(R.string.keyframe_action_label, action, label)
-                val tint = if (track.isEmpty()) TextSecondary else Accent
+                val tint = when {
+                    onFrame && enabled && inside -> Destructive
+                    track.isEmpty() -> TextSecondary
+                    else -> Accent
+                }
                 val canToggle = enabled && inside && (onFrame || track.size < GradeAnimation.MaxFrames)
                 IconButton(
                     onClick = { model.toggleKeyframe(clip.id, property, time) },
@@ -224,7 +229,8 @@ private fun KeyframeLane(
         val width = (size.width - pad * 2f).coerceAtLeast(1f)
         val line = center.y
         drawLine(Outline, Offset(pad, line), Offset(pad + width, line), 3.dp.toPx(), StrokeCap.Round)
-        val x = pad + width * fraction(playhead)
+        val dragTime = model.scrubPosition?.let { clip.sourceTimeAt(it - placementMs) }
+        val x = pad + width * fraction(dragTime ?: playhead)
         drawLine(TextPrimary.copy(alpha = .85f), Offset(x, line - 11.dp.toPx()), Offset(x, line + 11.dp.toPx()), 1.5.dp.toPx())
         frames.forEach { frame ->
             val chosen = frame.sourceMs == selection
@@ -349,7 +355,7 @@ internal fun KeyframeSection(
         }
         if (animated) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                TextButton(enabled = enabled, onClick = { remove = true }) {
+                RemovalTextButton(enabled = enabled, onClick = { remove = true }) {
                     Text(stringResource(R.string.keyframe_remove_all))
                 }
             }
@@ -361,7 +367,7 @@ internal fun KeyframeSection(
         title = { Text(stringResource(R.string.keyframe_remove_all_title)) },
         text = { Text(stringResource(R.string.keyframe_remove_all_message)) },
         confirmButton = {
-            TextButton(onClick = { remove = false; model.clearAnimation(clip.id, include = propertyFilter) }) {
+            RemovalTextButton(onClick = { remove = false; model.clearAnimation(clip.id, include = propertyFilter) }) {
                 Text(stringResource(R.string.keyframe_remove_all))
             }
         },

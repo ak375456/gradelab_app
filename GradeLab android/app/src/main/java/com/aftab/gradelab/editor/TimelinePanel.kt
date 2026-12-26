@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -44,7 +45,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -67,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,6 +101,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
@@ -133,6 +138,7 @@ private val RulerHeight = 36.dp
 internal fun TimelinePanel(
     model: EditorModel, media: TimelineMediaActions, zoom: Double, onZoom: (Double) -> Unit, snap: Boolean, onSnap: (Boolean) -> Unit,
     compactAudio: Boolean = false,
+    liveInspector: Boolean = true,
     showTransitionZoom: Boolean = false,
     labels: TimelinePreferences,
     clipSelection: Set<String>?,
@@ -167,7 +173,7 @@ internal fun TimelinePanel(
     Column(Modifier.background(TrackBackground)) {
         TimelineTrack(
             model, timeline, rows, scope.id, zoom, onZoom, enabled, snap, compactAudio,
-            clipSelection = clipSelection, labels = labels, onTrack = onFocus, dockHeight = dockHeight,
+            clipSelection = clipSelection, labels = labels, onTrack = onFocus, dockHeight = dockHeight, liveInspector = liveInspector,
             onClip = { row, clip ->
                 onFocus(row)
                 clearTransitionSelection()
@@ -530,7 +536,7 @@ private data class DragCursor(
 private fun TimelineTrack(
     model: EditorModel, timeline: VideoTimeline, rows: List<TimelineTrackLayer>, focused: String,
     zoom: Double, onZoom: (Double) -> Unit,
-    enabled: Boolean, snap: Boolean, compactAudio: Boolean, clipSelection: Set<String>?, labels: TimelinePreferences,
+    enabled: Boolean, snap: Boolean, compactAudio: Boolean, liveInspector: Boolean, clipSelection: Set<String>?, labels: TimelinePreferences,
     onTrack: (String) -> Unit, onClip: (String, String) -> Unit,
     onClipAction: (LayerSelection, ClipAction) -> Unit, onMarker: (TimelineMarker) -> Unit,
     selectedTransition: String?, onTransition: (TransitionCut) -> Unit, dockHeight: Dp?,
@@ -539,7 +545,14 @@ private fun TimelineTrack(
     val currentZoom by rememberUpdatedState(zoom)
     val commitZoom by rememberUpdatedState(onZoom)
     val scale = .0075 * 2.0.pow(pinchZoom ?: zoom)
-    val playhead = model.scrubPosition ?: model.state.playheadMs
+    // Lay out a little extra filmstrip on either side. Move the existing layers
+    // between anchors instead of measuring every clip on every pointer event.
+    val anchorStep = (64 / scale).roundToLong()
+    val anchor by remember(model, anchorStep) {
+        derivedStateOf { model.scrubPosition?.let { (it + anchorStep / 2) / anchorStep * anchorStep } }
+    }
+    val playhead = anchor ?: model.state.playheadMs
+    val margin = if (anchor != null) 34f else 0f
     val assets = model.state.assets
     val clipCount = remember(rows) { rows.sumOf { it.items.size } }
     val dragScroll = rememberScrollState()
@@ -579,13 +592,31 @@ private fun TimelineTrack(
     }
     val scrub = rememberDraggableState { dx ->
         scrubTime = (scrubTime - dx / density / scale).coerceIn(0.0, timeline.durationMs.toDouble())
-        val next = snapTimeline(scrubTime.roundToLong(), 0, points, threshold)
+        val next = snapScrub(scrubTime.roundToLong(), points, threshold, model.state.videoCanvas?.frameMs ?: 33L)
         snapLine = next.targetMs
         model.scrubTo(next.timeMs.coerceIn(0, timeline.durationMs))
     }
+    var draggingTimeline by remember(model) { mutableStateOf(false) }
+    DisposableEffect(model) {
+        onDispose {
+            if (draggingTimeline) model.finishActiveScrub()
+        }
+    }
+    val scrubGesture = Modifier.draggable(scrub, Orientation.Horizontal, enabled = enabled,
+        onDragStarted = {
+            scrubTime = model.state.playheadMs.toDouble()
+            draggingTimeline = true
+            model.beginScrub(liveInspector)
+        },
+        onDragStopped = {
+            draggingTimeline = false
+            snapLine = null
+            model.finishActiveScrub()
+        },
+    )
     val seek: (Double) -> Unit = { raw ->
         val next = snapTimeline(raw.roundToLong(), 0, points, threshold).timeMs.coerceIn(0, timeline.durationMs)
-        model.beginScrub()
+        model.beginScrub(liveInspector)
         model.scrubTo(next)
         model.finishActiveScrub()
     }
@@ -602,8 +633,14 @@ private fun TimelineTrack(
         val later = stringResource(R.string.move_clip_later)
         val width = (maxWidth - header).value
         val center = (maxWidth.value / 2 - header.value).coerceAtLeast(width * .25f)
-        val windowStart = visibleTime - center / scale
-        val windowEnd = visibleTime + (width - center) / scale
+        val windowStart = visibleTime - (center + margin) / scale
+        val windowEnd = visibleTime + (width - center + margin) / scale
+        val stripWidth = width + 2 * margin
+        val stripCenter = center + margin
+        val strip = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(stripWidth.dp)
+            .fillMaxHeight().graphicsLayer {
+                translationX = (((playhead - (model.scrubPosition ?: playhead)) * scale).toFloat() - margin).dp.toPx()
+            }
         val height = starts.last().dp
         val viewport = dockHeight ?: if (compactAudio) height.coerceIn(82.dp, 148.dp) else height.coerceIn(98.dp, 212.dp)
         fun proposal(event: DragCursor): ClipDrag {
@@ -702,26 +739,26 @@ private fun TimelineTrack(
             Row(Modifier.height(RulerHeight)) {
                 Spacer(Modifier.width(header))
                 Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
-                    TimelineRuler(visibleTime.roundToLong(), timeline.durationMs, scale, center, Modifier.fillMaxWidth().fillMaxHeight()
-                        .draggable(scrub, Orientation.Horizontal, enabled = enabled,
-                            onDragStarted = {
-                                scrubTime = model.state.playheadMs.toDouble()
-                                model.beginScrub()
-                            }, onDragStopped = { snapLine = null; model.finishActiveScrub() })
+                    TimelineRuler({ model.scrubPosition ?: visibleTime.roundToLong() }, timeline.durationMs, scale, center, Modifier.fillMaxWidth().fillMaxHeight()
+                        .then(scrubGesture)
                         .pointerInput(scale, timeline, enabled, snap) {
                             if (enabled) detectTapGestures { seek(model.state.playheadMs + (it.x / density - center) / scale) }
                         }.semantics {
                             contentDescription = label
-                            stateDescription = timelineClock(playhead)
-                            progressBarRangeInfo = ProgressBarRangeInfo(playhead.toFloat(), 0f..timeline.durationMs.toFloat())
+                            val time = model.scrubPosition ?: playhead
+                            stateDescription = timelineClock(time)
+                            progressBarRangeInfo = ProgressBarRangeInfo(time.toFloat(), 0f..timeline.durationMs.toFloat())
                             if (enabled) setProgress { seek(it.toDouble()); true }
                         })
                     for (mark in timeline.markers) {
                         val x = center + ((mark.timeMs - visibleTime) * scale).toFloat()
-                        if (x in 0f..width) {
+                        if (x in -margin..(width + margin)) {
                             val text = mark.name.ifBlank { stringResource(R.string.timeline_marker_at, timelineClock(mark.timeMs, tenths = true)) }
                             Box(
-                                Modifier.offset(x = (x - 12).dp, y = 15.dp).size(24.dp, 21.dp)
+                                Modifier.offset {
+                                    val delta = ((playhead - (model.scrubPosition ?: playhead)) * scale).toFloat()
+                                    IntOffset((x - 12 + delta).dp.roundToPx(), 15.dp.roundToPx())
+                                }.size(24.dp, 21.dp)
                                     .clickable(enabled = enabled, role = Role.Button) { onMarker(mark) }
                                     .semantics { contentDescription = text },
                                 contentAlignment = Alignment.Center,
@@ -738,11 +775,7 @@ private fun TimelineTrack(
                             TrackHeader(model, row, rows, row.id == focused, enabled, Modifier.width(header)) { onTrack(row.id) }
                             Box(
                                 Modifier.weight(1f).fillMaxHeight().clipToBounds().background(Panel, RoundedCornerShape(7.dp))
-                                    .draggable(scrub, Orientation.Horizontal, enabled = enabled,
-                                        onDragStarted = {
-                                            scrubTime = model.state.playheadMs.toDouble()
-                                            model.beginScrub()
-                                        }, onDragStopped = { snapLine = null; model.finishActiveScrub() }),
+                                    .then(scrubGesture).then(strip),
                             ) {
                                 val indices = row.visibleIndices(windowStart, windowEnd)
                                 val dragged = cursor?.takeIf { it.row.id == row.id }?.item
@@ -753,10 +786,10 @@ private fun TimelineTrack(
                                 for (indexInTrack in visibleIndices) {
                                     val item = row.items[indexInTrack]
                                     val clip = item.clip
-                                    val left = center + ((item.timeMs - visibleTime) * scale).toFloat()
-                                    val right = center + ((item.endMs - visibleTime) * scale).toFloat()
-                                    val visibleLeft = left.coerceIn(0f, (width - 1f).coerceAtLeast(0f))
-                                    val visibleRight = right.coerceAtMost(width)
+                                    val left = stripCenter + ((item.timeMs - visibleTime) * scale).toFloat()
+                                    val right = stripCenter + ((item.endMs - visibleTime) * scale).toFloat()
+                                    val visibleLeft = left.coerceIn(0f, (stripWidth - 1f).coerceAtLeast(0f))
+                                    val visibleRight = right.coerceAtMost(stripWidth)
                                     if (visibleRight <= visibleLeft && cursor?.item?.clip?.id != clip.id) continue
                                     val visibleWidth = (visibleRight - visibleLeft).coerceAtLeast(1f)
                                     val asset = assets[clip.assetId] ?: continue
@@ -784,10 +817,10 @@ private fun TimelineTrack(
                                         var clipMenu by remember { mutableStateOf(false) }
                                         TimelineClip(
                                             model, clip, asset, selected, scale, (visibleLeft - left).coerceAtLeast(0f), visibleWidth,
-                                            timeline.transitionAfter(clip.id)?.style, row, rowHeight, item, left >= 0, right <= width,
+                                            timeline.transitionAfter(clip.id)?.style, row, rowHeight, item, left >= 0, right <= stripWidth,
                                             Modifier.offset(x = visibleLeft.dp).alpha(if (clipDrag?.carries(clip.id) == true) .38f else 1f)
                                                 .clipInteraction(
-                                                    enabled, selected, canTrim, canDrag, left >= 0, right <= width, accessibleMoves,
+                                                    enabled, selected, canTrim, canDrag, left >= 0, right <= stripWidth, accessibleMoves,
                                                     horizontalOnly = clipSelection != null,
                                                     onTap = { onClip(row.id, clip.id) },
                                                     onMenu = {
@@ -855,11 +888,11 @@ private fun TimelineTrack(
                                         }
                                     }
                                     for ((cut, transition, limits) in cuts) key(cut.outgoingId) {
-                                        val at = center + ((cut.timeMs - visibleTime) * scale).toFloat()
+                                        val at = stripCenter + ((cut.timeMs - visibleTime) * scale).toFloat()
                                         val half = spans[cut.outgoingId]?.half ?: transition?.takeUnless { it.centered }
                                             ?.spanOnEachClip(cut.outgoing.clip, cut.incoming.clip) ?: 0L
-                                        if (at in -20f..(width + 20f)) TimelineTransitionMarker(
-                                            at, width, scale, cut, transition, half, limits, frameMs,
+                                        if (at in -20f..(stripWidth + 20f)) TimelineTransitionMarker(
+                                            at, stripWidth, scale, cut, transition, half, limits, frameMs,
                                             selected = selectedTransition == cut.outgoingId,
                                             enabled = enabled && clipSelection == null && !row.settings.hidden,
                                             resizable = enabled && clipSelection == null && timeline.canEditTransition(cut),
@@ -917,13 +950,15 @@ private fun TimelineTrack(
             drawCircle(Outline, 5.5.dp.toPx(), Offset(lineX, RulerHeight.toPx()))
             drawCircle(TextPrimary, 4.dp.toPx(), Offset(lineX, RulerHeight.toPx()))
             if (snapTarget != null) {
-                val x = center.dp.toPx() + ((snapTarget - visibleTime) * scale).dp.toPx()
+                val x = center.dp.toPx() + ((snapTarget - (model.scrubPosition?.toDouble() ?: visibleTime)) * scale).dp.toPx()
                 drawLine(TrackAccent, Offset(x, 22.dp.toPx()), Offset(x, size.height), 1.dp.toPx())
             }
         }
         Box(Modifier.align(Alignment.TopCenter).height(25.dp), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.padding(top = 2.dp).background(Accent, RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 3.dp)) {
-                Text(timelineClock(visibleTime.roundToLong(), tenths = true), color = TextPrimary,
+                val tenths = (model.scrubPosition ?: visibleTime.roundToLong()) / 100
+                val text = remember(tenths, Locale.getDefault()) { timelineClock(tenths * 100, tenths = true) }
+                Text(text, color = TextPrimary,
                     style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             }
         }
@@ -1071,7 +1106,7 @@ private fun Modifier.clipInteraction(
 }
 
 @Composable
-private fun TimelineRuler(playheadMs: Long, durationMs: Long, scale: Double, centerDp: Float, modifier: Modifier) {
+private fun TimelineRuler(position: () -> Long, durationMs: Long, scale: Double, centerDp: Float, modifier: Modifier) {
     val intervalMs = when {
         scale < .01 -> 5_000L
         scale < .025 -> 2_000L
@@ -1082,6 +1117,7 @@ private fun TimelineRuler(playheadMs: Long, durationMs: Long, scale: Double, cen
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = TextSecondary)
     Canvas(modifier) {
+        val playheadMs = position()
         val center = centerDp.dp.toPx()
         val pxPerMs = (1.dp.toPx() * scale).toFloat()
         val start = ((playheadMs - center / pxPerMs.toDouble()).toLong() / intervalMs).coerceAtLeast(0)
@@ -1130,7 +1166,9 @@ private fun TimelineClip(
     val tint = Color((clip.color ?: row.settings.color).argb)
     val audioOnly = row.kind == TimelineMedia.Audio
     val waveformFraction = row.settings.waveform.fraction
-    val range = stringResource(R.string.clip_range, editTime(clip.startMs), editTime(clip.endMs))
+    val startLabel = remember(clip.startMs, Locale.getDefault()) { editTime(clip.startMs) }
+    val endLabel = remember(clip.endMs, Locale.getDefault()) { editTime(clip.endMs) }
+    val range = stringResource(R.string.clip_range, startLabel, endLabel)
     val title = if (clip.title != null) stringResource(R.string.clip_title) else null
     val transitionName = transition?.let { stringResource(it.label) }
     val features = if (title != null && transitionName != null) {
@@ -1158,20 +1196,26 @@ private fun TimelineClip(
             val finalTile = ceil(clip.durationMs * scale / tileWidth).toInt() - 1
             val cachedTiles = (firstTile - 1).coerceAtLeast(0)..minOf(lastTile + 1, finalTile)
             for (tile in cachedTiles) key(tile) {
-                val sampleMs = clip.sourceTimeAt(((tile + .5) * tileWidth / scale).roundToLong())
+                val sampleMs = remember(clip, scale) {
+                    clip.sourceTimeAt(((tile + .5) * tileWidth / scale).roundToLong())
+                }
                 val thumbnail by produceState<Bitmap?>(null, asset.id, sampleMs) {
                     value = null
                     value = model.clipThumbnail(asset, sampleMs)
                     if (value == null && asset.type != TimelineMedia.Image) value = model.clipThumbnail(asset, 0)
                 }
-                val left = tile * tileWidth - hiddenStart
-                val right = minOf(left + tileWidth, visibleWidth)
-                if (tile in firstTile..lastTile) thumbnail?.let {
+                // Slide a fixed-size tile behind the clip bounds. Resizing both
+                // edge thumbnails on each drag step makes their contents swim.
+                thumbnail?.let { bitmap ->
+                    val tileStart = tile * tileWidth
+                    val width = minOf(tileWidth, (clip.durationMs * scale - tileStart).toFloat())
                     Image(
-                        it.asImageBitmap(), null,
-                        Modifier.offset(x = left.coerceAtLeast(0f).dp)
-                            .width((right - left.coerceAtLeast(0f)).coerceAtLeast(0f).dp).height(pictureHeight),
-                        contentScale = if (asset.type == TimelineMedia.Image || visibleWidth < 55f) ContentScale.Fit else ContentScale.Crop,
+                        remember(bitmap) { bitmap.asImageBitmap() }, null,
+                        Modifier.offset { IntOffset((tileStart - hiddenStart).dp.roundToPx(), 0) }
+                            .wrapContentWidth(Alignment.Start, unbounded = true)
+                            .width(width.dp).height(pictureHeight),
+                        contentScale = if (asset.type == TimelineMedia.Image || clip.durationMs * scale < tileWidth)
+                            ContentScale.Fit else ContentScale.Crop,
                     )
                 }
             }
@@ -1221,7 +1265,9 @@ private fun TimelineClip(
         // Keep the chip on one line and leave the trim handles and thumbnail visible.
         val scaleFactor = LocalDensity.current.fontScale
         val duration = if (labels.showClipDurations && visibleWidth > 60f + 48f * scaleFactor) {
-            timelineClock(item.clip.durationMs, tenths = item.clip.durationMs < 1000L)
+            remember(item.clip.durationMs, Locale.getDefault()) {
+                timelineClock(item.clip.durationMs, tenths = item.clip.durationMs < 1000L)
+            }
         } else null
         val badge = when {
             speed != null && duration != null && visibleWidth > 60f + 112f * scaleFactor -> "$speed · $duration"

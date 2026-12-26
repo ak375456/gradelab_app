@@ -523,10 +523,10 @@ private fun MaskGradeAdjustments(model: EditorModel, selection: MaskedGrade, too
                 model.commitGrade()
                 parameter = it
             }
-            val value = (mask.adjustments[parameter] ?: 0f) * parameter.displaySign
+            val value = mask.adjustments[parameter] ?: 0f
             val property = MaskLayerControl(id, parameter)
             AnimatedGradeSlider(model, property, value, -parameter.limit..parameter.limit, parameter.valueFormat, enabled,
-                { model.adjust(property, it * parameter.displaySign) }, GradeSpectra.forAdjustment(parameter))
+                { model.adjust(property, it) }, GradeSpectra.forAdjustment(parameter))
         }
         GradeTool.Curves -> {
             var channel by rememberSaveable { mutableStateOf(CurveChannel.Master) }

@@ -215,8 +215,8 @@ internal fun AdjustmentControls(
         enabled, { change(layer.copy(contrast = it)) }, commit)
     GradeSlider(stringResource(R.string.temperature), layer.temperature, -100f..100f, GradeValueFormat.Signed,
         enabled, { change(layer.copy(temperature = it)) }, commit, GradeSpectra.forAdjustment(Adjustment.Temperature))
-    GradeSlider(stringResource(R.string.tint), layer.tint, -100f..100f, GradeValueFormat.Signed,
-        enabled, { change(layer.copy(tint = it)) }, commit, GradeSpectra.forAdjustment(Adjustment.Tint))
+    GradeSlider(stringResource(R.string.tint), layer.sliderTint, -100f..100f, GradeValueFormat.Signed,
+        enabled, { change(layer.copy(tint = greenAxisTint(it))) }, commit, GradeSpectra.forAdjustment(Adjustment.Tint))
     GradeSlider(stringResource(R.string.saturation), layer.saturation, -100f..100f, GradeValueFormat.Signed,
         enabled, { change(layer.copy(saturation = it)) }, commit, GradeSpectra.saturation(0f))
 }
@@ -236,10 +236,10 @@ internal fun FilmTextureNotice(film: FilmPrint?, enabled: Boolean, change: (Film
         .padding(horizontal = 12.dp).padding(top = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProBadge()
-            Text("Film Lab · ${film.stock.title}", style = MaterialTheme.typography.titleSmall)
+            Text("${stringResource(R.string.film_lab)} · ${film.stock.title}", style = MaterialTheme.typography.titleSmall)
         }
         LayerNote(stringResource(R.string.ui_this_stock_adds_1_s_separately_from, effects.map { stringResource(it.title) }.joinToString()))
-        TextButton(enabled = enabled, onClick = { change(film.withoutTexture()); commit() },
+        RemovalTextButton(enabled = enabled, onClick = { change(film.withoutTexture()); commit() },
             modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_remove_pro_texture)) }
     }
 }
@@ -249,7 +249,10 @@ internal fun FilmLabControls(film: FilmPrint?, enabled: Boolean, change: (FilmPr
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.film_lab), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = { change(null); commit() }, enabled = enabled && film != null) {
+            RemovalTextButton(
+                onClick = { change(null); commit() },
+                enabled = enabled && film != null,
+            ) {
                 Text(stringResource(R.string.cutout_brush_remove))
             }
         }

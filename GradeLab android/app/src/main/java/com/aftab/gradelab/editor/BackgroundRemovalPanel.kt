@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import com.aftab.gradelab.R
 import com.aftab.gradelab.ui.theme.Accent
+import com.aftab.gradelab.ui.theme.Destructive
 import com.aftab.gradelab.ui.theme.Raised
 import com.aftab.gradelab.ui.theme.TextPrimary
 import com.aftab.gradelab.ui.theme.TextSecondary
@@ -165,7 +166,11 @@ private fun CutoutAction(
     Button(onClick = action, enabled = enabled, modifier = modifier,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (prominent) Accent.copy(alpha = .18f) else Raised,
-            contentColor = if (prominent) Accent else TextPrimary,
+            contentColor = when {
+                icon == WorkspaceGlyphKind.Delete -> Destructive
+                prominent -> Accent
+                else -> TextPrimary
+            },
         ), shape = RoundedCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
         if (icon != null) WorkspaceGlyph(icon, LocalContentColor.current, Modifier.padding(end = 6.dp).size(16.dp))
