@@ -35,6 +35,12 @@
             "value" : "GradeLab"
           }
         },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab"
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -42,6 +48,18 @@
           }
         },
         "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab"
+          }
+        },
+        "ms" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "GradeLab"
@@ -77,7 +95,25 @@
             "value" : "GradeLab"
           }
         },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab"
+          }
+        },
         "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab"
+          }
+        },
+        "ms" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "GradeLab"
@@ -130,6 +166,12 @@
             "value" : "GradeLab utilise la caméra pour enregistrer des vidéos avec des commandes manuelles et des looks modifiables en direct."
           }
         },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab menggunakan kamera untuk merekam video dengan kontrol manual dan pratinjau langsung gaya yang bisa Anda edit."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -140,6 +182,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GradeLabはカメラを使用して、手動コントロールとライブで編集可能なルックを使った動画を録画します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab에서 수동 제어와 실시간으로 미리 보고 나중에 편집할 수 있는 룩을 사용해 동영상을 촬영하려면 카메라 접근이 필요합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab menggunakan kamera untuk merakam video dengan kawalan manual dan pratonton langsung gaya yang boleh anda sunting."
           }
         },
         "sv" : {
@@ -195,6 +249,12 @@
             "value" : "GradeLab utilise le microphone pour enregistrer le son de vos vidéos."
           }
         },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab menggunakan mikrofon untuk merekam suara saat Anda merekam video."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -205,6 +265,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GradeLabはマイクを使用して、カメラで撮影する動画の音声を録音します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab에서 동영상을 촬영할 때 소리도 녹음하려면 마이크 접근이 필요합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab menggunakan mikrofon untuk merakam bunyi semasa anda merakam video."
           }
         },
         "sv" : {
@@ -261,6 +333,12 @@
             "value" : "GradeLab a besoin de votre autorisation pour enregistrer votre vidéo ou votre photo étalonnée dans Photos."
           }
         },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab memerlukan izin untuk menyimpan video atau foto yang telah dikoreksi warnanya ke app Foto."
+          }
+        },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
@@ -271,6 +349,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "カラー調整した動画や写真を「写真」に保存するために、GradeLabによる写真の追加を許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab에서 색을 보정한 동영상이나 사진을 사진 앱에 저장하려면 권한이 필요합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GradeLab memerlukan kebenaran untuk menyimpan video atau foto yang telah dilaraskan warnanya ke app Foto."
           }
         },
         "sv" : {

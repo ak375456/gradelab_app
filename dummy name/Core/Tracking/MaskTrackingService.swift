@@ -112,7 +112,7 @@ enum MaskTrackingService {
                     }
                     // Bounds sample memory as well as decoder memory on multi-hour inputs.
                     if result.samples.count >= 120_000 {
-                        result.message = "Tracking stopped after 120,000 source frames. Continue from the last tracked frame to analyze more."
+                        result.message = String(localized: "Tracking stopped after 120,000 source frames. Continue from the last tracked frame to analyze more.")
                         result.stopped = true
                         return false
                     }

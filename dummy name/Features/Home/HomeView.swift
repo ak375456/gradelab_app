@@ -262,7 +262,9 @@ struct HomeView: View {
         } label: {
             Label("New Project", systemImage: "plus")
                 .font(AppTypography.headline)
+                .lineLimit(typeSize >= .xxLarge ? nil : 1)
                 .minimumScaleFactor(0.85)
+                .padding(.horizontal, AppSpacing.small)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .foregroundStyle(AppColors.editorBackground)
                 .background(grade.accent, in: RoundedRectangle(cornerRadius: AppCornerRadius.control))
@@ -621,7 +623,7 @@ private struct ProjectRow: View {
         .appSurface(fill: grade.surface)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(project.displayName), \(resolutionLabel), \(frameRateLabel ?? "frame rate unknown"), \(durationLabel)")
+        .accessibilityLabel("\(project.displayName), \(resolutionLabel), \(frameRateLabel ?? String(localized: "Unknown frame rate")), \(durationLabel)")
     }
 
     @ViewBuilder private var thumbnail: some View {

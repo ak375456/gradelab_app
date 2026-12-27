@@ -100,14 +100,14 @@ struct RelightDepthPlane: Sendable {
     init(decoding data: Data) throws {
         let headerSize = Self.headerSize
         guard data.count > headerSize else {
-            throw RelightError.message("Depth frame is truncated.")
+            throw RelightError.message(String(localized: "Depth frame is truncated."))
         }
         func read<T: FixedWidthInteger>(_ offset: Int, as type: T.Type) -> T {
             data.withUnsafeBytes { T(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: T.self)) }
         }
         guard read(0, as: UInt32.self) == Self.magic,
               read(4, as: UInt16.self) == Self.formatVersion else {
-            throw RelightError.message("Depth frame has an unknown format.")
+            throw RelightError.message(String(localized: "Depth frame has an unknown format."))
         }
         let flags = read(6, as: UInt16.self)
         let width = Int(read(8, as: UInt16.self))
@@ -118,7 +118,7 @@ struct RelightDepthPlane: Sendable {
         let raw = try (payload as NSData).decompressed(using: .lzfse) as Data
         let count = width * height
         guard count > 0, raw.count == count * 3 else {
-            throw RelightError.message("Depth frame payload does not match its size.")
+            throw RelightError.message(String(localized: "Depth frame payload does not match its size."))
         }
         var depth = [UInt16](repeating: 0, count: count)
         var confidence = [UInt8](repeating: 0, count: count)

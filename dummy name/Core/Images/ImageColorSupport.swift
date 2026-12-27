@@ -30,7 +30,7 @@ enum ImageColorSupport: Equatable, Sendable {
 
     init(metadata: ImageMetadata) {
         if metadata.isRAW {
-            self = .unsupported(reason: """
+            self = .unsupported(reason: String(localized: """
                 Camera raw files are not supported.
 
                 Raw is not a picture yet — it needs demosaicing, a camera-specific \
@@ -39,52 +39,52 @@ enum ImageColorSupport: Equatable, Sendable {
                 called a photograph.
 
                 Export a JPEG or HEIF from your raw processor and grade that.
-                """)
+                """))
             return
         }
         // Only a primary image encoded in PQ or HLG. A gain map is handled below
         // as a note, not a refusal.
         if metadata.isHDR {
-            self = .unsupported(reason: """
+            self = .unsupported(reason: String(localized: """
                 This image's picture data is encoded in an HDR transfer function \
                 (PQ or HLG), and GradeLab has no validated still-image HDR path yet.
 
                 Unlike a photograph with a gain map, there is no SDR picture inside \
                 this file to grade, so there is nothing to fall back to. It will not \
                 be converted to SDR by guesswork.
-                """)
+                """))
             return
         }
         if let depth = metadata.bitsPerComponent, depth > 16 {
-            self = .unsupported(reason: "This image stores \(depth) bits per component, which GradeLab cannot decode without an unverified precision conversion.")
+            self = .unsupported(reason: String(localized: "This image stores \(depth) bits per component, which GradeLab cannot decode without an unverified precision conversion."))
             return
         }
         if let model = metadata.colorModel, model != "RGB" {
-            self = .unsupported(reason: "This is a \(model) image. GradeLab grades RGB images only, and will not guess a conversion.")
+            self = .unsupported(reason: String(localized: "This is a \(model) image. GradeLab grades RGB images only, and will not guess a conversion."))
             return
         }
 
         var notes: [String] = []
         if metadata.isWideGamut {
-            let profile = metadata.colorProfileName ?? "a wide-gamut profile"
-            notes.append("""
+            let profile = metadata.colorProfileName ?? String(localized: "a wide-gamut profile")
+            notes.append(String(localized: """
                 This image is tagged \(profile). GradeLab grades in Rec.709, so it is \
                 colour-managed into that space on the way in and the exported file is \
                 tagged to match — the picture stays correct, but colours outside \
                 Rec.709 are brought inside it and are not recoverable afterwards.
-                """)
+                """))
         }
         if metadata.hasHDRGainMap {
-            notes.append("""
+            notes.append(String(localized: """
                 This photograph carries an HDR gain map. GradeLab grades the SDR \
                 picture the file is built around — the one every viewer shows by \
                 default — and exports SDR. The gain map is not carried into the \
                 export, so the result will not brighten on an HDR display the way \
                 the original does.
-                """)
+                """))
         }
         if !notes.isEmpty {
-            notes.append("The original file is never modified.")
+            notes.append(String(localized: "The original file is never modified."))
         }
         self = .supported(notes: notes)
     }

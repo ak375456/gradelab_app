@@ -30,6 +30,7 @@ struct TextAnimationPanel: View {
                     Label("Remove all text animation", systemImage: "xmark.circle")
                         .font(.caption.weight(.medium)).frame(minHeight: 44)
                 }
+                .buttonStyle(.removal)
                 .accessibilityHint("Clears In, Out and Loop. Manual keyframes are not affected.")
             }
         }

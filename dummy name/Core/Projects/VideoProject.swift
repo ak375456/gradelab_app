@@ -515,7 +515,7 @@ struct VideoProject: Codable, Identifiable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decodeIfPresent(Int.self, forKey: .projectVersion) ?? 1
         guard (1...Self.currentVersion).contains(version) else {
-            throw TimelineError.unsupportedVersion("This project was made by a newer version of GradeLab. Update the app to open it.")
+            throw TimelineError.unsupportedVersion(String(localized: "This project was made by a newer version of GradeLab. Update the app to open it."))
         }
         if version == 1 {
             self.init(id: try c.decode(UUID.self, forKey: .id), sourceURL: try c.decode(URL.self, forKey: .sourceURL),

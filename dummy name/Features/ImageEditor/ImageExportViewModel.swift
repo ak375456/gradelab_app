@@ -106,7 +106,7 @@ final class ImageExportViewModel: ObservableObject {
             do {
                 try await PhotoLibrarySaveService().saveImage(at: url)
                 self?.savedToPhotos = true
-                self?.message = "Saved to Photos."
+                self?.message = String(localized: "Saved to Photos.")
             } catch {
                 self?.message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }

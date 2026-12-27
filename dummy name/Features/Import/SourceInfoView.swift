@@ -144,7 +144,7 @@ struct SourceInfoView: View {
                     if let fps = metadata.frameRateLabel { AppBadge(title: LocalizedStringKey(fps)) }
                     AppBadge(title: LocalizedStringKey(metadata.codec))
                     if let depth = metadata.bitDepth {
-                        AppBadge(title: LocalizedStringKey("\(depth)-bit"), tone: depth > 8 ? .warning : .neutral)
+                        AppBadge(title: LocalizedStringKey(String(localized: "\(depth)-bit")), tone: depth > 8 ? .warning : .neutral)
                     }
                 }
                 Text(project.displayName).font(AppTypography.secondary)
@@ -171,8 +171,10 @@ struct SourceInfoView: View {
                 }
                 MetadataRow(
                     label: "Audio",
-                    value: metadata.hasAudio ? "Included" : "None",
-                    detail: metadata.hasAudio ? "\(metadata.audioTrackCount) track\(metadata.audioTrackCount == 1 ? "" : "s")" : nil,
+                    value: metadata.hasAudio ? String(localized: "Included") : String(localized: "None"),
+                    detail: metadata.hasAudio
+                        ? (metadata.audioTrackCount == 1 ? String(localized: "1 track") : String(localized: "\(metadata.audioTrackCount) tracks"))
+                        : nil,
                     systemImage: metadata.hasAudio ? "waveform" : "speaker.slash"
                 )
                 if let creationDate = metadata.creationDate {
@@ -205,7 +207,7 @@ struct SourceInfoView: View {
                 }
                 if let depth = metadata.bitDepth {
                     AppDivider(inset: AppSpacing.standard)
-                    MetadataRow(label: "Bit Depth", value: "\(depth)-bit", systemImage: "square.stack.3d.up")
+                    MetadataRow(label: "Bit Depth", value: String(localized: "\(depth)-bit"), systemImage: "square.stack.3d.up")
                 }
                 AppDivider(inset: AppSpacing.standard)
                 MetadataRow(label: "Dynamic Range", value: profile.dynamicRangeLabel,
@@ -297,7 +299,7 @@ struct SourceInfoView: View {
     /// there would be less honest than showing where the value comes from.
     private var displayedPrimaries: (value: String, detail: String?)? {
         if let tagged = metadata.colorPrimaries { return (tagged, nil) }
-        if let defined = profile.definedPrimaries { return (defined, "From the \(profile.displayName) profile") }
+        if let defined = profile.definedPrimaries { return (defined, String(localized: "From the \(profile.displayName) profile")) }
         return nil
     }
 
@@ -305,7 +307,7 @@ struct SourceInfoView: View {
     /// Log identifier rather than by the standard transfer tag, which is why a
     /// bare "Transfer: undefined" would be misleading here.
     private var displayedTransfer: (value: String, detail: String?)? {
-        if profile.isLog { return (profile.displayName, "Log identifier") }
+        if profile.isLog { return (profile.displayName, String(localized: "Log identifier")) }
         if let tagged = metadata.transferFunction { return (tagged, nil) }
         return nil
     }

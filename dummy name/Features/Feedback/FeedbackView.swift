@@ -173,7 +173,7 @@ struct FeedbackView: View {
                     .accessibilityLabel("Selected screenshot")
                 Button("Remove screenshot", role: .destructive) {
                     self.screenshot = nil
-                }
+                }.buttonStyle(.removal)
             } else if isPreparingScreenshot || photoItem != nil {
                 ProgressView("Preparing screenshot…")
             } else {

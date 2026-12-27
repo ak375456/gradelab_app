@@ -46,6 +46,21 @@
           "description": "一次購買，永久解鎖所有 Pro 功能。",
           "displayName": "Pro 終身版",
           "locale": "zh_TW"
+        },
+        {
+          "description": "한 번 구매로 모든 Pro 기능을 평생 이용하세요.",
+          "displayName": "Pro 평생 이용권",
+          "locale": "ko_KR"
+        },
+        {
+          "description": "Sekali beli, akses semua fitur Pro selamanya.",
+          "displayName": "Pro Seumur Hidup",
+          "locale": "id_ID"
+        },
+        {
+          "description": "Beli sekali untuk semua ciri Pro selamanya.",
+          "displayName": "Pro Seumur Hidup",
+          "locale": "ms_MY"
         }
       ],
       "productID": "com.aftab.gradelab.pro.lifetime",
@@ -116,6 +131,21 @@
               "description": "解鎖所有 Pro 功能，每週自動續訂。",
               "displayName": "周訂閱",
               "locale": "zh_TW"
+            },
+            {
+              "description": "모든 Pro 기능을 매주 결제하여 이용하세요.",
+              "displayName": "주간",
+              "locale": "ko_KR"
+            },
+            {
+              "description": "Semua fitur Pro, ditagih setiap minggu.",
+              "displayName": "Mingguan",
+              "locale": "id_ID"
+            },
+            {
+              "description": "Semua ciri Pro, dibilkan setiap minggu.",
+              "displayName": "Mingguan",
+              "locale": "ms_MY"
             }
           ],
           "productID": "com.aftab.gradelab.pro.weekly",
@@ -172,6 +202,21 @@
               "description": "解鎖所有 Pro 功能，每月自動續訂。",
               "displayName": "月訂閱",
               "locale": "zh_TW"
+            },
+            {
+              "description": "모든 Pro 기능을 매월 결제하여 이용하세요.",
+              "displayName": "월간",
+              "locale": "ko_KR"
+            },
+            {
+              "description": "Semua fitur Pro, ditagih setiap bulan.",
+              "displayName": "Bulanan",
+              "locale": "id_ID"
+            },
+            {
+              "description": "Semua ciri Pro, dibilkan setiap bulan.",
+              "displayName": "Bulanan",
+              "locale": "ms_MY"
             }
           ],
           "productID": "com.aftab.gradelab.pro.monthly",
@@ -228,6 +273,21 @@
               "description": "解鎖所有 Pro 功能，每年自動續訂。",
               "displayName": "年訂閱",
               "locale": "zh_TW"
+            },
+            {
+              "description": "모든 Pro 기능을 매년 결제하여 이용하세요.",
+              "displayName": "연간",
+              "locale": "ko_KR"
+            },
+            {
+              "description": "Semua fitur Pro, ditagih setiap tahun.",
+              "displayName": "Tahunan",
+              "locale": "id_ID"
+            },
+            {
+              "description": "Semua ciri Pro, dibilkan setiap tahun.",
+              "displayName": "Tahunan",
+              "locale": "ms_MY"
             }
           ],
           "productID": "com.aftab.gradelab.pro.yearly",

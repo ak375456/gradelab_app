@@ -831,8 +831,8 @@ final class VideoExporter: @unchecked Sendable {
 
         guard commandBuffer.status == .completed else {
             throw GradeLabError.exportFailed(
-                commandBuffer.error.map { "HDR frame encoding failed: \($0.localizedDescription)" }
-                    ?? "HDR frame encoding failed."
+                commandBuffer.error.map { String(localized: "HDR frame encoding failed: \($0.localizedDescription)") }
+                    ?? String(localized: "HDR frame encoding failed.")
             )
         }
     }
@@ -893,8 +893,8 @@ final class VideoExporter: @unchecked Sendable {
 
         guard commandBuffer.status == .completed else {
             throw GradeLabError.exportFailed(
-                commandBuffer.error.map { "10-bit frame encoding failed: \($0.localizedDescription)" }
-                    ?? "10-bit frame encoding failed."
+                commandBuffer.error.map { String(localized: "10-bit frame encoding failed: \($0.localizedDescription)") }
+                    ?? String(localized: "10-bit frame encoding failed.")
             )
         }
     }
@@ -977,8 +977,8 @@ final class VideoExporter: @unchecked Sendable {
         withExtendedLifetime(chromaPlane) {}
         guard commandBuffer.status == .completed else {
             throw GradeLabError.exportFailed(
-                commandBuffer.error.map { "Apple Log frame encoding failed: \($0.localizedDescription)" }
-                    ?? "Apple Log frame encoding failed."
+                commandBuffer.error.map { String(localized: "Apple Log frame encoding failed: \($0.localizedDescription)") }
+                    ?? String(localized: "Apple Log frame encoding failed.")
             )
         }
     }
@@ -1106,8 +1106,8 @@ final class VideoExporter: @unchecked Sendable {
         command.waitUntilCompleted()
         guard command.status == .completed else {
             throw GradeLabError.exportFailed(
-                command.error.map { "Frame encoding failed: \($0.localizedDescription)" }
-                    ?? "Frame encoding failed.")
+                command.error.map { String(localized: "Frame encoding failed: \($0.localizedDescription)") }
+                    ?? String(localized: "Frame encoding failed."))
         }
     }
 
@@ -1193,8 +1193,8 @@ final class VideoExporter: @unchecked Sendable {
         command.waitUntilCompleted()
         guard command.status == .completed else {
             throw GradeLabError.exportFailed(
-                command.error.map { "Noise reduction failed: \($0.localizedDescription)" }
-                    ?? "Noise reduction failed.")
+                command.error.map { String(localized: "Noise reduction failed: \($0.localizedDescription)") }
+                    ?? String(localized: "Noise reduction failed."))
         }
         return result.texture
     }
@@ -1302,7 +1302,7 @@ final class VideoExporter: @unchecked Sendable {
         command.waitUntilCompleted()
         guard command.status == .completed else {
             throw GradeLabError.exportFailed(
-                command.error.map { "Relight failed: \($0.localizedDescription)" } ?? "Relight failed.")
+                command.error.map { String(localized: "Relight failed: \($0.localizedDescription)") } ?? String(localized: "Relight failed."))
         }
         return texture
     }
@@ -1653,7 +1653,7 @@ final class VideoExporter: @unchecked Sendable {
             print("Asset reader failed: \(error)")
         }
         #endif
-        return .exportFailed("The source media could not be decoded completely.")
+        return .exportFailed(String(localized: "The source media could not be decoded completely."))
     }
 
     private func writerFailure(_ writer: AVAssetWriter) -> GradeLabError {
@@ -1665,7 +1665,7 @@ final class VideoExporter: @unchecked Sendable {
         if ExportStorage.isOutOfSpace(writer.error) {
             return .insufficientStorage
         }
-        return .exportFailed("The video encoder could not finish the exported movie.")
+        return .exportFailed(String(localized: "The video encoder could not finish the exported movie."))
     }
 
     private func resolve(_ error: Error, session: ExportSession) -> GradeLabError {
@@ -1679,7 +1679,7 @@ final class VideoExporter: @unchecked Sendable {
         #if DEBUG
         print("Unexpected export failure: \(error)")
         #endif
-        return .exportFailed("The graded video could not be exported.")
+        return .exportFailed(String(localized: "The graded video could not be exported."))
     }
 
     private func makeDestinationURL(_ requestedURL: URL?, configuration: ExportConfiguration) throws -> URL {

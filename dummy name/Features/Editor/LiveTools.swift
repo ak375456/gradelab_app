@@ -186,7 +186,8 @@ struct LayerMaskPanel: View {
                                                 displayScale: scale, suffix: suffix)
                         }
 
-                        Button("Remove layer mask", action: model.resetLayerMask)
+                        Button("Remove layer mask", role: .destructive, action: model.resetLayerMask)
+                            .buttonStyle(.removal)
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(AppColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
@@ -697,7 +698,7 @@ struct EditorSettings: View {
                             .background(AppColors.background.ignoresSafeArea())
                     } label: {
                         HStack(alignment: .top, spacing: 12) {
-                            KeyframeDiamondIcon(state: .onKeyframe, size: 18).frame(width: 28, height: 28)
+                            KeyframeDiamondIcon(state: .onKeyframe, size: 18, onKeyframeColor: AppColors.accent).frame(width: 28, height: 28)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("How keyframes work").font(.subheadline.weight(.medium))
                                 Text("What the diamond does, and how to animate a property in three steps.")

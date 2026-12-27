@@ -196,7 +196,7 @@ final class ExportViewModel: ObservableObject {
                     let inspected = try await VideoMetadataReader().read(from: url)
                     self.outputMetadata = inspected.metadata
                 } catch {
-                    self.message = "Export finished, but its metadata could not be inspected."
+                    self.message = String(localized: "Export finished, but its metadata could not be inspected.")
                 }
                 self.isInspectingOutput = false
             } catch {
@@ -303,7 +303,7 @@ final class ExportViewModel: ObservableObject {
             do {
                 try await PhotoLibrarySaveService().saveVideo(at: outputURL)
                 self.savedToPhotos = true
-                self.message = "Saved to Photos."
+                self.message = String(localized: "Saved to Photos.")
             } catch {
                 self.message = error.localizedDescription
             }

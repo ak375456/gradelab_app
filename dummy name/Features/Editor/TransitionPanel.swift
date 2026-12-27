@@ -40,7 +40,7 @@ struct TransitionPanel: View {
                 if model.selectedTransition != nil {
                     Button(role: .destructive, action: model.removeSelectedTransition) {
                         Label("Remove", systemImage: "trash")
-                    }.font(.caption.weight(.semibold))
+                    }.buttonStyle(.removal).font(.caption.weight(.semibold))
                 }
             }
 

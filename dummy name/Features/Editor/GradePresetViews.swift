@@ -118,7 +118,7 @@ struct MyPresetsGrid<Model: GradingModel>: View {
         .buttonStyle(.plain)
         .foregroundStyle(AppColors.textPrimary)
         .disabled(!model.canGrade)
-        .accessibilityLabel(preset.isFavorite ? "\(preset.name), favourite" : preset.name)
+        .accessibilityLabel(preset.isFavorite ? String(localized: "\(preset.name), favourite") : preset.name)
         .accessibilityHint("Applies this preset to the selected clip")
         .contextMenu {
             Button("Rename", systemImage: "pencil") {

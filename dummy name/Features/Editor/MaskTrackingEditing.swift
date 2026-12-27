@@ -148,7 +148,7 @@ extension EditorViewModel {
         } else if let message = result.message {
             text = message
         } else if result.stopped {
-            text = outcome.animation == nil ? "Tracking stopped before motion was found." : "Tracking stopped. Successful motion has been kept."
+            text = outcome.animation == nil ? String(localized: "Tracking stopped before motion was found.") : String(localized: "Tracking stopped. Successful motion has been kept.")
             if outcome.animation != nil, let last = result.samples.last,
                selectedClipID == request.clip.id, selectedMaskID == request.mask.id,
                let composition = (request.clip.animation ?? ClipAnimation()).compositionTime(
@@ -158,7 +158,7 @@ extension EditorViewModel {
             }
         } else {
             let count = outcome.animation?.track(.localMaskPositionX)?.keyframes.count ?? 0
-            text = outcome.animation == nil ? "No additional source frames in this direction." : "Tracking complete · \(count) position keyframes. Scrub or play to review."
+            text = outcome.animation == nil ? String(localized: "No additional source frames in this direction.") : String(localized: "Tracking complete · \(count) position keyframes. Scrub or play to review.")
         }
         maskTrackingNotice = .init(clipID: request.clip.id, maskID: request.mask.id, text: text,
                                    continueDirection: continueDirection)

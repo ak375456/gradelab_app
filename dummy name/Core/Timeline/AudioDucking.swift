@@ -21,7 +21,7 @@ struct AudioActivityEnvelope: Sendable {
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false
         ])
         reader.add(output)
-        guard reader.startReading() else { throw reader.error ?? TimelineError.invalid("Could not analyze the ducking source.") }
+        guard reader.startReading() else { throw reader.error ?? TimelineError.invalid(String(localized: "Could not analyze the ducking source.")) }
         defer { reader.cancelReading() }
         while let sample = output.copyNextSampleBuffer(), let data = CMSampleBufferGetDataBuffer(sample) {
             try Task.checkCancellation()
@@ -37,7 +37,7 @@ struct AudioActivityEnvelope: Sendable {
                 if peaks.indices.contains(index), samples[i].isFinite { peaks[index] = max(peaks[index], abs(samples[i])) }
             }
         }
-        guard reader.status == .completed else { throw reader.error ?? TimelineError.invalid("Could not analyze the ducking source.") }
+        guard reader.status == .completed else { throw reader.error ?? TimelineError.invalid(String(localized: "Could not analyze the ducking source.")) }
         return .init(start: start, step: step, peaks: peaks)
     }
 

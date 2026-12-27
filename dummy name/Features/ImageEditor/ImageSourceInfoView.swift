@@ -39,25 +39,25 @@ struct ImageSourceInfoView: View {
                     }
                     MetadataCard("Color") {
                         MetadataRow(label: "Profile",
-                                    value: metadata.colorProfileName ?? (metadata.hasEmbeddedProfile ? "Embedded" : "Untagged"),
-                                    detail: metadata.hasEmbeddedProfile ? "ICC profile embedded" : "Interpreted as sRGB")
+                                    value: metadata.colorProfileName ?? (metadata.hasEmbeddedProfile ? String(localized: "Embedded") : String(localized: "Untagged")),
+                                    detail: metadata.hasEmbeddedProfile ? String(localized: "ICC profile embedded") : String(localized: "Interpreted as sRGB"))
                         AppDivider(inset: AppSpacing.standard)
                         MetadataRow(label: "Bit depth",
-                                    value: metadata.bitsPerComponent.map { "\($0)-bit" } ?? "Unknown")
+                                    value: metadata.bitsPerComponent.map { String(localized: "\($0)-bit") } ?? String(localized: "Unknown"))
                         AppDivider(inset: AppSpacing.standard)
-                        MetadataRow(label: "Color model", value: metadata.colorModel ?? "Unknown")
+                        MetadataRow(label: "Color model", value: metadata.colorModel ?? String(localized: "Unknown"))
                         AppDivider(inset: AppSpacing.standard)
-                        MetadataRow(label: "Alpha", value: metadata.hasAlpha ? "Present" : "None",
-                                    detail: metadata.hasAlpha ? "Flattened onto black for grading" : nil)
+                        MetadataRow(label: "Alpha", value: metadata.hasAlpha ? String(localized: "Present") : String(localized: "None"),
+                                    detail: metadata.hasAlpha ? String(localized: "Flattened onto black for grading") : nil)
                         AppDivider(inset: AppSpacing.standard)
                         MetadataRow(label: "HDR gain map",
-                                    value: metadata.hasHDRGainMap ? "Present" : "None",
+                                    value: metadata.hasHDRGainMap ? String(localized: "Present") : String(localized: "None"),
                                     detail: metadata.hasHDRGainMap
-                                        ? "The SDR picture is graded; the map is not exported"
+                                        ? String(localized: "The SDR picture is graded; the map is not exported")
                                         : nil)
                         AppDivider(inset: AppSpacing.standard)
                         MetadataRow(label: "Working space", value: "Rec.709",
-                                    detail: "The space GradeLab grades and exports in")
+                                    detail: String(localized: "The space GradeLab grades and exports in"))
                     }
                     if let notice = support.notice {
                         VStack(alignment: .leading, spacing: AppSpacing.small) {

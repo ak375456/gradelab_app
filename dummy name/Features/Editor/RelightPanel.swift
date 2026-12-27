@@ -495,10 +495,9 @@ struct RelightPanel: View {
     private func animatedRow(remove: @escaping () -> Void) -> some View {
         HStack(spacing: AppSpacing.small) {
             Text("Animated").font(.caption2).foregroundStyle(AppColors.accent)
-            Button("Remove", action: remove)
+            Button("Remove", role: .destructive, action: remove)
                 .font(.caption2.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(AppColors.textSecondary)
+                .buttonStyle(.removal)
                 .frame(minHeight: 32)
             Spacer(minLength: 0)
         }
@@ -671,10 +670,9 @@ private struct LightInspector: View {
             if state != .off {
                 HStack(spacing: AppSpacing.small) {
                     Text("Animated").font(.caption2).foregroundStyle(AppColors.accent)
-                    Button("Remove") { model.removeLightAnimation(light.id, property) }
+                    Button("Remove", role: .destructive) { model.removeLightAnimation(light.id, property) }
                         .font(.caption2.weight(.semibold))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(AppColors.textSecondary)
+                        .buttonStyle(.removal)
                         .frame(minHeight: 32)
                     Spacer(minLength: 0)
                 }
@@ -769,10 +767,9 @@ private struct LightInspector: View {
             if state != .off {
                 HStack(spacing: AppSpacing.small) {
                     Text("Animated").font(.caption2).foregroundStyle(AppColors.accent)
-                    Button("Remove") { model.removeLightAnimation(light.id, .relightColor) }
+                    Button("Remove", role: .destructive) { model.removeLightAnimation(light.id, .relightColor) }
                         .font(.caption2.weight(.semibold))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(AppColors.textSecondary)
+                        .buttonStyle(.removal)
                         .frame(minHeight: 32)
                     Spacer(minLength: 0)
                 }

@@ -76,13 +76,13 @@ struct ImageExportView: View {
             VStack(alignment: .leading, spacing: AppSpacing.large) {
                 MetadataCard("Output") {
                     MetadataRow(label: "Dimensions", value: model.outputSizeLabel,
-                                detail: "Original resolution")
+                                detail: String(localized: "Original resolution"))
                     AppDivider(inset: AppSpacing.standard)
                     MetadataRow(label: "Color", value: "Rec.709",
-                                detail: "Tagged in the file")
+                                detail: String(localized: "Tagged in the file"))
                     AppDivider(inset: AppSpacing.standard)
-                    MetadataRow(label: "Grade", value: "Applied at full resolution",
-                                detail: "Same shader as the preview")
+                    MetadataRow(label: "Grade", value: String(localized: "Applied at full resolution"),
+                                detail: String(localized: "Same shader as the preview"))
                 }
 
                 VStack(alignment: .leading, spacing: AppSpacing.small) {

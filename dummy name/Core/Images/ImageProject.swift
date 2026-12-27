@@ -106,7 +106,7 @@ struct ImageProject: Codable, Identifiable, Equatable, Sendable {
 
     func validate() throws {
         guard documentVersion <= Self.currentVersion else {
-            throw TimelineError.unsupportedVersion("This photo project was made by a newer version of GradeLab. Update the app to open it.")
+            throw TimelineError.unsupportedVersion(String(localized: "This photo project was made by a newer version of GradeLab. Update the app to open it."))
         }
         guard asset.url.isFileURL else {
             throw TimelineError.invalid(String(localized: "The image project references a source that is not a file."))
@@ -130,7 +130,7 @@ struct ImageProject: Codable, Identifiable, Equatable, Sendable {
         // alone and moving it aside.
         let version = try c.decodeIfPresent(Int.self, forKey: .documentVersion) ?? 1
         guard version <= Self.currentVersion else {
-            throw TimelineError.unsupportedVersion("This photo project was made by a newer version of GradeLab. Update the app to open it.")
+            throw TimelineError.unsupportedVersion(String(localized: "This photo project was made by a newer version of GradeLab. Update the app to open it."))
         }
         documentVersion = version
         id = try c.decode(UUID.self, forKey: .id)

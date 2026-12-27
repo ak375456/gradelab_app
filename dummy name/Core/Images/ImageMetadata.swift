@@ -111,10 +111,10 @@ struct ImageMetadata: Codable, Equatable, Sendable {
     var colorSummary: [String] {
         var values: [String] = []
         if let colorProfileName { values.append(colorProfileName) }
-        else if hasEmbeddedProfile { values.append("Embedded profile") }
-        if let bitsPerComponent { values.append("\(bitsPerComponent)-bit") }
-        if isWideGamut { values.append("Wide gamut") }
-        if hasHDRGainMap { values.append("Gain map") }
+        else if hasEmbeddedProfile { values.append(String(localized: "Embedded profile")) }
+        if let bitsPerComponent { values.append(String(localized: "\(bitsPerComponent)-bit")) }
+        if isWideGamut { values.append(String(localized: "Wide gamut")) }
+        if hasHDRGainMap { values.append(String(localized: "Gain map")) }
         if isHDR { values.append("HDR") }
         return values
     }

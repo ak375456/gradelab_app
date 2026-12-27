@@ -81,6 +81,21 @@ extension ButtonStyle where Self == AppButtonStyle {
     }
 }
 
+/// Inline removal links keep the panel's typography and touch target.
+struct RemovalButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? Color.red : AppColors.textDisabled)
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+
+extension ButtonStyle where Self == RemovalButtonStyle {
+    static var removal: RemovalButtonStyle { RemovalButtonStyle() }
+}
+
 struct AppButton: View {
     let title: LocalizedStringKey
     var systemImage: String?

@@ -1018,7 +1018,7 @@ final class EditorViewModel: ObservableObject, GradingModel {
         if asset.stillImage != nil {
             guard let source = CGImageSourceCreateWithURL(asset.url as CFURL, nil),
                   let decoded = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: true] as CFDictionary) else {
-                throw BackgroundRemovalAnalysisError.message("The image could not be decoded.")
+                throw BackgroundRemovalAnalysisError.message(String(localized: "The image could not be decoded."))
             }
             image = decoded
         } else {
@@ -1032,7 +1032,7 @@ final class EditorViewModel: ObservableObject, GradingModel {
         guard let context = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8,
                                       bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw BackgroundRemovalAnalysisError.message("The color sampler could not start.")
+            throw BackgroundRemovalAnalysisError.message(String(localized: "The color sampler could not start."))
         }
         let x = min(max(point.x, 0), 1), y = min(max(point.y, 0), 1)
         context.interpolationQuality = .none

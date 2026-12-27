@@ -202,7 +202,7 @@ struct CurvesPanel<Model: GradingModel>: View {
         .buttonStyle(.plain)
         .frame(height: 44)
         .id(candidate)
-        .accessibilityLabel(marked ? "\(candidate.title). Pro feature" : candidate.title)
+        .accessibilityLabel(marked ? String(localized: "\(candidate.title). Pro feature") : candidate.title)
         .accessibilityValue(model.curves[candidate].isFlat ? "Neutral" : "Adjusted")
         .accessibilityAddTraits(candidate == selected ? .isSelected : [])
     }
@@ -301,7 +301,7 @@ struct CurvesPanel<Model: GradingModel>: View {
             if type.isCyclic {
                 actionButton(
                     "eyedropper",
-                    label: model.isPickingCurveHue ? "Cancel color picking" : "Pick a color from the video",
+                    label: model.isPickingCurveHue ? String(localized: "Cancel color picking") : String(localized: "Pick a color from the video"),
                     isActive: model.isPickingCurveHue
                 ) {
                     model.isPickingCurveHue.toggle()
@@ -310,7 +310,7 @@ struct CurvesPanel<Model: GradingModel>: View {
                 .disabled(!model.canGrade)
             }
 
-            actionButton("trash", label: "Delete the selected point") {
+            actionButton("trash", label: String(localized: "Delete the selected point")) {
                 guard let point = selected else { return }
                 model.beginCurveEdit("Delete point")
                 model.editCurve(type) { $0.removePoint(id: point.id) }
@@ -320,7 +320,7 @@ struct CurvesPanel<Model: GradingModel>: View {
             }
             .disabled(selected.map { !curve.canRemovePoint(id: $0.id) } ?? true)
 
-            actionButton("arrow.counterclockwise", label: "Reset the \(type.title) curve") {
+            actionButton("arrow.counterclockwise", label: String(localized: "Reset the \(type.title) curve")) {
                 model.resetCurve(type)
                 model.selectedCurvePoint = nil
                 CurveHaptics.reset()

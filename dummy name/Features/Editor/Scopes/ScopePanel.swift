@@ -154,7 +154,7 @@ struct ScopePanel<Model: GradingModel>: View {
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel(type.title)
-                .accessibilityHint(isLocked(type) ? "\(type.summary). Pro feature" : type.summary)
+                .accessibilityHint(isLocked(type) ? String(localized: "\(type.summary). Pro feature") : type.summary)
                 .accessibilityAddTraits(settings.type == type ? .isSelected : [])
             }
         }

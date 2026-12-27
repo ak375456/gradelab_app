@@ -55,14 +55,14 @@ struct ExportView: View {
                     statusView(
                         icon: "xmark.circle",
                         title: String(localized: "Export Cancelled"),
-                        message: "No incomplete output was kept.",
+                        message: String(localized: "No incomplete output was kept."),
                         actionTitle: "Back to Settings",
                         action: model.resetAfterFailure
                     )
                 case .failed(let message):
                     statusView(
                         icon: "exclamationmark.triangle",
-                        title: "Export Failed",
+                        title: String(localized: "Export Failed"),
                         message: message,
                         actionTitle: "Back to Settings",
                         action: model.resetAfterFailure
@@ -169,12 +169,12 @@ struct ExportView: View {
             MetadataCard {
                 MetadataRow(label: "Resolution", value: model.project.metadata.resolutionLabel)
                 AppDivider(inset: AppSpacing.standard)
-                MetadataRow(label: "Frame Rate", value: model.project.metadata.frameRateLabel ?? "Unknown")
+                MetadataRow(label: "Frame Rate", value: model.project.metadata.frameRateLabel ?? String(localized: "Unknown"))
                 AppDivider(inset: AppSpacing.standard)
                 MetadataRow(
                     label: "Codec",
                     value: model.project.metadata.codec,
-                    detail: model.project.metadata.bitDepth.map { "\($0)-bit" }
+                    detail: model.project.metadata.bitDepth.map { String(localized: "\($0)-bit") }
                 )
                 if let bitrate = model.project.metadata.bitrateLabel {
                     AppDivider(inset: AppSpacing.standard)
@@ -408,7 +408,7 @@ struct ExportView: View {
             .frame(width: 128, height: 128)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
-            .accessibilityValue(progress.map { "\($0.percentage) percent" } ?? "Preparing")
+            .accessibilityValue(progress.map { String(localized: "\($0.percentage) percent") } ?? String(localized: "Preparing"))
 
             VStack(spacing: AppSpacing.small) {
                 Text(title).font(AppTypography.title)
@@ -452,7 +452,7 @@ struct ExportView: View {
                     MetadataCard("Generated File", systemImage: "film") {
                         MetadataRow(label: "Resolution", value: metadata.resolutionLabel)
                         AppDivider(inset: AppSpacing.standard)
-                        MetadataRow(label: "Frame Rate", value: metadata.frameRateLabel ?? "Unknown")
+                        MetadataRow(label: "Frame Rate", value: metadata.frameRateLabel ?? String(localized: "Unknown"))
                         AppDivider(inset: AppSpacing.standard)
                         MetadataRow(label: "Codec", value: metadata.codec)
                         if let size = metadata.fileSizeLabel {

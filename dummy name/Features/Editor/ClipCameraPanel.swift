@@ -255,9 +255,10 @@ struct ClipCameraPanel: View {
                     .frame(minHeight: 44)
             }
             HStack {
-                Button(action: model.toggleCameraKeyframe) {
+                Button(role: model.hasCameraKeyframe ? .destructive : nil, action: model.toggleCameraKeyframe) {
                     Label(model.hasCameraKeyframe ? "Remove Keyframe" : "Add Keyframe",
                           systemImage: model.hasCameraKeyframe ? "diamond.fill" : "diamond")
+                        .foregroundStyle(model.hasCameraKeyframe ? Color.red : AppColors.accent)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .disabled(!model.isPlayheadInsideSelection)

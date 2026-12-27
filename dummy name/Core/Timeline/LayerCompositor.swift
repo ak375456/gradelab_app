@@ -1854,7 +1854,7 @@ class LayerCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         withExtendedLifetime(mattes) {}
         guard command.status == .completed else {
             throw GradeLabError.exportFailed(
-                command.error.map { "HDR compositing failed: \($0.localizedDescription)" } ?? "HDR compositing failed."
+                command.error.map { String(localized: "HDR compositing failed: \($0.localizedDescription)") } ?? String(localized: "HDR compositing failed.")
             )
         }
         request.finish(withComposedVideoFrame: output)
@@ -2462,7 +2462,7 @@ extension LayerCompositor {
         withExtendedLifetime(retained) {}
         withExtendedLifetime(mattes) {}
         guard command.status == .completed else {
-            throw GradeLabError.exportFailed(command.error?.localizedDescription ?? "Apple Log compositing failed.")
+            throw GradeLabError.exportFailed(command.error?.localizedDescription ?? String(localized: "Apple Log compositing failed."))
         }
         request.finish(withComposedVideoFrame: output)
     }

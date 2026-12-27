@@ -514,7 +514,7 @@ private struct MaskInspector: View {
                 } label: {
                     Image(systemName: state == .onKeyframe ? "diamond.fill" : "diamond")
                         .font(.system(size: 11))
-                        .foregroundStyle(state == .off ? AppColors.textTertiary : AppColors.accent)
+                        .foregroundStyle(state == .onKeyframe ? Color.red : (state == .off ? AppColors.textTertiary : AppColors.accent))
                         .frame(width: 44, height: 32)
                         .contentShape(Rectangle())
                 }
@@ -526,10 +526,9 @@ private struct MaskInspector: View {
                     Text("Animated")
                         .font(.caption2)
                         .foregroundStyle(AppColors.accent)
-                    Button("Remove") { model.removeMaskAnimation(mask.id, property) }
+                    Button("Remove", role: .destructive) { model.removeMaskAnimation(mask.id, property) }
                         .font(.caption2.weight(.semibold))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(AppColors.textSecondary)
+                        .buttonStyle(.removal)
                         .frame(minHeight: 32)
                 }
                 Spacer(minLength: 0)

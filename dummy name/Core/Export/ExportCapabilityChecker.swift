@@ -103,18 +103,18 @@ struct ExportCapabilityChecker: Sendable {
                 }
             }
             if !acceptsVideo {
-                issues.append("The selected video settings are unavailable. Try a lower resolution or another codec.")
+                issues.append(String(localized: "The selected video settings are unavailable. Try a lower resolution or another codec."))
             }
             if !acceptsAudio {
-                issues.append("AVAssetWriter cannot preserve every source audio track as AAC.")
+                issues.append(String(localized: "AVAssetWriter cannot preserve every source audio track as AAC."))
             }
             if flattenedLayouts > 0 {
                 // A note, not a blocker: the audio still exports, but its spatial
                 // arrangement does not survive AAC and saying so is better than
                 // letting the difference go unmentioned.
                 notes.append(flattenedLayouts == 1
-                    ? "One audio track uses a spatial channel layout that AAC cannot carry, so it is exported in stereo. Any other audio track is unaffected."
-                    : "\(flattenedLayouts) audio tracks use spatial channel layouts that AAC cannot carry, so they are exported in stereo. Any other audio track is unaffected.")
+                    ? String(localized: "One audio track uses a spatial channel layout that AAC cannot carry, so it is exported in stereo. Any other audio track is unaffected.")
+                    : String(localized: "\(flattenedLayouts) audio tracks use spatial channel layouts that AAC cannot carry, so they are exported in stereo. Any other audio track is unaffected."))
             }
             return ExportCapabilities(
                 sourceIsSupported: true,

@@ -110,7 +110,7 @@ final class TrackingLuminance {
             mapped = Data(count: frame.luma.count)
             alpha = Data(repeating: 255, count: frame.luma.count)
         }
-        guard let pixelPool else { throw MaskTrackingError.message("Tracking buffer is unavailable.") }
+        guard let pixelPool else { throw MaskTrackingError.message(String(localized: "Tracking buffer is unavailable.")) }
         var allocated: CVPixelBuffer?
         let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pixelPool, &allocated)
         guard status == kCVReturnSuccess, let buffer = allocated else {

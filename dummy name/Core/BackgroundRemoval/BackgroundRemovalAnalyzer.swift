@@ -49,7 +49,7 @@ enum BackgroundRemovalAnalyzer {
             if input.asset.stillImage != nil {
                 return try await analyzeStill(input, progress: progress)
             }
-            throw BackgroundRemovalAnalysisError.message("This source has no picture to analyze.")
+            throw BackgroundRemovalAnalysisError.message(String(localized: "This source has no picture to analyze."))
         }
         let encodedSize = try await track.load(.naturalSize)
         let preferred = try await track.load(.preferredTransform)
@@ -60,7 +60,7 @@ enum BackgroundRemovalAnalyzer {
         ])
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else {
-            throw BackgroundRemovalAnalysisError.message("This source cannot be decoded for background analysis.")
+            throw BackgroundRemovalAnalysisError.message(String(localized: "This source cannot be decoded for background analysis."))
         }
         reader.add(output)
         let rangeEnd = try input.clip.sourceRange.end
@@ -68,7 +68,7 @@ enum BackgroundRemovalAnalyzer {
         reader.timeRange = CMTimeRange(start: analysisStart.cmTime,
                                        end: rangeEnd.cmTime)
         guard reader.startReading() else {
-            throw reader.error ?? BackgroundRemovalAnalysisError.message("Background analysis could not start.")
+            throw reader.error ?? BackgroundRemovalAnalysisError.message(String(localized: "Background analysis could not start."))
         }
         defer { reader.cancelReading() }
         var engine = Engine(coordinates: coordinates)
@@ -103,10 +103,10 @@ enum BackgroundRemovalAnalyzer {
                            totalFrames: totalFrames, currentSourceTime: sourceTime))
         }
         if reader.status == .failed {
-            throw reader.error ?? BackgroundRemovalAnalysisError.message("Background analysis stopped unexpectedly.")
+            throw reader.error ?? BackgroundRemovalAnalysisError.message(String(localized: "Background analysis stopped unexpectedly."))
         }
         guard frames > 0, usableFrames > 0 else {
-            throw BackgroundRemovalAnalysisError.message("No clear subject was found. Try the Lasso tool, or refine this cutout by hand.")
+            throw BackgroundRemovalAnalysisError.message(String(localized: "No clear subject was found. Try the Lasso tool, or refine this cutout by hand."))
         }
         progress(.init(fraction: 1, frames: frames,
                        totalFrames: frames, currentSourceTime: lastSourceTime))
@@ -125,7 +125,7 @@ enum BackgroundRemovalAnalyzer {
         var engine = Engine(coordinates: coordinates)
         let plane = try await engine.mask(pixelBuffer: decoded.buffer)
         guard plane.coverage > 0.001 else {
-            throw BackgroundRemovalAnalysisError.message("No clear subject was found. Try the Lasso tool, or refine this cutout by hand.")
+            throw BackgroundRemovalAnalysisError.message(String(localized: "No clear subject was found. Try the Lasso tool, or refine this cutout by hand."))
         }
         try BackgroundRemovalMaskStore.shared.write(plane, key: .init(
             projectID: input.projectID, clipID: input.clip.id,
@@ -181,7 +181,7 @@ enum BackgroundRemovalAnalyzer {
                                   ci: CIContext) throws -> BackgroundMaskPlane {
             let image = CIImage(cvPixelBuffer: buffer)
             guard let cg = ci.createCGImage(image, from: image.extent) else {
-                throw BackgroundRemovalAnalysisError.message("Vision returned a mask that could not be read.")
+                throw BackgroundRemovalAnalysisError.message(String(localized: "Vision returned a mask that could not be read."))
             }
             return try plane(cg, coordinates: coordinates)
         }
@@ -202,7 +202,7 @@ enum BackgroundRemovalAnalyzer {
                 return true
             }
             guard made else {
-                throw BackgroundRemovalAnalysisError.message("There is not enough memory for the subject mask.")
+                throw BackgroundRemovalAnalysisError.message(String(localized: "There is not enough memory for the subject mask."))
             }
             let target = analysisSize(coordinates.encodedSize)
             var encoded = Data(repeating: 0, count: target.width * target.height)

@@ -275,7 +275,13 @@ struct FilmLabPanel<Model: GradingModel>: View {
             HStack {
                 Text("Film Lab").font(AppTypography.bodyEmphasized)
                 Spacer()
-                Button("Remove") { write(nil) }.frame(minHeight: 44).disabled(model.settings.filmPrint == nil)
+                Button(role: .destructive) { write(nil) } label: {
+                    Text("Remove")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.removal)
+                .disabled(model.settings.filmPrint == nil)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 9) {

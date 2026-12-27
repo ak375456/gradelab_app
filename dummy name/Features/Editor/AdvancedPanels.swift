@@ -264,7 +264,7 @@ struct LUTPanel<Model: GradingModel>: View {
                         .font(.caption2).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     if selected.origin == .device {
-                        Button("Remove", role: .destructive) { confirmsRemoval = true }
+                        Button("Remove", role: .destructive) { confirmsRemoval = true }.buttonStyle(.removal)
                             .font(.caption).frame(height: 44)
                     }
                 }
@@ -338,7 +338,7 @@ struct LUTPanel<Model: GradingModel>: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(isSelected ? AppColors.textPrimary : AppColors.textSecondary)
-        .accessibilityLabel(marked ? "\(title). Pro feature" : title)
+        .accessibilityLabel(marked ? String(localized: "\(title). Pro feature") : title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

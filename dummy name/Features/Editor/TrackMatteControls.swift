@@ -280,7 +280,7 @@ struct TrackMattePanel: View {
             Label("Remove track matte", systemImage: "xmark.circle")
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
-        }
+        }.buttonStyle(.removal)
     }
 
     private var emptyHint: some View {

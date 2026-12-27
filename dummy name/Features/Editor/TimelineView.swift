@@ -347,6 +347,7 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
     private let waveformCache = TimelineWaveformCache()
     private var zoom = 48.0
     private var currentTime = 0.0
+    private var spokenPosition = (elapsed: -1, total: -1, selected: false)
     private var interacting = false
     private var updating = false
     private var pinching = false
@@ -457,7 +458,13 @@ final class TimelineCanvas: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
             }
             updating = false
         }
-        accessibilityValue = "\(Int(currentTime)) of \(Int(duration)) seconds, \(selectedID != nil ? "clip selected" : "no selection")"
+        // The playhead updates every frame, but VoiceOver announces whole seconds.
+        let position = (elapsed: Int(currentTime), total: Int(duration), selected: selectedID != nil)
+        if spokenPosition != position {
+            spokenPosition = position
+            let selection = position.selected ? String(localized: "clip selected") : String(localized: "no selection")
+            accessibilityValue = String(localized: "\(position.elapsed) of \(position.total) seconds, \(selection)")
+        }
         setNeedsDisplay()
     }
 

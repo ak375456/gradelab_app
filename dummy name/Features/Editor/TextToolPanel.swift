@@ -26,7 +26,7 @@ struct TextToolPanel: View {
                     .background(AppColors.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
             } else {
                 Button(action: editContent) {
-                    HStack { Text(model.selectedText.flatMap { $0.text.isEmpty ? nil : $0.text } ?? "Enter text").lineLimit(2); Spacer(); Image(systemName: "pencil") }
+                    HStack { Text(model.selectedText.flatMap { $0.text.isEmpty ? nil : $0.text } ?? String(localized: "Enter text")).lineLimit(2); Spacer(); Image(systemName: "pencil") }
                         .font(.subheadline).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                 }.accessibilityLabel("Edit text")

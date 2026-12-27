@@ -336,7 +336,7 @@ struct SpeedPanel: View {
                 } label: {
                     Image(systemName: "trash").frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.removal)
                 .accessibilityLabel("Remove freeze")
             }
             Slider(

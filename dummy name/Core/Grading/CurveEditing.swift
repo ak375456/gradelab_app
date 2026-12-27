@@ -189,7 +189,7 @@ enum CurveHuePicker {
     static let minimumChroma: Float = 0.02
 
     static let neutralMessage =
-        "That area has almost no color, so there is no hue to select. Try a more colorful part of the picture."
+        String(localized: "That area has almost no color, so there is no hue to select. Try a more colorful part of the picture.")
 
     /// The sampled colour's hue as 0...1, or nil when it is effectively neutral.
     static func hue(of colour: SIMD3<Float>) -> Float? {

@@ -71,7 +71,7 @@ struct ImageBackgroundRemovalPanel: View {
                         .frame(maxWidth: .infinity, minHeight: 44).background(AppColors.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
                     Button(role: .destructive, action: model.removeBackgroundRemoval) {
                         Text("Remove Background Removal").frame(maxWidth: .infinity, minHeight: 44)
-                    }.background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.removal).background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                 }
             }.padding(20)
         }.scrollIndicators(.visible)

@@ -44,7 +44,14 @@ struct KeyframeDiamond: View {
 struct KeyframeDiamondIcon: View {
     let state: EditorViewModel.KeyframeState
     var size: CGFloat = 13
-    private var tint: Color { state == .off ? AppColors.textSecondary : AppColors.accent }
+    var onKeyframeColor: Color = .red
+    private var tint: Color {
+        switch state {
+        case .off: AppColors.textSecondary
+        case .animated: AppColors.accent
+        case .onKeyframe: onKeyframeColor
+        }
+    }
     var body: some View {
         ZStack {
             Diamond().stroke(tint, lineWidth: state == .onKeyframe ? 0 : size/9)
@@ -297,7 +304,7 @@ struct KeyframeLane: View {
                         model.removeKeyframe(property, atLocal: selectedLocal)
                         self.selectedLocal = nil
                     } label: { Image(systemName: "trash").font(.caption2).frame(width: 32, height: 32).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityLabel("Delete selected keyframe")
+                        .buttonStyle(.removal).accessibilityLabel("Delete selected keyframe")
                 }
             }
         }
@@ -544,7 +551,7 @@ struct KeyframeNavigator: View {
 
             Spacer(minLength: 0)
             Menu {
-                Button("Remove animation") { model.removeAnimation(of: property); selectedKeyframe = nil }
+                Button("Remove animation", role: .destructive) { model.removeAnimation(of: property); selectedKeyframe = nil }
                 Button("Reset \(property.title)", role: .destructive) { model.resetProperty(property); selectedKeyframe = nil }
             } label: {
                 Text("Animation").font(.caption2).frame(minHeight: 36)
@@ -572,7 +579,7 @@ struct KeyframeSectionHeader: View {
                     }.buttonStyle(.plain).accessibilityLabel("How keyframes work")
                     Spacer(minLength: 0)
                     if model.selectionIsAnimated {
-                        Button("Remove all", role: .destructive) { confirmsRemoveAll = true }
+                        Button("Remove all", role: .destructive) { confirmsRemoveAll = true }.buttonStyle(.removal)
                             .font(.caption2).frame(minHeight: isCompact ? 44 : 32)
                     }
                 }

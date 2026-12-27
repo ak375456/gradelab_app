@@ -267,7 +267,7 @@ struct ShotMatchPanel: View {
                     .frame(maxWidth: .infinity).frame(height: 38)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).foregroundStyle(AppColors.destructive)
+            .buttonStyle(.removal)
         }
     }
 

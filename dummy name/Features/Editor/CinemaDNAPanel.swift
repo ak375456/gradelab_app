@@ -71,7 +71,7 @@ struct CinemaDNAPanel<Model: GradingModel>: View {
                         Spacer()
                         Button("Remove Look", role: .destructive) {
                             model.setCinemaDNA(nil, dragging: false)
-                        }.frame(minHeight: 44)
+                        }.buttonStyle(.removal).frame(minHeight: 44)
                     }.font(.subheadline)
                 } else {
                     Text("Choose a film still or photo to match its colors, contrast and atmosphere.")

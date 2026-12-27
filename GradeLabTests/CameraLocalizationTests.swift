@@ -5,7 +5,7 @@ import XCTest
 /// Check the compiled .lproj files, not just the source catalog: this catches
 /// missing resources and formatting regressions in the camera's complete flow.
 final class CameraLocalizationTests: XCTestCase {
-    private let locales = ["en", "de", "es", "fi", "fr", "it", "ja", "sv"]
+    private let locales = ["en", "de", "es", "fi", "fr", "id", "it", "ja", "ko", "ms", "sv"]
     private let requiredKeys = [
         "%@ degrees",
         "%@ focus peaking",
